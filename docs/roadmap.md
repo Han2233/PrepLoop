@@ -42,8 +42,8 @@
   - 内容：`jobs` 表；入队（幂等键）、`FOR UPDATE SKIP LOCKED` 认领、心跳、超时恢复、退避重试、`awaiting_user` 状态；处理器注册；`pnpm worker` 入口（tsx，跨平台）；任务状态查询 service。
   - 验收：测试覆盖两个 worker 不会认领同一任务、心跳超时可被重新认领、相同幂等键只创建一条任务、步骤状态持久化后可从中断处恢复。
 - [ ] **M0-07 应用外壳与 UI 基础** · 依赖：M0-03
-  - 内容：登录后布局与导航；引入 shadcn/ui 基础组件；统一的错误/加载/空状态组件；结构化 logger 与错误码转换。
-  - 验收：`pnpm build` 通过；页面在窄屏下可用。
+  - 内容：按 [frontend.md](frontend.md) 落地界面基础：初始化 shadcn/ui（使用 `globals.css` 中已定义的设计变量，按钮等改为 `rounded-full`）并引入 lucide-react；登录后的应用外壳（顶栏、面包屑、主导航）；frontend.md 第 4 节的通用组件（按钮变体、徽标、卡片、`SkillStatusBadge`、`IssueTypeBadge`、`VerdictLabel`、`EvidenceHighlight`、`EmptyState` / `ErrorState` / `LoadingState`）；开发环境下的组件展示页 `/dev/ui`（生产环境不可访问），列出全部组件的浅色、深色效果；结构化 logger 与错误码转换。
+  - 验收：`pnpm build` 通过；`/dev/ui` 展示全部组件且深浅色正确；页面在窄屏下可用；没有为通过 lint 放宽设计变量规则。
 
 ## M1 岗位配置、知识卡片与评测数据结构
 

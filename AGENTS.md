@@ -7,7 +7,7 @@ PrepLoop（面试练习室）是 HKU COMP7607 课程项目：一个 AI 面试练
 ## 1 开始任何任务前
 
 1. 在 [docs/roadmap.md](docs/roadmap.md) 找到对应的任务编号（如 `M2-04`），确认依赖已完成，读它的“内容”和“验收”。
-2. 读与任务相关的文档：[architecture.md](docs/architecture.md)（分层与流程）、[data-model.md](docs/data-model.md)（数据与不变量）、[glossary.md](docs/glossary.md)（命名）。需求有疑问时以 [docs/background/implementation-plan.md](docs/background/implementation-plan.md) 为准。
+2. 读与任务相关的文档：[architecture.md](docs/architecture.md)（分层与流程）、[data-model.md](docs/data-model.md)（数据与不变量）、[glossary.md](docs/glossary.md)（命名）。需求有疑问时以 [docs/background/implementation-plan.md](docs/background/implementation-plan.md) 为准。涉及界面的任务还必须读 [frontend.md](docs/frontend.md)。
 3. **修改以下目录前，先读该目录的 AGENTS.md：** [src/server/AGENTS.md](src/server/AGENTS.md)、[eval/AGENTS.md](eval/AGENTS.md)、[content/AGENTS.md](content/AGENTS.md)。
 4. 涉及 Next.js 的代码，先查 `node_modules/next/dist/docs/` 中对应的文档（见文末区块）。
 
@@ -17,6 +17,7 @@ PrepLoop（面试练习室）是 HKU COMP7607 课程项目：一个 AI 面试练
 | [docs/architecture.md](docs/architecture.md) | 目录结构、分层、Agent 规范、核心流程、测试策略 |
 | [docs/data-model.md](docs/data-model.md) | 实体、字段、不变量 |
 | [docs/glossary.md](docs/glossary.md) | 中英术语与代码命名，枚举取值 |
+| [docs/frontend.md](docs/frontend.md) | 前端风格、设计变量、业务状态样式、组件、布局与文案规范 |
 | [docs/roadmap.md](docs/roadmap.md) | 任务清单与验收标准 |
 | [docs/evaluation-protocol.md](docs/evaluation-protocol.md) | 实验的数据隔离、冻结、运行记录和指标规则 |
 | [docs/open-questions.md](docs/open-questions.md) | 需要组员决定的问题 |
@@ -109,6 +110,7 @@ docs/             文档
 - **命名：** 以 [glossary.md](docs/glossary.md) 为准；数据库列 snake_case 由 Drizzle 自动转换，TS 中一律 camelCase。
 - **边界校验：** route handler、server action、模型输出、内容文件、评测数据都用 zod 校验。
 - **语言：** 代码标识符、代码注释、提交信息用英文；界面文案用简体中文；文档用中文（技术术语保留英文）。
+- **界面：** 遵守 [frontend.md](docs/frontend.md)：颜色、字号、圆角只用设计变量生成的类（写死颜色和 `dark:` 颜色类会被 lint 拦截）；基础组件用 shadcn/ui，图标用 lucide-react，业务状态用共享组件，不引入其他 UI 库。
 - **README 是对外文档：** 只写使用者需要知道的内容（项目是什么、功能、怎么运行）。不写学号、姓名等个人信息，不写课程信息、内部任务编号、参考了哪些项目、研究设计等内部内容，这些放在 `docs/`。
 - **TODO：** 必须带任务编号，如 `// TODO(M4-02): support chunk-level timestamps`。
 - **Agent 不是工具循环：** 四个 Agent 是“提示词 + 输出 schema + 程序控制”的模型调用，不实现通用 Agent 运行时，不引入 Agent 框架（见 architecture.md 第 8 节）。

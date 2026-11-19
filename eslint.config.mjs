@@ -51,6 +51,35 @@ const NEXT_PATHS = [
   },
 ];
 
+// ---------------------------------------------------------------------------
+// Design tokens only (docs/frontend.md section 10): UI code must not hard-code
+// colors. Use token classes such as bg-card / text-status-gap instead.
+// ---------------------------------------------------------------------------
+const PALETTE =
+  'slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose';
+const COLOR_UTILITIES =
+  'bg|text|border|ring|outline|fill|stroke|from|via|to|divide|decoration|shadow|accent|caret|placeholder';
+const PALETTE_CLASS = `(^|\\s|:)(${COLOR_UTILITIES})(-[trblxyse])?-(${PALETTE})-(50|[1-9]00|950)`;
+const ARBITRARY_COLOR = `(${COLOR_UTILITIES})(-[trblxyse])?-\\[(#|rgb|hsl|oklch|color)`;
+const HEX_LITERAL = '^#[0-9a-fA-F]{3,8}$';
+const DARK_COLOR_CLASS = `(^|\\s)dark:(${COLOR_UTILITIES})-`;
+const TOKEN_MESSAGE =
+  '界面颜色只能使用设计变量（见 docs/frontend.md）：不要写 hex、Tailwind 调色板类或任意颜色值。';
+const DARK_MESSAGE =
+  '颜色由设计变量自动切换深浅色，不要写 dark: 颜色类（见 docs/frontend.md 第 8 节）。';
+const DESIGN_TOKENS_ONLY = {
+  'no-restricted-syntax': [
+    'error',
+    { selector: `Literal[value=/${PALETTE_CLASS}/]`, message: TOKEN_MESSAGE },
+    { selector: `TemplateElement[value.raw=/${PALETTE_CLASS}/]`, message: TOKEN_MESSAGE },
+    { selector: `Literal[value=/${ARBITRARY_COLOR}/]`, message: TOKEN_MESSAGE },
+    { selector: `TemplateElement[value.raw=/${ARBITRARY_COLOR}/]`, message: TOKEN_MESSAGE },
+    { selector: `Literal[value=/${HEX_LITERAL}/]`, message: TOKEN_MESSAGE },
+    { selector: `Literal[value=/${DARK_COLOR_CLASS}/]`, message: DARK_MESSAGE },
+    { selector: `TemplateElement[value.raw=/${DARK_COLOR_CLASS}/]`, message: DARK_MESSAGE },
+  ],
+};
+
 /** Build a restricted-imports rule entry from a list of restriction sets. */
 function restrict({ patterns = [], paths = [] }) {
   return { '@typescript-eslint/no-restricted-imports': ['error', { patterns, paths }] };
@@ -115,6 +144,16 @@ const eslintConfig = defineConfig([
   {
     files: ['src/server/next/**/*.{ts,tsx}'],
     rules: restrict({ patterns: [EVAL_DATA, PROVIDER_SDK_PATTERNS], paths: PROVIDER_SDK_PATHS }),
+  },
+  // UI code: colors come from design tokens only.
+  {
+    files: [
+      'src/app/**/*.{ts,tsx}',
+      'src/components/**/*.{ts,tsx}',
+      'src/hooks/**/*.{ts,tsx}',
+      'src/lib/**/*.{ts,tsx}',
+    ],
+    rules: DESIGN_TOKENS_ONLY,
   },
 ]);
 

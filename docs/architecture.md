@@ -255,7 +255,7 @@ LessonStep = { id, title, body /* Markdown */, diagram?: { kind: 'mermaid', code
 
 - 表单类修改用 Server Actions；流式对话、文件上传/下载、任务状态轮询用 Route Handlers。两者都只做鉴权、参数校验（zod）和调用 service。
 - 界面文案使用简体中文；首版不引入 i18n 框架。
-- 组件基于 Tailwind，按需引入 shadcn/ui 组件（复制到 `src/components/ui/`）。
+- 视觉风格、设计变量、业务状态样式、组件、布局和文案规范见 [frontend.md](frontend.md)。
 
 ## 13 错误处理与日志
 

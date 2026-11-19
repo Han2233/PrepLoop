@@ -6,6 +6,7 @@
 | [architecture.md](architecture.md) | 系统组成、目录结构、分层与依赖方向、Agent 规范、关键流程、后台任务、存储、测试策略 | 结构性变化需 ADR |
 | [data-model.md](data-model.md) | 实体与字段、通用约定、不变量 | 随 schema 改动同步更新 |
 | [glossary.md](glossary.md) | 中英术语、代码命名、枚举取值 | 新概念先登记 |
+| [frontend.md](frontend.md) | 前端风格、设计变量、业务状态样式、组件、布局、交互与文案 | 改设计变量时同步更新 |
 | [roadmap.md](roadmap.md) | 里程碑、任务、依赖、验收标准 | 完成任务时勾选 |
 | [evaluation-protocol.md](evaluation-protocol.md) | 实验数据隔离、冻结、运行记录、指标计算规则 | 冻结后修改需 ADR |
 | [open-questions.md](open-questions.md) | 需要组员决定的问题 | 决定后更新状态 |

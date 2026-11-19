@@ -15,7 +15,7 @@
 | 运行时 / 包管理 | Node 22、pnpm 10 | 版本由 `.nvmrc` 和 `packageManager` 字段固定 |
 | 框架 | Next.js 16 App Router、React 19 | **不启用** `cacheComponents` / `partialPrefetching`（见下文） |
 | 语言 | TypeScript strict + `noUncheckedIndexedAccess` | |
-| 样式 / 组件 | Tailwind CSS 4；按需引入 shadcn/ui | 使用系统字体栈，不在构建时下载 Google Fonts |
+| 样式 / 组件 | Tailwind CSS 4；按需引入 shadcn/ui；图标 lucide-react | 使用系统字体栈，不在构建时下载 Google Fonts；视觉规范见 [frontend.md](../frontend.md) |
 | 数据库 | PostgreSQL 17（`pgvector/pgvector:pg17` 镜像） | 向量检索默认不用，镜像预留扩展 |
 | ORM / 迁移 | Drizzle ORM + drizzle-kit | 类型安全、贴近 SQL，便于写 `FOR UPDATE SKIP LOCKED` 等任务队列语句 |
 | 校验 | zod 4 | 环境变量、API 输入、模型输出、内容文件、评测数据统一使用 |
