@@ -1,0 +1,82 @@
+# 数据模型
+
+本文列出业务实体、关键字段和**不变量**。字段清单是设计指导，最终以 `src/server/db/schema/` 为准；但第 1 节的通用约定和第 3 节的不变量必须遵守，修改它们需要 ADR。
+
+**同步规则：** 修改 schema 的 PR 必须同时更新本文对应条目，并用 `pnpm db:generate` 生成迁移。
+
+## 1 通用约定
+
+- 主键：`id uuid`，默认 `gen_random_uuid()`。内容类 ID（技能、评价要点、卡片、段落）用文本 slug，不建外键表。
+- 用户数据表都有 `owner_id uuid not null`（引用 `users.id`），并建立以 `owner_id` 开头的索引。
+- 时间：`created_at` / `updated_at` 使用 `timestamptz`；音频位置使用整数毫秒 `start_ms` / `end_ms`。
+- 枚举：用 `text` + 应用层 zod 校验（或 Postgres enum），取值必须与 [glossary.md](glossary.md) 一致。
+- 版本化记录（简历/JD 版本、转写版本、复盘报告、finding）**只追加，不原地修改**。
+- 结构化但不需要单独查询的内容（模型原始输出、检索快照、课程 JSON）用 `jsonb`，写入前必须经过 zod 校验。
+- 迁移：只用 drizzle-kit 生成；已合并到 main 的迁移文件不得修改；删除列或数据的迁移需在 PR 中说明并经组员确认。
+
+## 2 实体
+
+### 2.1 账户与项目
+
+| 表 | 关键字段 | 说明 |
+| --- | --- | --- |
+| `users` | `id`, `email`, `display_name`, `role`(`member`/`admin`) | 认证库自带的会话等表按其要求建立 |
+| `projects` | `owner_id`, `title`, `role_id`, `role_config_version`, `current_resume_id`, `current_jd_id`, `archived_at` | 一个目标岗位的准备空间 |
+| `project_documents` | `owner_id`, `project_id`, `kind`(`resume`/`job_description`), `version_no`, `text`, `source_asset_id?` | 不可变版本；上传文件时保留原文件引用 |
+
+### 2.2 准备与技能
+
+| 表 | 关键字段 | 说明 |
+| --- | --- | --- |
+| `prep_checklists` | `owner_id`, `project_id`, `resume_id`, `jd_id`, `role_config_version`, `items jsonb`, `llm_call_id` | 学习规划 Agent 的输出；items 含 `skillId`、优先级、理由、来自简历/JD 的依据 |
+| `skill_observations` | `owner_id`, `project_id`, `skill_id`, `kind`, `source_type`, `source_id`, `summary` | `kind`：`resume_claim`、`jd_requirement`、`finding`、`lesson_completed`、`retake_reviewed` 等；技能状态由此推导 |
+
+### 2.3 面试、录音与问答
+
+| 表 | 关键字段 | 说明 |
+| --- | --- | --- |
+| `interviews` | `owner_id`, `project_id`, `source`(`mock`/`upload`/`retake`), `status`, `role_config_version`, `rubric_version`, `resume_id`, `jd_id`, `plan jsonb`, `started_at`, `ended_at` | 保存所用资料与规则版本，旧反馈可追溯 |
+| `media_assets` | `owner_id`, `project_id`, `interview_id?`, `kind`(`recording`/`answer_clip`/`tts`), `storage_key`, `mime_type`, `size_bytes`, `duration_ms?`, `sha256`, `consent_confirmed_at?` | 录音上传必须有 `consent_confirmed_at` |
+| `transcripts` | `owner_id`, `media_asset_id`(**唯一**), `provider`, `provider_task_id?`, `status`, `raw_result jsonb` | 每个录音只转写一次；原始结果永久保留 |
+| `transcript_revisions` | `owner_id`, `interview_id`, `transcript_id?`, `revision_no`, `kind`(`raw`/`corrected`/`mock`), `based_on_revision_id?`, `confirmed_for_review_at?` | 不可变；校对产生新版本 |
+| `utterances` | `revision_id`, `seq`, `speaker_label`, `speaker_role`, `text`, `start_ms?`, `end_ms?`, `timing_precision`, `media_asset_id?` | 属于某个版本；`speaker_role` 需用户确认后才为 `candidate`/`interviewer` |
+| `qa_items` | `owner_id`, `interview_id`, `revision_id`, `seq`, `parent_qa_item_id?`, `follow_up_index`, `skill_ids text[]`, `question_template_id?`, `question_utterance_ids uuid[]`, `answer_utterance_ids uuid[]`, `retake_of_qa_item_id?` | 问答边界属于版本，调整边界即产生新版本 |
+
+### 2.4 复盘与反馈
+
+| 表 | 关键字段 | 说明 |
+| --- | --- | --- |
+| `reviews` | `owner_id`, `interview_id`, `revision_id`, `status`, `role_config_version`, `rubric_version`, `model`, `model_params jsonb`, `prompt_refs jsonb`, `retrieval_snapshot jsonb`, `idempotency_key`(唯一) | 一次复盘；记录全部会影响结果的输入 |
+| `findings` | `review_id`, `stage`(`draft`/`verified`), `draft_finding_id?`, `qa_item_id`, `skill_id`, `criterion_id`, `issue_type`, `claim`, `evidence jsonb`, `references jsonb`, `validation_errors jsonb`, `verdict?`, `verdict_reason?`, `next_action jsonb` | `evidence`: `[{ utteranceId, charStart, charEnd, quote }]`；`references`: `[{ cardId, cardVersion, passageId }]` |
+
+### 2.5 学习
+
+| 表 | 关键字段 | 说明 |
+| --- | --- | --- |
+| `learning_tasks` | `owner_id`, `project_id`, `skill_id`, `origin`(`checklist`/`finding`), `origin_finding_id?`, `activity`(`learn`/`re_answer`/`supply_facts`/`clarify`), `status`, `lesson_id?`, `retake_interview_id?` | 保留“从哪条反馈或哪个技能进入学习” |
+| `lessons` | `owner_id`, `project_id`, `skill_id`, `learning_task_id?`, `status`, `content jsonb`, `source_passage_ids text[]`, `prompt_ref`, `model`, `idempotency_key`(唯一) | `content` 符合 Lesson schema（architecture.md 9.5） |
+| `lesson_messages` | `owner_id`, `lesson_id`, `role`(`user`/`assistant`), `content`, `cited_passage_ids text[]` | 课堂问答 |
+| `practice_items` | `lesson_id`, `kind`, `prompt`, `options jsonb?`, `answer jsonb?`, `explanation` | |
+| `practice_attempts` | `owner_id`, `practice_item_id`, `response`, `is_correct?`, `feedback` | |
+| `fact_supplements` | `owner_id`, `project_id`, `finding_id?`, `skill_id?`, `text` | “补充事实”行动中用户提供的真实经历 |
+
+### 2.6 系统
+
+| 表 | 关键字段 | 说明 |
+| --- | --- | --- |
+| `jobs` | `owner_id`, `type`, `status`, `step`, `payload jsonb`, `state jsonb`, `idempotency_key`, `attempts`, `max_attempts`, `run_after`, `locked_by`, `heartbeat_at`, `last_error` | `(type, idempotency_key)` 唯一；见 architecture.md 第 10 节 |
+| `llm_calls` | `owner_id?`, `eval_run_id?`, `purpose`, `requested_model`, `response_model`, `system_fingerprint`, `params jsonb`, `prompt_ref`, `cache_hit_input_tokens`, `cache_miss_input_tokens`, `output_tokens`, `reasoning_tokens`, `cost_usd`, `latency_ms`, `called_at`, `status`, `error?`, `related_type?`, `related_id?` | 成本、耗时统计和模型版本追踪的依据（ADR-0003） |
+
+评测运行记录以文件形式保存在 `eval/runs/`（见 evaluation-protocol.md），不入库，便于随代码版本一起提交和重放。
+
+## 3 不变量（必须由代码和测试保证）
+
+1. **隔离：** 任何用户数据的读写都按 `owner_id` 过滤；后台任务使用任务记录中的 `owner_id`。
+2. **只转写一次：** `transcripts.media_asset_id` 唯一；已有 `provider_task_id` 时不得再次提交。
+3. **版本不可变：** `transcript_revisions`、`utterances`、`project_documents`、`reviews`、`findings` 创建后不修改内容（状态字段除外）。修正产生新版本。
+4. **报告可追溯：** 每个 `review` 引用确切的 `revision_id`、`rubric_version`、`role_config_version`、提示词引用和模型；新版本转写生成新报告，旧报告关联不变。
+5. **证据真实：** finding 的 `evidence.utteranceId` 必须属于该报告的 `revision_id` 且是候选人发言；`quote` 必须能在发言文字中按 `charStart..charEnd` 取到。音频范围只由发言时间推导。
+6. **不越界判断：** `verdict = insufficient_evidence` 或 `withdraw` 的 finding 不进入技能“发现缺口”的推导，也不触发学习任务。
+7. **技能状态推导：** 技能状态由 `skill_observations` 经 domain 纯函数推导；完成课程只增加 `lesson_completed` 观察，不能直接变为“已复测”。
+8. **幂等：** 复盘、课程生成、转写任务都有幂等键，重复请求返回已有记录。
+9. **评测隔离：** 数据库中不存放评测标注和隐藏事实；运行时检索只访问 `content/`。

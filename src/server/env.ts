@@ -1,0 +1,60 @@
+import { z } from 'zod';
+
+/**
+ * Single source of truth for environment variables read by server code.
+ * Add new variables here AND to .env.example. Never read process.env elsewhere.
+ */
+const envSchema = z
+  .object({
+    NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
+    DATABASE_URL: z.string().min(1).optional(),
+    STORAGE_DIR: z.string().min(1).default('./.data/storage'),
+
+    // LLM: DeepSeek only (ADR-0003). "fake" = deterministic offline adapter for dev & tests.
+    AI_PROVIDER: z.enum(['fake', 'deepseek']).default('fake'),
+    DEEPSEEK_API_KEY: z.string().min(1).optional(),
+    DEEPSEEK_BASE_URL: z.url().default('https://api.deepseek.com'),
+    DEEPSEEK_MODEL: z.string().min(1).default('deepseek-flash'),
+
+    // Speech provider is still undecided (docs/open-questions.md Q2/Q3).
+    SPEECH_PROVIDER: z.enum(['fake']).default('fake'),
+  })
+  .superRefine((env, ctx) => {
+    if (env.AI_PROVIDER === 'deepseek' && !env.DEEPSEEK_API_KEY) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['DEEPSEEK_API_KEY'],
+        message: 'is required when AI_PROVIDER=deepseek',
+      });
+    }
+  });
+
+export type Env = z.infer<typeof envSchema>;
+
+/** Parse an env-like record. Pure; exported for tests. */
+export function parseEnv(source: Record<string, string | undefined>): Env {
+  const result = envSchema.safeParse(source);
+  if (!result.success) {
+    const issues = result.error.issues
+      .map((issue) => `${issue.path.join('.')}: ${issue.message}`)
+      .join('; ');
+    throw new Error(`Invalid environment variables: ${issues}`);
+  }
+  return result.data;
+}
+
+let cached: Env | undefined;
+
+/** Lazily parsed, cached environment. Lazy so that `next build` works without secrets. */
+export function getEnv(): Env {
+  cached ??= parseEnv(process.env);
+  return cached;
+}
+
+/** Throws a clear error when a required-at-use-time variable is missing. */
+export function requireDatabaseUrl(env: Env = getEnv()): string {
+  if (!env.DATABASE_URL) {
+    throw new Error('DATABASE_URL is not set. Copy .env.example to .env.local first.');
+  }
+  return env.DATABASE_URL;
+}

@@ -1,0 +1,129 @@
+# 术语表与命名约定
+
+代码、数据库、API 和界面必须使用本表的命名，避免同一概念在不同模块中出现多个名字。**新增概念或枚举值时，先在本表登记再写代码**（同一个 PR 内完成即可）。
+
+命名规则：TS 标识符 camelCase / PascalCase；数据库列 snake_case（Drizzle `casing: 'snake_case'` 自动转换）；表名为复数 snake_case；枚举值为小写 snake_case 字符串；内容 ID（技能、评价要点、卡片）用点分 slug。
+
+## 1 核心业务对象
+
+| 中文 | 英文（代码） | 表 / 类型 | 说明 |
+| --- | --- | --- | --- |
+| 用户 / 所属用户 | user / `ownerId` | `users` | 所有用户数据按 `ownerId` 隔离 |
+| 准备项目 | project | `projects` | 用户为一个目标岗位建立的准备空间 |
+| 岗位方向 | role | `RoleId` | 首版：`backend`、`ai_app` |
+| 岗位配置 | role config | `RoleConfig` | `content/roles/<roleId>/`，带 `version` |
+| 技能 / 知识点 | skill | `skillId` | 例：`backend.cache.invalidation` |
+| 技能目录 | skill catalog | `RoleConfig.skills` | 岗位配置中的技能树 |
+| 问题模板 | question template | `questionTemplateId` | 岗位配置中的主问题模板 |
+| 追问规则 | follow-up policy | `FollowUpPolicy` | 默认每个主问题最多 2 次追问 |
+| 评价要点 | criterion | `criterionId` | 一条可判断的考察点，例：`backend.cache.invalidation.consistency` |
+| 评价规则 | rubric | `rubricVersion` | 一组评价要点及其版本 |
+| 课程要求 | lesson requirements | `RoleConfig.lessonRequirements` | 生成短课时的约束 |
+| 知识卡片 | knowledge card | `cardId` | `content/knowledge-cards/`，保存来源链接与版本 |
+| 卡片段落 | passage | `passageId` | `<cardId>#p<n>`，引用的最小单位 |
+| 简历 | resume | `project_documents.kind = 'resume'` | 版本化，不可原地修改 |
+| 岗位描述 | job description (JD) | `project_documents.kind = 'job_description'` | 版本化 |
+| 准备清单 | prep checklist | `prep_checklists` | 学习规划 Agent 生成的面试前清单 |
+| 技能观察 | skill observation | `skill_observations` | 某次回答/学习对某技能提供的证据 |
+| 技能状态 | skill status | `SkillStatus` | 由观察记录推导，见第 3 节 |
+| 技能地图 | skill map | — | 技能状态的可视化页面 |
+
+## 2 面试、录音与问答
+
+| 中文 | 英文（代码） | 表 / 类型 | 说明 |
+| --- | --- | --- | --- |
+| 面试场次 | interview | `interviews` | `source`：`mock`、`upload`、`retake` |
+| 模拟面试 | mock interview | `source = 'mock'` | 系统出题的面试 |
+| 外部录音 | uploaded recording | `source = 'upload'` | 用户上传的真实/其他面试录音 |
+| 重新回答 / 复测 | retake | `source = 'retake'` | 针对某个问答的再次回答，复用复盘流程 |
+| 媒体文件 | media asset | `media_assets` | 录音、回答音频、TTS 音频 |
+| 录音授权确认 | recording consent | `consentConfirmedAt` | 上传前必须确认有权使用 |
+| 转写 | transcript | `transcripts` | 每个录音最多一条，保存服务商原始结果 |
+| 转写版本 | transcript revision | `transcript_revisions` | 不可变；`kind`：`raw`、`corrected`、`mock` |
+| 发言 | utterance | `utterances` | 属于某个转写版本；含说话人、文字、时间范围 |
+| 说话人标签 | speaker label | `speakerLabel` | 服务返回的编号（如 `spk_0`），**不是**已确认身份 |
+| 发言角色 | speaker role | `SpeakerRole` | `candidate`、`interviewer`、`unknown`，需用户确认 |
+| 时间精度 | timing precision | `TimingPrecision` | `segment`（逐段）、`chunk`（音频块边界）、`none` |
+| 问答 | QA item | `qa_items` | 一个问题及其回答；追问通过 `parentQaItemId` 关联主问题 |
+| 主问题 | main question | `parentQaItemId = null` | |
+| 追问 | follow-up | `followUpIndex` 1..N | |
+| 对话状态 | interview state | `InterviewState` | 程序控制的状态机，见 architecture.md |
+| 服务商任务 ID | provider task ID | `providerTaskId` | 异步转写任务的外部 ID，提交后立即持久化 |
+
+## 3 复盘、反馈与学习
+
+| 中文 | 英文（代码） | 表 / 类型 | 说明 |
+| --- | --- | --- | --- |
+| 复盘报告 | review | `reviews` | 针对某个转写版本生成；记录模型、提示词、规则版本 |
+| 反馈条目 / 发现 | finding | `findings` | 一条具体判断，`stage`：`draft`、`verified` |
+| 具体判断 | claim | `finding.claim` | 指出哪个要点有错误、遗漏或表达不清 |
+| 回答证据 | evidence | `EvidenceSpan` | `utteranceId` + 字符区间 + 原话；可推导音频范围 |
+| 判断依据 | grounds | `finding.criterionId` + `references` | 评价要点 + 卡片段落 |
+| 核验 | verification | `VerificationVerdict` | `keep`、`revise`、`withdraw`、`insufficient_evidence` |
+| 问题类型 | issue type | `IssueType` | `knowledge_gap`、`unclear_expression`、`missing_project_detail`、`insufficient_context` |
+| 后续行动 | next action | `NextActionType` | `learn`、`re_answer`、`supply_facts`、`clarify` |
+| 学习任务 | learning task | `learning_tasks` | `origin`：`checklist`、`finding` |
+| 短课 | lesson | `lessons` | 分步讲解 + 图示 + 语音 + 互动题 |
+| 课程步骤 | lesson step | `LessonStep` | |
+| 课堂问答 | lesson chat | `lesson_messages` | 用户与教学 Agent 的对话 |
+| 练习题 | practice item | `practice_items` | |
+| 练习作答 | practice attempt | `practice_attempts` | |
+| 回答对比 | answer comparison | — | 原问答与 retake 问答并排，标明规则/题目是否一致 |
+
+问题类型与后续行动的默认对应（实现方案第 5 节）：
+
+| `IssueType` | 默认 `NextActionType` | 含义 |
+| --- | --- | --- |
+| `knowledge_gap` | `learn` | 生成短课和练习，再复测 |
+| `unclear_expression` | `re_answer` | 给出组织建议，引导重新回答 |
+| `missing_project_detail` | `supply_facts` | 请用户补充真实经历和个人贡献 |
+| `insufficient_context` | `clarify` | 音频不清或上下文不足，先校对或补充信息 |
+
+技能状态（实现方案第 6 节；由 `skill_observations` 推导，不直接写入）：
+
+| `SkillStatus` | 中文 | 进入条件 |
+| --- | --- | --- |
+| `unverified` | 待验证 | 简历或岗位要求中出现，但还没有回答证据 |
+| `gap_found` | 发现缺口 | 已核验的 finding 指出该技能的问题 |
+| `studied` | 已学习 | 发现缺口后完成了相关学习（**不代表已掌握**） |
+| `reassessed` | 已复测 | 学习后有新的回答证据并完成复盘 |
+
+> “首次回答就表现良好的技能”应显示什么状态，原文未定义，见 [open-questions.md](open-questions.md) Q6。
+
+## 4 Agent 与系统组件
+
+| 中文 | 英文（代码） | 目录 | 职责 |
+| --- | --- | --- | --- |
+| 学习规划 Agent | planner | `src/server/agents/planner/` | 提取岗位要求、准备清单、选技能和后续活动 |
+| 面试官 Agent | interviewer | `src/server/agents/interviewer/` | 提主问题、理解回答、追问 |
+| 复盘 Agent | reviewer | `src/server/agents/reviewer/` | 检索、生成结构化反馈、核验 |
+| 教学 Agent | tutor | `src/server/agents/tutor/` | 生成短课、回答课堂问题、组织练习 |
+| 后台任务 | job | `jobs` | 认领、心跳、重试、恢复 |
+| 幂等键 | idempotency key | `idempotencyKey` | 防止重试重复创建课程/复盘/转写 |
+| 模型调用记录 | LLM call log | `llm_calls` | token、成本、耗时、模型、提示词版本 |
+| 提示词引用 | prompt ref | `PromptRef` | `<promptId>@<version>#<hash8>` |
+
+## 5 其他枚举取值
+
+| 类型 | 取值 | 用在 |
+| --- | --- | --- |
+| `SkillObservationKind` | `resume_claim`、`jd_requirement`、`finding`、`lesson_completed`、`retake_reviewed` | `skill_observations.kind` |
+| `MediaAssetKind` | `recording`（外部录音）、`answer_clip`（模拟面试回答音频）、`tts`（合成语音） | `media_assets.kind` |
+| `JobStatus` | `queued`、`running`、`awaiting_user`、`succeeded`、`failed`、`cancelled` | `jobs.status` |
+| `FindingStage` | `draft`、`verified` | `findings.stage` |
+| `UserRole` | `member`、`admin` | `users.role` |
+
+面试、复盘、课程等记录的 `status` 取值在对应任务实现时补充到本表。
+
+## 6 评测
+
+| 中文 | 英文（代码） | 位置 | 说明 |
+| --- | --- | --- | --- |
+| 评测案例 | eval case | `eval/data/cases/` | 虚构简历、JD、问题和人工编写的回答 |
+| 开发集 / 测试集 | dev / test split | `split` | 按问题家族和项目场景划分 |
+| 问题家族 | question family | `questionFamily` | 相关改写必须在同一集合 |
+| 标准标注 | gold annotation | `eval/data/annotations/` | 预期要点、回答证据、能否判断 |
+| 隐藏事实单 | hidden fact sheet | `eval/data/hidden-facts/` | 追问评测中候选人的真实经历 |
+| 实验条件 | condition | `EvalCondition` | `direct_llm`、`review_pipeline`；追问评测 `direct_interviewer`、`interview_pipeline` |
+| 冻结配置 | frozen config | `eval/frozen/` | 正式实验前固定的模型、参数、提示词、资料哈希 |
+| 评测运行 | eval run | `eval/runs/` | manifest + 输出 + 调用记录 |

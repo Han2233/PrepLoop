@@ -1,0 +1,15 @@
+# Generated / vendored
+pnpm-lock.yaml
+.next/
+out/
+build/
+coverage/
+next-env.d.ts
+drizzle/meta/
+
+# Local data
+.data/
+eval/runs/
+
+# Markdown is hand-formatted (CJK tables re-pad noisily under Prettier)
+**/*.md

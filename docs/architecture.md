@@ -1,0 +1,276 @@
+# 架构设计
+
+本文把 [实现方案](background/implementation-plan.md) 落到代码结构上。需求以原文为准；本文规定**怎么实现**。改变本文的结构性约定（分层、核心流程、数据流）需要新增 ADR。
+
+## 1 系统总览
+
+```
+浏览器（Next.js 页面 / 客户端组件）
+   │  Server Actions、Route Handlers（流式对话、上传、媒体下载、任务状态）
+   ▼
+src/app ──► src/server/next（会话 → ownerId、请求工具）
+   │
+   ▼
+src/server/services（用例：权限、事务、编排）
+   │            │                │               │
+   ▼            ▼                ▼               ▼
+agents/     pipelines/       retrieval/       jobs/（后台任务队列）
+(planner,   (复盘、面试、     (知识卡片检索)      ▲
+ interviewer, 课程生成核心)                       │  pnpm worker（独立进程）
+ reviewer,      │                               │
+ tutor)         ▼                               │
+   └────► ai/ · speech/ · storage/（适配层，均有 fake 实现）
+              db/（Drizzle schema + repositories）──► PostgreSQL
+domain/（纯函数：状态机、路由规则、状态推导、指标）—— 任何服务端层都可调用
+content/（岗位配置、知识卡片，只读文件）      eval/（评测数据与脚本，运行时代码不可读）
+```
+
+## 2 技术栈
+
+见 [ADR-0002](decisions/0002-tech-stack.md)。要点：Next.js 16（App Router，未启用 Cache Components）、React 19、TypeScript strict、Tailwind CSS 4、PostgreSQL 17 + Drizzle ORM、zod 4、Vitest、pnpm、Node 22；大模型只用 DeepSeek，通过官方 `openai` SDK 调用（[ADR-0003](decisions/0003-llm-deepseek.md)）。
+
+## 3 目录结构
+
+```
+src/
+  app/                    路由：页面、layout、route handlers、server actions（保持很薄）
+  components/             UI 组件（按功能分子目录，如 components/review/、components/lesson/）
+  hooks/                  客户端 hooks
+  lib/                    同构工具与类型（前后端共享的 zod schema、格式化函数）
+  server/
+    env.ts                环境变量唯一入口
+    next/                 唯一可以依赖 Next.js 的服务端目录：读取会话、requireOwner()、请求工具
+    services/             用例层：每个函数第一个参数是 ServiceContext（含 ownerId）
+    domain/               纯业务逻辑，无 IO：对话状态机、追问上限、行动路由、技能状态推导
+    pipelines/            与持久化解耦的核心流程：复盘、面试轮次、课程生成（产品与评测共用）
+    agents/<agent>/       planner / interviewer / reviewer / tutor：提示词、输出 schema、调用函数
+    ai/                   模型适配层：结构化生成、流式文本、调用记录、FakeLLM
+    speech/               ASR / TTS 适配层与 fake 实现
+    retrieval/            知识卡片加载、段落切分、检索
+    content/              岗位配置与知识卡片的加载和校验
+    storage/              文件存储适配层（本地磁盘实现）
+    jobs/                 后台任务：队列、认领、心跳、处理器注册、worker 入口
+    db/
+      schema/             Drizzle 表定义（每个聚合一个文件，index.ts 汇总导出）
+      repositories/       数据访问函数，强制 ownerId 过滤
+content/
+  roles/<roleId>/         岗位配置（YAML），见 content/README.md
+  knowledge-cards/        知识卡片（Markdown + frontmatter）
+eval/                     评测数据、标注、隐藏事实、运行脚本、结果（见 eval/AGENTS.md）
+drizzle/                  数据库迁移（drizzle-kit 生成，已应用的迁移不得修改）
+scripts/                  开发与维护脚本（TypeScript，用 tsx 运行，必须跨平台）
+docs/                     文档
+```
+
+尚不存在的目录在对应任务中创建，创建时遵守上述位置。
+
+## 4 分层与依赖方向
+
+依赖只能从上往下。下表中标注“lint”的规则由 `eslint.config.mjs` 强制执行，违反时 `pnpm lint` 失败。
+
+| 位置 | 可以依赖 | 不可以依赖 |
+| --- | --- | --- |
+| `src/app/**` | services、`server/next`、components、lib | `server/db`、`drizzle-orm`、`pg`（lint）；服务商 SDK（lint） |
+| `src/components/**`、`src/hooks/**`、`src/lib/**` | lib、其他组件 | 任何 `@/server/**`（lint）；服务商 SDK（lint） |
+| `src/server/next/**` | `next/*`、services | 服务商 SDK（lint） |
+| `src/server/**`（除 next、ai、speech） | 同层其他服务端模块 | `next`、`next/*`、`server/next`（lint）；服务商 SDK（lint） |
+| `src/server/ai/**`、`src/server/speech/**` | 服务商 SDK | `next/*`（lint） |
+| 所有 `src/**` | — | `eval/**`（lint） |
+| `eval/**`、`scripts/**` | `src/server/**`（pipelines、agents、content 等） | — |
+
+另外两条无法完全用 lint 表达，靠评审把关：
+
+- 带 `'use client'` 的文件不得导入 `@/server/**`（放在 `src/components` 下即由 lint 检查；`src/app` 下的客户端组件需自觉遵守）。
+- 运行时代码不得通过 `fs` 读取 `eval/` 下的文件；检索和提示词示例只能来自 `content/`。M1-04 的泄漏检查脚本会做文本层面的兜底。
+
+`src/server` 核心不依赖 Next.js，是为了让同一份代码在三个地方运行：Next.js 服务端、`pnpm worker` 后台进程、`eval/` 评测脚本与 Vitest 测试。
+
+## 5 核心设计原则
+
+1. **程序控制流程，模型提供内容。** 状态转换、追问上限、结束条件、权限、保存和引用校验都由程序完成；模型只产出问题内容、判断草稿和讲解。模型的建议违反规则时，程序覆盖它并记录原因。
+2. **核心流程与持久化分离。** `src/server/pipelines/` 中的函数接收完整的内存输入（上下文、依赖的适配器），返回结构化输出，不读写数据库。`services/` 负责加载数据、调用 pipeline、保存结果。评测脚本直接调用同一个 pipeline，从而保证“被评测的就是产品里运行的”。
+3. **所有模型输出都经过 zod 校验。** 校验失败按策略重试（默认 1 次）；仍失败则作为失败记录保存，不把未校验的内容写入业务表。
+4. **外部服务一律走适配层，且都有 fake 实现。** fake 实现是确定性的，用于单元测试、本地开发和 CI；`AI_PROVIDER=fake`、`SPEECH_PROVIDER=fake` 时整个应用可离线运行。
+5. **可追溯、可重放。** 每条反馈都能回到原话、转写版本、评价规则版本、知识卡片版本、模型和提示词版本。所有会改变结果的输入都被记录。
+6. **不伪造精度与事实。** 时间戳不足时只显示实际可用的范围；候选人没讲到的内容不能推断为“不会”或“没做过”；简历中出现的技能在得到回答证据前保持“待验证”。
+
+## 6 身份与数据隔离
+
+- 账户方案见 ADR-0002（默认 better-auth，邀请制）。`src/server/next/auth.ts` 提供 `requireOwner()`，从会话得到 `ownerId`（即 `users.id`）；未登录时重定向到登录页（页面）或返回 401（API）。
+- services 的统一签名：`fn(ctx: ServiceContext, input)`，其中 `ServiceContext = { ownerId: string; db: Db; ... }`。**ownerId 只能来自会话或后台任务记录，绝不能来自请求参数。**
+- repositories 的每个读写函数都要求 `ownerId` 参数，并在 SQL 中过滤。按 ID 读取他人资源时返回“不存在”（404），不暴露资源是否存在。
+- 后台任务记录自己的 `ownerId`，处理器用它构造 ServiceContext，恢复执行时仍使用原用户权限。
+- 媒体文件只能经过鉴权的 route handler 下载，不放进 `public/`。
+- 每个涉及用户数据的新功能都要有“另一个用户读不到”的测试。
+
+## 7 模型适配层（`src/server/ai/`）
+
+大模型只用 DeepSeek（[ADR-0003](decisions/0003-llm-deepseek.md)）。适配层只有两个实现：DeepSeek（官方 `openai` SDK + Chat Completions）和 FakeLLM，由 `AI_PROVIDER` 选择。业务代码只调用：
+
+```ts
+generateStructured<T>({ purpose, prompt, schema, ctx }): Promise<LlmResult<T>>
+streamChat({ purpose, prompt, messages, ctx }): ReadableStream<string>
+// LlmResult = { output, usage, costUsd, latencyMs, requestedModel, responseModel, systemFingerprint, promptRef }
+```
+
+- **结构化输出：** DeepSeek 只支持 `json_object` 模式，不支持 JSON Schema 约束。`generateStructured` 负责在提示词中附上由 zod schema 生成的格式说明和示例、设置 `max_tokens`、处理空白内容和截断（`finish_reason = 'length'`），最后用 zod 校验；失败按策略重试（默认 1 次）。
+- **思考模式：** 开启（小组决定，ADR-0003），此时 `temperature` 不生效。思考强度（`reasoning_effort`）属于实验设置，按 `purpose` 配置并记录；思考模式下 `json_object` 是否可用由 M0-04 验证。
+- **参数集中配置：** 模型名来自 `DEEPSEEK_MODEL`，所有用途使用同一个模型；`reasoning_effort`、`max_tokens` 等按 `purpose` 在 `src/server/ai/config.ts` 中配置（如 `review.generate`、`review.verify`、`review.direct_baseline`、`interview.follow_up`、`lesson.generate`、`tutor.chat`），业务代码中不散落字面量。直接提示基线与复盘流水线必须使用相同的模型和生成参数。
+- **调用记录：** 每次调用写入 `llm_calls`：purpose、请求的模型别名、响应中的 `model` 与 `system_fingerprint`、参数、PromptRef、缓存命中/未命中输入 token、输出 token、思考 token、成本、耗时、调用时间、状态、关联实体、所属用户或评测运行 ID。评测的成本和耗时统计以此为准。
+- **成本：** 价格表（含核对日期和来源链接）放在配置中，按调用时间区分 UTC 高峰与低谷价格。
+- **FakeLLM：** 按 `purpose` 预设脚本化响应，能模拟空白内容、截断和非法 JSON，供测试覆盖失败路径。
+- 不实现服务商注册表或多服务商配置系统。
+
+## 8 Agent 实现规范（`src/server/agents/<agent>/`）
+
+本项目的“Agent”是**职责不同的模型调用角色**：每个 Agent 有自己的提示词和输出 schema，由程序决定何时调用、传入什么上下文、如何使用输出。它们**不是**自主决定下一步的工具调用循环。因此：
+
+- 不实现通用 Agent 运行时，不引入 Agent 框架（LangChain、CopilotKit、pi-agent-core 等）。
+- 不让模型通过工具调用自行查库、检索或推进流程；检索、加载上下文、状态转换都由 services / pipelines 完成后再把结果交给模型。
+- 典型形态：一次结构化调用（规划、面试官决策、课程生成），或程序串起的两次调用（复盘的生成 + 核验）。教学 Agent 的课堂问答是带上下文的流式对话，同样不使用工具。
+- 确实需要工具调用的新功能，先写 ADR 说明理由。
+
+```
+agents/reviewer/
+  prompts.ts      提示词模板：导出 { id, version, render(vars) }，纯 TS，类型化变量
+  schema.ts       zod 输出 schema（也导出 TS 类型）
+  index.ts        对外函数：类型化输入 → 校验后的输出 + 调用元数据
+  *.test.ts       使用 FakeLLM 的测试
+```
+
+- **提示词版本化：** 修改提示词内容必须提升 `version`。运行时记录 `PromptRef = <id>@<version>#<内容哈希前 8 位>`，哈希可以发现“改了内容没改版本”。实验冻结后，冻结清单中的提示词不得修改（见 evaluation-protocol.md）。
+- 四个 Agent 使用独立的提示词和输出 schema，共享的上下文（岗位配置、简历/JD 版本、问答记录）由 services 组装后传入；Agent 不自行查库。
+- 面试官提示词按实现方案第 3 节从零编写：允许并鼓励追问原因、方案取舍、个人贡献和结果；不得把候选人没说过的经历当作已知事实；面试中不评价回答。不要参照通用的角色扮演提示词（它们通常禁止追问理由，见 openmaic-reference.md）。
+- 提示词中的示例只能来自 `content/` 或开发集，不能来自测试集。
+
+## 9 关键流程
+
+### 9.1 模拟面试（程序控制的状态机）
+
+状态定义在 `src/server/domain/interview-state.ts`：
+
+```
+not_started ─► asking ─► awaiting_answer ─► deciding ─┬─► asking（追问，followUpIndex+1）
+                  ▲                                    ├─► asking（下一个主问题）
+                  └────────────────────────────────────┘
+                                                       └─► completed
+任意状态 ─► abandoned（用户放弃）
+```
+
+- 学习规划 Agent 先根据岗位配置、简历、JD 选出要考察的技能和主问题顺序（`interviews` 保存所用版本）。
+- `deciding` 时面试官 Agent 返回 `{ decision: 'follow_up' | 'next_question', question?, targetCriterionIds, rationale }`。程序检查：追问次数已达上限（默认 2）或问题已用完时强制换题/结束。
+- 回答方式：文字，或录音（点击“回答完毕”后上传，转写后作为回答文本）。题目可用 TTS 播报。
+- 面试中不展示评价；面试结束后创建复盘任务。
+- 模拟面试同样产出 `transcript_revisions(kind='mock')` + `utterances` + `qa_items`，与外部录音共用后续流程。
+
+### 9.2 外部录音处理（后台任务）
+
+```
+上传（确认授权）→ 保存 media_asset + 创建 transcription 任务
+  → [可选] 转码为单声道 16kHz（ffmpeg）
+  → 提交异步转写：先查 transcripts 是否已有 providerTaskId，有则跳过提交
+  → 保存 providerTaskId（提交后立即持久化）
+  → 轮询（退避）→ 保存原始结果 + 生成 raw 版本的 utterances
+  → 任务进入 awaiting_user：用户确认候选人说话人、修正术语、调整发言拆分和问答边界
+  → 保存 corrected 版本（新 revision，原版本不变）
+  → 用户确认可分析内容 → 创建复盘任务（引用该 revision）
+```
+
+- 同一 `media_asset` 只对应一条 `transcripts`（唯一约束），保证只转写一次。
+- 提交和保存 `providerTaskId` 之间崩溃的窄窗口：服务商支持客户端请求 ID 时必须使用；否则记录告警，由人工处理，不自动重复提交。
+- 服务商只返回块级时间时，`timingPrecision='chunk'`，界面按块范围定位，不生成虚假的逐句时间。
+
+### 9.3 复盘流水线（`src/server/pipelines/review/`）
+
+```
+1 组装上下文：岗位配置@版本、评价规则@版本、简历/JD 版本、转写版本中的问答与相关对话
+2 检索：按问题、回答和技能标签检索知识卡片段落；保存检索快照（段落 ID、分数、卡片版本）
+3 生成：复盘 Agent 输出 draft findings（结构化）
+4 程序校验：utteranceId 存在且属于候选人发言；原话能在发言文字中定位（得到字符区间）；
+           criterionId 属于当前评价规则；引用的段落在检索结果中。不通过的条目标记无效并保留原因
+5 核验：复盘 Agent 的核验提示逐条判断 keep / revise / withdraw / insufficient_evidence，并给出原因
+         规则：“没有讲到”不能推断为“不会”或“没做过”；依据不足时撤回或标记信息不足
+6 输出：draft 与 verified 两个版本都保存；后续行动按问题类型路由（domain 纯函数）；
+       音频范围由发言的时间信息推导，不由模型生成
+```
+
+- 直接提示基线（评测对照）实现在 `agents/reviewer/` 下的独立函数，输出归一化为同一 findings 结构（没有引用字段），便于盲评。
+- 复盘任务带幂等键（`review:<revisionId>:<rubricVersion>:<promptRefs>`），重试不会重复创建报告。
+- 修改转写后重新复盘会生成新报告；旧报告继续引用旧版本。
+
+### 9.4 检索（`src/server/retrieval/`）
+
+- 知识卡片按段落切分，段落 ID 稳定：`<cardId>#p<n>`。卡片内容变化时提升卡片 `version`。
+- 默认采用确定性的词法检索：先按技能标签过滤，再用 BM25 排序（英文按词、中文按字二元组切分），分数相同按段落 ID 排序。这样结果可复现，适合实验。
+- 若需要向量检索，在 ADR 中说明理由后再加 pgvector（数据库镜像已包含该扩展）。
+
+### 9.5 学习空间与短课（`src/server/pipelines/lesson/`）
+
+课程内容是经过 zod 校验的 JSON，前端按结构渲染：
+
+```ts
+Lesson    = { skillId, title, objectives: string[], steps: LessonStep[], practice: PracticeItem[], sourcePassageIds: string[] }
+LessonStep = { id, title, body /* Markdown */, diagram?: { kind: 'mermaid', code, caption, annotations? },
+               narration? /* TTS 文本 */, check?: { kind: 'single_choice' | 'short_answer', prompt, options?, answer?, explanation } }
+```
+
+- 生成输入：目标技能、知识卡片段落、岗位配置中的课程要求；面试后场景再加回答证据（原话和 finding）。
+- 图示默认用 Mermaid（模型生成稳定、前端渲染成本低），生成后在服务端做语法校验，失败则重试或去掉该图。
+- 讲解语音按需调用 TTS 生成并缓存为 `media_assets`。
+- 课堂问答通过流式 route handler 实现，上下文为当前课程和其引用的段落，记录写入 `lesson_messages`。
+- 完成课程只写学习记录，不把技能标记为“已掌握”；是否解决缺口要看后续回答（retake）的复盘。
+- 课程生成带幂等键，重试不重复创建课程。
+
+### 9.6 重新回答与对比
+
+- 重新回答创建 `interviews(source='retake')`，其中的 `qa_items.retakeOfQaItemId` 指向原问答，走同一复盘流程。
+- 对比页并排展示原问答与 retake 的回答、findings 和评价要点；题目或评价规则版本不同时显著标注，不把不同条件下的差异解释为提升。
+
+## 10 后台任务（`src/server/jobs/`）
+
+- 表 `jobs`：`type`、`status`（`queued` / `running` / `awaiting_user` / `succeeded` / `failed` / `cancelled`）、`step`、`payload`、`state`（如 providerTaskId）、`ownerId`、`idempotencyKey`（与 type 联合唯一）、`attempts` / `maxAttempts`、`runAfter`、`lockedBy`、`heartbeatAt`、`lastError`。
+- 认领使用 `SELECT … FOR UPDATE SKIP LOCKED`；`running` 且心跳超时的任务可被重新认领。
+- 处理器按步骤可恢复：每完成一个有外部副作用的步骤就持久化 `step` 和 `state`，重新执行时从记录的步骤继续。
+- 可重试错误按退避重试；不可重试错误直接 `failed` 并保存原因；需要用户操作时进入 `awaiting_user`。
+- Worker 是独立进程（`pnpm worker`，M0-06 添加），与 Next.js 共享 `src/server` 代码。页面关闭不影响任务执行。
+
+## 11 文件存储（`src/server/storage/`）
+
+- 接口：`put` / `get`（支持字节范围）/ `stat` / `delete`；首版实现为本地磁盘（`STORAGE_DIR`），部署时挂载持久卷。
+- 存储键：`<ownerId>/<projectId>/<assetId>.<ext>`；数据库保存键、MIME、大小、时长、sha256。
+- 音频下载路由必须支持 HTTP Range（206），否则浏览器无法拖动进度条和跳转到时间点。
+- 上传限制文件类型和大小；录音上传前必须确认授权（记录 `consentConfirmedAt`）。
+
+## 12 页面与路由（建议）
+
+| 页面 | 路由 |
+| --- | --- |
+| 项目列表 | `/projects` |
+| 项目主页（资料、技能地图、准备清单、历次面试） | `/projects/[projectId]` |
+| 学习空间 | `/projects/[projectId]/lessons/[lessonId]` |
+| 模拟面试 | `/projects/[projectId]/interviews/[interviewId]` |
+| 录音整理 | `/projects/[projectId]/recordings/[interviewId]` |
+| 复盘详情 | `/projects/[projectId]/reviews/[reviewId]` |
+| 回答对比 | `/projects/[projectId]/compare/[retakeQaItemId]` |
+
+- 表单类修改用 Server Actions；流式对话、文件上传/下载、任务状态轮询用 Route Handlers。两者都只做鉴权、参数校验（zod）和调用 service。
+- 界面文案使用简体中文；首版不引入 i18n 框架。
+- 组件基于 Tailwind，按需引入 shadcn/ui 组件（复制到 `src/components/ui/`）。
+
+## 13 错误处理与日志
+
+- 业务错误使用带 `code` 的错误类（`not_found`、`forbidden`、`validation`、`conflict`、`provider_error`、`rate_limited`），在 route handler / server action 边界统一转换为 HTTP 状态和中文提示。
+- 服务端日志通过统一的 logger（结构化 JSON），不要在业务代码中散落 `console.log`；日志中不得输出 API key、完整简历或录音文字等敏感内容。
+
+## 14 测试策略
+
+| 层次 | 要求 |
+| --- | --- |
+| `domain/` 纯函数 | 必须有单元测试（状态机、追问上限、行动路由、技能状态推导、指标计算） |
+| agents / pipelines | 用 FakeLLM 脚本化响应测试：schema 校验、程序覆盖模型建议、引用校验、失败路径 |
+| repositories / services | 数据库集成测试（基建由 M0-02 建立），必须覆盖 ownerId 隔离 |
+| jobs | 并发认领、心跳超时恢复、幂等键、步骤恢复 |
+| 页面 | 关键流程的 Playwright 端到端测试（M2 起逐步添加） |
+
+- 测试不得访问真实模型、语音服务或外网。真实服务的冒烟脚本放在 `scripts/smoke/`，手动运行。
+- 测试文件与源文件同目录，命名为 `*.test.ts`。
