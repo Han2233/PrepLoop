@@ -125,6 +125,8 @@ streamChat({ purpose, prompt, messages, ctx }): ReadableStream<string>
 
 ## 8 Agent 实现规范（`src/server/agents/<agent>/`）
 
+准备清单由 `planner.prepare` 后台任务生成。模型收到岗位技能目录、简历和岗位描述，返回技能、优先级、练习建议与引文。程序逐条校验技能归属和引文，定位原文后再检索可选的延伸阅读。开发阶段该用途开启思考，使用 `low` 和 8192 个最大输出 token，成功调用的实际参数保存在 `llm_calls`。离线模式用相同输入和校验规则生成演示清单。
+
 本项目的“Agent”是**职责不同的模型调用角色**：每个 Agent 有自己的提示词和输出 schema，由程序决定何时调用、传入什么上下文、如何使用输出。它们**不是**自主决定下一步的工具调用循环。因此：
 
 - 不实现通用 Agent 运行时，不引入 Agent 框架（LangChain、CopilotKit、pi-agent-core 等）。

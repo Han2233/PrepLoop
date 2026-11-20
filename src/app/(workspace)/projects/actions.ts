@@ -13,8 +13,37 @@ import {
 import { publicError } from '@/server/errors';
 import { logEvent } from '@/server/logger';
 import { requireOwner } from '@/server/next/auth';
+import { requestPreparation } from '@/server/services/prep-checklists';
 import { saveProjectDocument } from '@/server/services/project-documents';
 import { createProject } from '@/server/services/projects';
+
+const preparationInput = z.strictObject({
+  projectId: projectIdSchema,
+  resumeId: projectIdSchema,
+  jdId: projectIdSchema,
+  roleConfigVersion: z.string().min(1),
+  retryId: projectIdSchema.optional(),
+});
+export async function generatePreparation(
+  input: z.input<typeof preparationInput>,
+  _state: ProjectFormState,
+): Promise<ProjectFormState> {
+  const ctx = await requireOwner();
+  const parsed = preparationInput.safeParse(input);
+  if (!parsed.success) notFound();
+  const { projectId, retryId, ...expected } = parsed.data;
+  try {
+    await requestPreparation(ctx, projectId, expected, retryId);
+  } catch (error) {
+    const { code, message, status } = publicError(error);
+    if (code === 'project_not_found') notFound();
+    if (status >= 500)
+      logEvent({ event: 'request.failed', operation: 'project.preparation.generate', code });
+    return { errors: { form: message } };
+  }
+  revalidatePath('/projects/' + projectId);
+  return {};
+}
 
 export async function newProject(
   id: string,

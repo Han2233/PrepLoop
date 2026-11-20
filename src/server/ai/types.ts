@@ -26,6 +26,7 @@ export interface ModelRequest {
   system: string;
   messages: readonly ChatMessage[];
   exampleJson?: string;
+  offlineOutput?: () => unknown;
 }
 
 export interface ModelFrame {

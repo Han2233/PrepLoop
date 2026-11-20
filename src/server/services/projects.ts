@@ -15,6 +15,7 @@ export async function projectRoles() {
       return {
         id: role.roleId,
         name: role.name,
+        version: role.version,
         topics: role.skills.slice(0, 3).map((area) => area.title),
       };
     }),

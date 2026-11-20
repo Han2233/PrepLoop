@@ -3,8 +3,11 @@ import { getDb } from '../src/server/db/client';
 import { jobs } from '../src/server/db/schema';
 import { registerJobHandlers, runWorker } from '../src/server/jobs/worker';
 import { logEvent } from '../src/server/logger';
+import { prepJobType } from '../src/server/services/prep-checklists';
+import { createPrepHandler } from '../src/server/services/prepare-checklist-job';
 
 const handlers = registerJobHandlers([
+  [prepJobType, createPrepHandler()],
   // TODO(M3-02): Register the review handler when its pipeline and persistence are available.
 ]);
 

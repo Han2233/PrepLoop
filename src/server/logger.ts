@@ -3,6 +3,7 @@ import type { AppErrorCode } from './errors';
 type RequestOperation =
   | 'project.create'
   | 'project.document.save'
+  | 'project.preparation.generate'
   | 'account.read'
   | 'media.upload'
   | 'media.download'

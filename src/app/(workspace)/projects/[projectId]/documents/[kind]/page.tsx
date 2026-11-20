@@ -5,6 +5,7 @@ import { notFound } from 'next/navigation';
 import { z } from 'zod';
 import { DocumentForm } from '@/components/projects/document-form';
 import { ProjectDate } from '@/components/projects/document-meta';
+import { EvidenceHighlight } from '@/components/review/evidence-highlight';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { documentKindSchema, documentLabels, projectIdSchema } from '@/lib/project-documents';
@@ -13,9 +14,12 @@ import { requireOwner } from '@/server/next/auth';
 import { projectDocumentWorkspace } from '@/server/services/project-documents';
 import { saveDocument } from '../../../actions';
 
+const offset = z.string().regex(/^\d+$/).transform(Number).pipe(z.int().nonnegative());
 const querySchema = z.object({
   edit: z.literal('1').optional(),
   version: projectIdSchema.optional(),
+  start: offset.optional(),
+  end: offset.optional(),
 });
 
 export default async function DocumentPage({
@@ -32,6 +36,17 @@ export default async function DocumentPage({
   const workspace = await projectDocumentWorkspace(ctx, projectId, kind, query.data.version);
   if (!workspace) notFound();
   const { project, currentId, selected, history } = workspace;
+  const { start, end } = query.data;
+  if (
+    (start !== undefined || end !== undefined) &&
+    (!query.data.version ||
+      !selected ||
+      start === undefined ||
+      end === undefined ||
+      end <= start ||
+      end > selected.text.length)
+  )
+    notFound();
   const label = documentLabels[kind];
   const editing = !!query.data.edit || !selected;
   const path = '/projects/' + projectId + '/documents/' + kind;
@@ -97,7 +112,17 @@ export default async function DocumentPage({
                 )}
               </div>
               <p className="border-border-subtle text-body border-t pt-4 leading-relaxed wrap-anywhere whitespace-pre-wrap">
-                {selected.text}
+                {start !== undefined && end !== undefined ? (
+                  <>
+                    {selected.text.slice(0, start)}
+                    <EvidenceHighlight active id="source-excerpt" className="scroll-mt-20">
+                      {selected.text.slice(start, end)}
+                    </EvidenceHighlight>
+                    {selected.text.slice(end)}
+                  </>
+                ) : (
+                  selected.text
+                )}
               </p>
             </Card>
           )

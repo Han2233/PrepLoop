@@ -6,7 +6,9 @@ import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { documentKinds, documentLabels, projectIdSchema } from '@/lib/project-documents';
 import { requireOwner } from '@/server/next/auth';
+import { preparationView } from '@/server/services/prep-checklists';
 import { projectOverview, projectRoles } from '@/server/services/projects';
+import { PrepChecklistPanel } from './prep-checklist';
 
 export default async function ProjectPage({ params }: PageProps<'/projects/[projectId]'>) {
   const ctx = await requireOwner();
@@ -15,12 +17,15 @@ export default async function ProjectPage({ params }: PageProps<'/projects/[proj
   const [overview, roles] = await Promise.all([projectOverview(ctx, id.data), projectRoles()]);
   if (!overview) notFound();
   const { project, documents } = overview;
+  const role = roles.find((entry) => entry.id === project.roleId);
+  const preparation = await preparationView(ctx, project, role?.version);
   return (
     <>
       <header className="grid gap-1">
         <h1 className="text-heading font-semibold wrap-anywhere">{project.title}</h1>
         <p className="text-meta text-muted-foreground">
-          {roles.find((r) => r.id === project.roleId)?.name ?? project.roleId} · 岗位配置{' '}
+          {role?.name ?? project.roleId} ·{' '}
+          {role && role.version !== project.roleConfigVersion ? '建项时岗位配置' : '岗位配置'}{' '}
           {project.roleConfigVersion}
         </p>
       </header>
@@ -75,6 +80,13 @@ export default async function ProjectPage({ params }: PageProps<'/projects/[proj
           );
         })}
       </div>
+      <PrepChecklistPanel
+        view={preparation}
+        projectId={project.id}
+        resumeId={project.currentResumeId}
+        jdId={project.currentJdId}
+        roleVersion={role?.version}
+      />
     </>
   );
 }

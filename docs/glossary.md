@@ -30,8 +30,9 @@
 | 岗位描述 | job description (JD) | `project_documents.kind = 'job_description'` | 版本化 |
 | 资料版本 | project document version | `project_documents.version_no` | 每个项目的简历、岗位描述独立编号。一次保存对应一份不可变正文。 |
 | 资料原文件 | document source asset | `source_asset_id` | 上传时保存的 PDF 或 DOCX，归属同一个用户和项目。 |
-| 准备清单 | prep checklist | `prep_checklists` | 学习规划 Agent 生成的面试前清单 |
-| 技能观察 | skill observation | `skill_observations` | 某次回答/学习对某技能提供的证据 |
+| 准备清单 | prep checklist | `prep_checklists` | 基于指定版本的简历与岗位描述生成的技能、优先级、练习建议和引文 |
+| 准备优先级 | preparation priority | `high`、`medium`、`low` | 在本次清单中的练习顺序，界面显示为“优先准备”“随后准备”“有余力时准备” |
+| 技能观察 | skill observation | `skill_observations` | 资料、面试回答或学习记录提供的技能依据。资料观察分别记录简历自述与岗位要求 |
 | 技能状态 | skill status | `SkillStatus` | 由观察记录推导，见第 3 节 |
 | 技能地图 | skill map | — | 技能状态的可视化页面 |
 

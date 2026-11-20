@@ -26,7 +26,12 @@ export class FakeLLM implements ModelTransport {
 
   private nextReply(request: ModelRequest): FakeReply {
     const script = this.replies.get(request.purpose);
-    if (!script) return { content: request.exampleJson ?? '这是离线模拟回复。' };
+    if (!script)
+      return {
+        content: request.offlineOutput
+          ? JSON.stringify(request.offlineOutput())
+          : (request.exampleJson ?? '这是离线模拟回复。'),
+      };
     const reply = script.shift();
     if (!reply || reply.fail) throw new ModelCallError('provider_error');
     return reply;

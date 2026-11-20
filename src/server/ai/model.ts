@@ -21,6 +21,7 @@ export interface ChatInput {
 export interface StructuredInput<S extends z.ZodType> extends ChatInput {
   schema: S;
   example: z.input<S>;
+  offlineOutput?: () => z.input<S>;
 }
 
 function requireComplete(reason: string | null, hasText: boolean) {
@@ -62,6 +63,7 @@ export function createModelAdapter(transport: ModelTransport, model: string) {
       messages,
       params: generationParams(purpose, 'json_object'),
       exampleJson: JSON.stringify(example),
+      offlineOutput: input.offlineOutput,
     };
     const invocationId = randomUUID();
     for (let attempt = 1; ; attempt++) {

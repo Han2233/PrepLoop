@@ -3,6 +3,34 @@ import type { EnqueueJobInput } from '../../jobs/types';
 import type { ServiceContext } from '../../services/context';
 import { jobs } from '../schema';
 
+export async function findJobByKey({ db, ownerId }: ServiceContext, type: string, key: string) {
+  const [job] = await db
+    .select({ id: jobs.id, status: jobs.status, lastError: jobs.lastError })
+    .from(jobs)
+    .where(
+      and(
+        eq(jobs.ownerId, ownerId),
+        eq(jobs.type, type),
+        eq(jobs.idempotencyKey, ownerId + '/' + key),
+      ),
+    );
+  return job ?? null;
+}
+
+export async function retryFailedJob({ db, ownerId }: ServiceContext, type: string, id: string) {
+  await db
+    .update(jobs)
+    .set({ status: 'queued', attempts: 0, lastError: null, runAfter: sql`statement_timestamp()` })
+    .where(
+      and(
+        eq(jobs.ownerId, ownerId),
+        eq(jobs.type, type),
+        eq(jobs.id, id),
+        inArray(jobs.status, ['failed', 'cancelled']),
+      ),
+    );
+}
+
 export async function insertOrFindJob(ctx: ServiceContext, data: EnqueueJobInput): Promise<string> {
   const idempotencyKey = ctx.ownerId + '/' + data.idempotencyKey;
   const [created] = await ctx.db

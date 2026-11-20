@@ -35,8 +35,12 @@
 
 | 表 | 关键字段 | 说明 |
 | --- | --- | --- |
-| `prep_checklists` | `owner_id`, `project_id`, `resume_id`, `jd_id`, `role_config_version`, `items jsonb`, `llm_call_id` | 学习规划 Agent 的输出；items 含 `skillId`、优先级、理由、来自简历/JD 的依据 |
+| `prep_checklists` | `owner_id`, `project_id`, `resume_id`, `jd_id`, `role_config_version`, `prompt_version`, `items jsonb`, `llm_call_id` | 每份清单固定两份资料、岗位配置和提示词版本，关联实际通过校验的调用及其 PromptRef |
 | `skill_observations` | `owner_id`, `project_id`, `skill_id`, `kind`, `source_type`, `source_id`, `summary` | `kind`：`resume_claim`、`jd_requirement`、`finding`、`lesson_completed`、`retake_reviewed` 等；技能状态由此推导 |
+
+每个项目对同一对资料版本、岗位配置版本和提示词版本只生成一份清单。清单 ID 与生成任务 ID 一致。每项保存技能 ID 与标题、优先级、准备理由、资料引文及其在正文中的 UTF-16 左闭右开区间。引文必须与对应版本的连续原文一致。若检索到延伸阅读，另存卡片 ID、版本、段落 ID、标题和来源链接。
+
+清单与资料观察在同一事务内写入。每份资料版本对同一技能、同一种观察只记一次。简历引文写作 `resume_claim`，岗位引文写作 `jd_requirement`，两者的 `source_type` 都是 `project_document`，`source_id` 指向被引用的版本。单凭这些观察，技能状态为“待验证”。
 
 ### 2.3 面试、录音与问答
 

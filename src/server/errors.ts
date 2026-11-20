@@ -9,6 +9,7 @@ const publicErrors = {
   unauthenticated: [401, '请先登录。'],
   account_not_found: [404, '账户不存在。'],
   project_not_found: [404, '项目不存在。'],
+  prep_missing_documents: [400, '请先保存简历和岗位描述。'],
   role_unavailable: [400, '请选择列表中的岗位方向。'],
   document_format: [415, '请选择真实的 PDF 或 DOCX 文件。'],
   document_unreadable: [400, '无法读取这个文件。请检查文件是否损坏或受密码保护，也可以粘贴文字。'],
