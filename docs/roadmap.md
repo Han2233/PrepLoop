@@ -53,7 +53,7 @@
 - [x] 👤 **M1-02 岗位配置内容** · 依赖：M1-01 · 初稿：`@Han2233` · [两岗 47 道参考题与来源](../content/role-coverage.md) · [外部面经覆盖抽查](role-coverage-audit.md) · 负责人于 2026-11-20 确认通过 `0.3.0`。
   - 内容：后端优先覆盖数据库、缓存、API 设计（补充网络、并发、技术取舍）；AI 应用优先覆盖 RAG、工具调用、效果评估（补充模型调用、提示词、成本与延迟）。Codex 可起草，组员审核定稿。
   - 验收：组员在 PR 中确认审核；评价要点可判断、粒度一致。
-- [ ] **M1-03 知识卡片格式与检索** · 依赖：M1-01
+- [x] **M1-03 知识卡片格式与检索** · 依赖：M1-01 · [可复现的检索示例](../content/README.md#知识卡片的编写与检索)
   - 内容：卡片 Markdown + frontmatter（`id`、`version`、`title`、`skills`、`sourceUrl`、`sourceTitle`、`sourceVersion`、`retrievedAt`）；段落切分与稳定 passageId；标签过滤 + BM25（中文字二元组）；检索快照结构。
   - 验收：同一输入检索结果完全可复现（测试）；`pnpm content:check` 校验卡片字段和来源链接存在。
 - [ ] 👤 **M1-04 评测数据结构与隔离检查** · 依赖：M0-01

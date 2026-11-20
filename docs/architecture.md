@@ -204,6 +204,9 @@ not_started ─► asking ─► awaiting_answer ─► deciding ─┬─► as
 
 - 知识卡片按段落切分，段落 ID 稳定：`<cardId>#p<n>`。卡片内容变化时提升卡片 `version`。
 - 默认采用确定性的词法检索：先按技能标签过滤，再用 BM25 排序（英文按词、中文按字二元组切分），分数相同按段落 ID 排序。这样结果可复现，适合实验。
+- 服务端入口 `retrievePassages(roleId, { query, skillIds, limit })` 返回可序列化的检索快照。调用方可将当前问题与回答按顺序用换行拼入 `query`。检索限定在单一岗位，给出多个技能时取并集，省略技能时使用该岗所有段落。
+- `bm25-v1` 在筛选后的段落集合上计算文档频率和平均长度。文本先做 NFKC 规范化并转为小写，连续汉字生成相邻二元组，独立的一个汉字保留为单字。查询词去重，正文词频参与打分。参数为 `k1=1.2`、`b=0.75`，IDF 为 `ln(1 + (N - df + 0.5) / (df + 0.5))`。只返回正分结果，默认最多 5 段，同分按段落 ID 的字典序排列。[BM25 参数与 IDF](https://lucene.apache.org/core/9_12_1/core/org/apache/lucene/search/similarities/BM25Similarity.html)
+- 快照带查询文字、技能、条数上限、算法版本和有序命中列表。每个命中包含原段落、分数、卡片标识与版本、资料来源和查阅时间。后续复盘可直接使用保存的文字，即使卡片另有新版也能核对旧引用。[可复现的检索示例](../content/README.md#知识卡片的编写与检索)
 - 若需要向量检索，在 ADR 中说明理由后再加 pgvector（数据库镜像已包含该扩展）。
 
 ### 9.5 学习空间与短课（`src/server/pipelines/lesson/`）

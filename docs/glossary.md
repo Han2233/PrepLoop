@@ -25,6 +25,7 @@
 | 课程要求 | lesson requirements | `RoleConfig.lessonRequirements` | 生成短课时的约束 |
 | 知识卡片 | knowledge card | `cardId` | `content/knowledge-cards/`，保存来源链接与版本 |
 | 卡片段落 | passage | `passageId` | `<cardId>#p<n>`，引用的最小单位 |
+| 检索快照 | retrieval snapshot | `RetrievalSnapshot` | 保存岗位、查询、过滤条件、算法版本，以及排序后的段落原文、分数、卡片版本和资料来源 |
 | 简历 | resume | `project_documents.kind = 'resume'` | 版本化，不可原地修改 |
 | 岗位描述 | job description (JD) | `project_documents.kind = 'job_description'` | 版本化 |
 | 准备清单 | prep checklist | `prep_checklists` | 学习规划 Agent 生成的面试前清单 |

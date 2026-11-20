@@ -1,0 +1,54 @@
+import { z } from 'zod';
+import { roleIdSchema } from '../../lib/role-id';
+import { cardIdSchema, cardMetadataSchema } from '../content/knowledge-card';
+
+const text = z.string().trim().min(1);
+const skillIds = z.array(text);
+const limit = z.int().nonnegative();
+export const retrievalQuerySchema = z.strictObject({
+  query: z.string().trim(),
+  skillIds: skillIds.default([]),
+  limit: limit.default(5),
+});
+export type RetrievalQuery = z.input<typeof retrievalQuerySchema>;
+
+const hitSchema = cardMetadataSchema
+  .pick({ title: true, sourceTitle: true, sourceUrl: true, sourceVersion: true, retrievedAt: true })
+  .extend({
+    cardId: cardIdSchema,
+    cardVersion: text,
+    passageId: z.string().regex(/^card\.[^#]+#p[1-9]\d*$/),
+    text: z.string().min(1),
+    score: z.number().positive(),
+  })
+  .refine((hit) => hit.passageId.startsWith(hit.cardId + '#p'), {
+    path: ['passageId'],
+    message: '段落编号与卡片 ID 不一致',
+  });
+export type RetrievalHit = z.output<typeof hitSchema>;
+
+export const retrievalSnapshotSchema = z
+  .strictObject({
+    method: z.literal('bm25-v1'),
+    roleId: roleIdSchema,
+    query: z.string(),
+    skillIds,
+    limit,
+    hits: z.array(hitSchema),
+  })
+  .superRefine((snapshot, ctx) => {
+    if (snapshot.hits.length > snapshot.limit)
+      ctx.addIssue({ code: 'custom', path: ['hits'], message: '段落数超过检索上限' });
+    const seen = new Set<string>();
+    snapshot.hits.forEach((hit, index) => {
+      if (!hit.cardId.startsWith('card.' + snapshot.roleId + '.') || seen.has(hit.passageId)) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['hits', index, 'passageId'],
+          message: '检索段落重复或不属于当前岗位',
+        });
+      }
+      seen.add(hit.passageId);
+    });
+  });
+export type RetrievalSnapshot = z.output<typeof retrievalSnapshotSchema>;

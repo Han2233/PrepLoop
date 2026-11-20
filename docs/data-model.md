@@ -13,6 +13,7 @@
 - 枚举：用 `text` + 应用层 zod 校验（或 Postgres enum），取值必须与 [glossary.md](glossary.md) 一致。
 - 版本化记录（简历/JD 版本、转写版本、复盘报告、finding）**只追加，不原地修改**。
 - 结构化但不需要单独查询的内容（模型原始输出、检索快照、课程 JSON）用 `jsonb`，写入前必须经过 zod 校验。
+- 复盘用的单次检索快照由 [retrievalSnapshotSchema](../src/server/retrieval/retrieval-snapshot.ts) 校验。每个命中保留 `cardId`、`cardVersion`、`passageId`、原文、分数和来源，随所用问答一起归档。持久化在 M3-02 接入。
 - 迁移：只用 drizzle-kit 生成；已合并到 main 的迁移文件不得修改；删除列或数据的迁移需在 PR 中说明并经组员确认。
 
 ## 2 实体

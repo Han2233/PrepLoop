@@ -1,6 +1,6 @@
 # content/：岗位配置与知识卡片
 
-运行时只读的业务内容。在项目根目录运行 `pnpm content:check`，即可查看每个岗位的版本、技能数、参考题数和评价要点数。该命令也由 `pnpm check` 和 CI 执行。
+运行时只读的业务内容。在项目根目录运行 `pnpm content:check`，即可查看每个岗位的版本、技能数、参考题数、评价要点数及正式知识卡片、段落数量。该命令也由 `pnpm check` 和 CI 执行。
 
 ## 目录
 
@@ -45,7 +45,7 @@ content/
 | `questions.yaml` | `questionTemplates` 的每项包含 `questionTemplateId`、`prompt`、`skillIds` 和 `criterionIds`。每个主问题模板至少引用一项技能和一个评价要点。 |
 | `rubric.yaml` | `criteria` 的每项包含 `criterionId`、`skillId` 和 `description`。描述应指出能在回答中观察到什么。 |
 
-新岗位在 `role.yaml.sources` 逐条列出岗位内唯一的 `sourceId`、来源类别 `kind`、标题 `title` 与公开 HTTPS 地址 `url`。问题的 `inspirationIds` 指向公司作业、面经、社区题集或岗位说明。每条评价要点的 `referenceIds` 单独指向技术资料。同一来源可被多个题目引用。已有来源目录的配置必须给所有模板和评价要点标明相应用途的出处。加载器也支持早期整份没有来源目录的格式。知识卡片的段落级引用由 M1-03 接入。
+新岗位在 `role.yaml.sources` 逐条列出岗位内唯一的 `sourceId`、来源类别 `kind`、标题 `title` 与公开 HTTPS 地址 `url`。问题的 `inspirationIds` 指向公司作业、面经、社区题集或岗位说明。每条评价要点的 `referenceIds` 单独指向技术资料。同一来源可被多个题目引用。已有来源目录的配置必须给所有模板和评价要点标明相应用途的出处。加载器也支持早期整份没有来源目录的格式。检索结果另行保存卡片版本与具体段落。
 
 技能、问题模板和评价要点使用唯一 ID。引用必须存在，每个问题引用的要点都应属于该题列出的技能。校验失败时命令以非零状态退出，并显示文件和出错位置，例如 `backend/questions.yaml.questionTemplates[0].criterionIds[0]`。
 
@@ -57,21 +57,27 @@ content/
 - 变更题目时，同时提升 `questions.yaml.version`，加载后可从 `questionsVersion` 读取。变更评价要点时，同时提升 `rubric.yaml.rubricVersion`。三种版本均用非空字符串，如 `'0.1.0'`。
 - 修改卡片正文时提升卡片 `version`。
 
-## 知识卡片示例
+## 知识卡片的编写与检索
 
-知识卡片将在 M1-03 按技能标签接入检索。以下为预期格式。
+正式卡片放在 `content/knowledge-cards/<roleId>/<areaId>/*.md`。每个文件以两行 `---` 包住 YAML 元数据，正文用空行分段。以下演示卡位于单独的示例目录，用同一套加载器和检索算法。首批正式卡片由 M1-05 整理并审核。[查看完整示例卡](examples/knowledge-cards/backend/database/transaction-snapshots.md)
 
-```markdown
----
-id: card.backend.cache-aside
-version: 1
-title: Cache-Aside 模式与缓存失效
-skills: [backend.cache.invalidation, backend.cache.patterns]
-sourceTitle: Redis documentation — Caching patterns
-sourceUrl: https://redis.io/...
-sourceVersion: "accessed 2026-11-20"
-retrievedAt: 2026-11-20
----
+| 字段 | 编写要求 |
+| --- | --- |
+| `id`、`version`、`title` | ID 为 `card.<roleId>.<slug>`，岗位内唯一。版本可用正整数或非空版本字符串，读取后统一为字符串。正文或来源出现改动时提升版本。 |
+| `skills` | 至少一个本岗位已声明的技能，同一卡片可覆盖多个领域的技能。所在目录须对应已声明领域。 |
+| `sourceTitle`、`sourceUrl`、`sourceVersion`、`retrievedAt` | 记录原始资料标题、完整的 HTTP(S) 来源地址、资料版本与查阅日期。没有发布版号时可写明资料的查阅版本。日期可写 `YYYY-MM-DD` 或带时区的 ISO 时间。 |
 
-段落之间空一行。每个段落应能独立作为判断依据被引用。
+每个正文段落应能独立作为引用。ATX 标题行（例如 `## 场景`）不占段落编号，围栏代码块里的空行保留。首段编号为 `<cardId>#p1`。更换文件名、LF/CRLF 换行或段落间多加空行均不改变编号。插入、删除或重排正文段落时要提升卡片版本，历史检索快照保留当时的原文。
+
+在仓库根目录运行下面的命令，可亲自复查“可重复读”搜到了什么。
+
+```bash
+pnpm content:search --example backend "可重复读 快照" backend.database.isolation
 ```
+
+| 命中次序 | 卡片段落 | 该段解释什么 |
+| --- | --- | --- |
+| 1 | `card.backend.transaction-snapshots#p2` | 可重复读事务沿用第一条非事务控制语句建立的快照。 |
+| 2 | `card.backend.transaction-snapshots#p1` | 在读已提交级别，每条普通 SELECT 开始时各自取得快照。 |
+
+输出是完整 JSON，含每个段落的原文、BM25 分数、卡片版本、来源标题和链接。去掉 `--example` 会查询正式卡片目录。可以省略技能标签以检索整个指定岗位，也可以提供多个标签匹配其中任意一个。有标签但没有匹配的卡片、查询没有匹配词或正式目录为空时，都返回空 `hits`。来源链接的存在和格式由 `pnpm content:check` 离线校验，编写卡片时由作者核对链接对应的资料和版本。[PostgreSQL 原文](https://www.postgresql.org/docs/17/transaction-iso.html)
