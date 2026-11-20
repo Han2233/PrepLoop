@@ -26,8 +26,10 @@
 | `accounts` | `id`, `owner_id`, `provider_id`, `account_id`, `password_hash?`, 凭据字段、时间戳 | Better Auth 的认证凭据。`(provider_id, account_id)` 唯一，邮箱密码方式保存密码哈希。 |
 | `sessions` | `id`, `owner_id`, `token`, `expires_at`, `ip_address?`, `user_agent?`, 时间戳 | `token` 唯一。认证库验证会话后，服务端使用它所属用户的 UUID。退出时撤销当前会话。 |
 | `verifications` | `id`, `identifier`, `value`, `expires_at`, 时间戳 | 认证库内部的临时验证记录，按 `identifier` 检索，可在用户建立前产生。 |
-| `projects` | `id`, `owner_id`, `title`, `role_id`, `role_config_version`, 时间戳 | 一个目标岗位的准备空间。`(owner_id, id)` 作为媒体归属的复合外键目标。`current_resume_id`、`current_jd_id` 和 `archived_at` 随 M2-01 的项目管理补充。 |
-| `project_documents` | `owner_id`, `project_id`, `kind`(`resume`/`job_description`), `version_no`, `text`, `source_asset_id?` | 不可变版本；上传文件时保留原文件引用 |
+| `projects` | `id`, `owner_id`, `title`, `role_id`, `role_config_version`, `current_resume_id?`, `current_jd_id?`, `archived_at?`, 时间戳 | 岗位配置版本由服务端从岗位目录读取。两个当前版本指针各自指向本项目的一份资料，早期项目的指针初始为空。 |
+| `project_documents` | `id`, `owner_id`, `project_id`, `kind`（`resume` / `job_description`）, `version_no`, `text`, `source_asset_id?`, `source_name?`, `created_at` | 每个项目的两类资料分别从 1 编号。上传版本同时保存提取的正文、原文件引用和文件名，粘贴版本只保存正文。 |
+
+保存资料时，事务锁定所属项目行，追加新版本、登记上传原件并移动对应的当前指针。唯一约束覆盖所属用户、项目、资料种类和版本号。指针和原文件引用通过复合外键核对所属用户和项目。同一表单重试会复用已保存的版本。项目主页仅查询当前版本摘要，历史正文按所属用户、项目、种类和版本 ID 查询。
 
 ### 2.2 准备与技能
 
@@ -41,7 +43,7 @@
 | 表 | 关键字段 | 说明 |
 | --- | --- | --- |
 | `interviews` | `owner_id`, `project_id`, `source`(`mock`/`upload`/`retake`), `status`, `role_config_version`, `rubric_version`, `resume_id`, `jd_id`, `plan jsonb`, `started_at`, `ended_at` | 保存所用资料与规则版本，旧反馈可追溯 |
-| `media_assets` | `owner_id`, `project_id`, `interview_id?`, `kind`(`recording`/`answer_clip`/`tts`), `storage_key`, `mime_type`, `size_bytes`, `duration_ms?`, `sha256`, `consent_confirmed_at?` | `(owner_id, project_id)` 必须指向同一用户的项目。`storage_key` 唯一，大小为正，SHA-256 根据文件字节计算。上传录音时数据库要求记录授权时间。场次与时长可在录音处理时补充。 |
+| `media_assets` | `owner_id`, `project_id`, `interview_id?`, `kind`（`recording` / `answer_clip` / `tts` / `document`）, `storage_key`, `mime_type`, `size_bytes`, `duration_ms?`, `sha256`, `consent_confirmed_at?` | `(owner_id, project_id)` 指向同一用户的项目。`storage_key` 唯一，大小为正，SHA-256 根据文件字节计算。录音记录授权时间，资料原件通过鉴权下载为附件。 |
 | `transcripts` | `owner_id`, `media_asset_id`(**唯一**), `provider`, `provider_task_id?`, `status`, `raw_result jsonb` | 每个录音只转写一次；原始结果永久保留 |
 | `transcript_revisions` | `owner_id`, `interview_id`, `transcript_id?`, `revision_no`, `kind`(`raw`/`corrected`/`mock`), `based_on_revision_id?`, `confirmed_for_review_at?` | 不可变；校对产生新版本 |
 | `utterances` | `revision_id`, `seq`, `speaker_label`, `speaker_role`, `text`, `start_ms?`, `end_ms?`, `timing_precision`, `media_asset_id?` | 属于某个版本；`speaker_role` 需用户确认后才为 `candidate`/`interviewer` |

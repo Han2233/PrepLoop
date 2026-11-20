@@ -28,6 +28,8 @@
 | 检索快照 | retrieval snapshot | `RetrievalSnapshot` | 保存岗位、查询、过滤条件、算法版本，以及排序后的段落原文、分数、卡片版本和资料来源 |
 | 简历 | resume | `project_documents.kind = 'resume'` | 版本化，不可原地修改 |
 | 岗位描述 | job description (JD) | `project_documents.kind = 'job_description'` | 版本化 |
+| 资料版本 | project document version | `project_documents.version_no` | 每个项目的简历、岗位描述独立编号。一次保存对应一份不可变正文。 |
+| 资料原文件 | document source asset | `source_asset_id` | 上传时保存的 PDF 或 DOCX，归属同一个用户和项目。 |
 | 准备清单 | prep checklist | `prep_checklists` | 学习规划 Agent 生成的面试前清单 |
 | 技能观察 | skill observation | `skill_observations` | 某次回答/学习对某技能提供的证据 |
 | 技能状态 | skill status | `SkillStatus` | 由观察记录推导，见第 3 节 |
@@ -121,7 +123,7 @@
 | 计费时段 | `peak`、`off_peak` | `llm_calls.pricing_period` |
 | 模型调用用途 | `planner.prepare`、`interview.question`、`interview.follow_up`、`review.generate`、`review.verify`、`review.direct_baseline`、`lesson.generate`、`tutor.chat`、`smoke.json` | `llm_calls.purpose` 与生成参数配置 |
 | `SkillObservationKind` | `resume_claim`、`jd_requirement`、`finding`、`lesson_completed`、`retake_reviewed` | `skill_observations.kind` |
-| `MediaAssetKind` | `recording`（外部录音）、`answer_clip`（模拟面试回答音频）、`tts`（合成语音） | `media_assets.kind` |
+| `MediaAssetKind` | `recording`（外部录音）、`answer_clip`（模拟面试回答音频）、`tts`（合成语音）、`document`（资料原文件） | `media_assets.kind` |
 | `JobStatus` | `queued`、`running`、`awaiting_user`、`succeeded`、`failed`、`cancelled` | `jobs.status` |
 | `FindingStage` | `draft`、`verified` | `findings.stage` |
 | `UserRole` | `member`、`admin` | `users.role` |

@@ -1,6 +1,8 @@
 import type { AppErrorCode } from './errors';
 
 type RequestOperation =
+  | 'project.create'
+  | 'project.document.save'
   | 'account.read'
   | 'media.upload'
   | 'media.download'

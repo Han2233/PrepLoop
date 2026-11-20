@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { documentMime } from '../../lib/project-documents';
 import {
   findMediaAsset,
   findOwnedProject,
@@ -73,7 +74,12 @@ export async function getMediaDownload(
 ) {
   const asset = await findMediaAsset(ctx, assetId);
   if (!asset) return null;
-  const format = audioFormat(asset.mimeType);
+  const format =
+    asset.kind === 'document'
+      ? Object.entries(documentMime)
+          .map(([extension, mime]) => ({ extension, mime }))
+          .find(({ mime }) => mime === asset.mimeType)
+      : audioFormat(asset.mimeType);
   const prefix = ctx.ownerId + '/' + asset.projectId + '/' + asset.id + '.';
   if (!format || asset.storageKey !== prefix + format.extension)
     throw new Error('Invalid media metadata.');
@@ -83,6 +89,7 @@ export async function getMediaDownload(
     throw new Error('Stored media size differs from its metadata.');
   return {
     mimeType: format.mime,
+    attachment: asset.kind === 'document',
     sizeBytes: file.sizeBytes,
     sha256: asset.sha256,
     read: (range?: ByteRange) => storage.get(asset.storageKey, range),

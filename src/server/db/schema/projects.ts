@@ -1,5 +1,14 @@
-import { pgTable, text, unique } from 'drizzle-orm/pg-core';
+import {
+  foreignKey,
+  pgTable,
+  text,
+  timestamp,
+  unique,
+  uuid,
+  type PgTableExtraConfigValue,
+} from 'drizzle-orm/pg-core';
 import { idColumn, timestampColumns } from './columns';
+import { projectDocuments } from './project-documents';
 import { ownerIdColumn } from './users';
 
 export const projects = pgTable(
@@ -10,7 +19,22 @@ export const projects = pgTable(
     title: text().notNull(),
     roleId: text().notNull(),
     roleConfigVersion: text().notNull(),
+    currentResumeId: uuid(),
+    currentJdId: uuid(),
+    archivedAt: timestamp({ withTimezone: true }),
     ...timestampColumns(),
   },
-  (table) => [unique('projects_owner_id_id').on(table.ownerId, table.id)],
+  (table): PgTableExtraConfigValue[] => [
+    unique('projects_owner_id_id').on(table.ownerId, table.id),
+    foreignKey({
+      name: 'projects_current_resume_fk',
+      columns: [table.ownerId, table.id, table.currentResumeId],
+      foreignColumns: [projectDocuments.ownerId, projectDocuments.projectId, projectDocuments.id],
+    }),
+    foreignKey({
+      name: 'projects_current_jd_fk',
+      columns: [table.ownerId, table.id, table.currentJdId],
+      foreignColumns: [projectDocuments.ownerId, projectDocuments.projectId, projectDocuments.id],
+    }),
+  ],
 );

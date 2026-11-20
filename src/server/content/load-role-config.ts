@@ -12,7 +12,8 @@ const yamlExtension = /\.ya?ml$/i;
 /** Discover additional roles by directory, while requiring both launch roles for a complete catalog. */
 export async function listRoleIds(root = rolesDirectory): Promise<RoleId[]> {
   const ids: RoleId[] = [];
-  for (const entry of await readdir(root, { withFileTypes: true })) {
+  // Tests inject a directory. The product role files are included explicitly in the Next.js trace.
+  for (const entry of await readdir(/* turbopackIgnore: true */ root, { withFileTypes: true })) {
     if (entry.isFile() && !yamlExtension.test(entry.name)) continue;
     const id = roleIdSchema.safeParse(entry.name);
     if (!entry.isDirectory() || !id.success) throw new Error('岗位目录下的无效条目 ' + entry.name);

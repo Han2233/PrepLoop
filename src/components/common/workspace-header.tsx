@@ -3,6 +3,7 @@
 import { BookOpen, ChevronRight, Folders, History, UserRound } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
+import { documentKindSchema, documentLabels } from '@/lib/project-documents';
 import { cn } from '@/lib/utils';
 import { Brand } from './brand';
 
@@ -18,6 +19,19 @@ export function WorkspaceHeader() {
     (item) => path === item.href || path.startsWith(item.href + '/'),
   );
   const account = path === '/account';
+  const [, , projectId, , kind] = path.split('/');
+  const documentKind = documentKindSchema.safeParse(kind);
+  const crumbs = [
+    { label: '工作区', href: '/projects' },
+    { label: section?.label ?? '我的账户', href: section?.href ?? '/account' },
+  ];
+  if (section?.href === '/projects' && projectId) {
+    crumbs.push({
+      label: projectId === 'new' ? '新建项目' : '项目主页',
+      href: '/projects/' + projectId,
+    });
+    if (documentKind.success) crumbs.push({ label: documentLabels[documentKind.data], href: path });
+  }
   return (
     <header className="border-border bg-card border-b">
       <div className="mx-auto flex max-w-[1240px] flex-wrap items-center justify-between gap-x-4 gap-y-2 px-6 py-3">
@@ -54,19 +68,24 @@ export function WorkspaceHeader() {
         </Link>
       </div>
       <nav aria-label="面包屑" className="border-border-subtle border-t">
-        <ol className="text-caption mx-auto flex max-w-[1240px] items-center gap-2 px-6 py-1.5">
-          <li>
-            <Link
-              className="text-muted-foreground inline-flex min-h-6 items-center hover:underline"
-              href="/projects"
-            >
-              工作区
-            </Link>
-          </li>
-          <li aria-hidden>
-            <ChevronRight className="text-subtle-foreground size-3.5" />
-          </li>
-          <li aria-current="page">{section?.label ?? '我的账户'}</li>
+        <ol className="text-caption mx-auto flex max-w-[1240px] flex-wrap items-center gap-2 px-6 py-1.5">
+          {crumbs.map((crumb, index) => (
+            <li key={crumb.label} className="flex items-center gap-2">
+              {index > 0 && (
+                <ChevronRight aria-hidden className="text-subtle-foreground size-3.5" />
+              )}
+              {index === crumbs.length - 1 ? (
+                <span aria-current="page">{crumb.label}</span>
+              ) : (
+                <Link
+                  className="text-muted-foreground inline-flex min-h-6 items-center hover:underline"
+                  href={crumb.href}
+                >
+                  {crumb.label}
+                </Link>
+              )}
+            </li>
+          ))}
         </ol>
       </nav>
     </header>

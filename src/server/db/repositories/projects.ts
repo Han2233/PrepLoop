@@ -1,11 +1,48 @@
-import { desc, eq } from 'drizzle-orm';
+import { and, desc, eq, isNull } from 'drizzle-orm';
 import type { ServiceContext } from '../../services/context';
 import { projects } from '../schema';
 
+const listFields = {
+  id: projects.id,
+  title: projects.title,
+  roleId: projects.roleId,
+  updatedAt: projects.updatedAt,
+  currentResumeId: projects.currentResumeId,
+  currentJdId: projects.currentJdId,
+};
+
 export function findOwnerProjects({ db, ownerId }: ServiceContext) {
   return db
-    .select({ id: projects.id, title: projects.title })
+    .select(listFields)
     .from(projects)
-    .where(eq(projects.ownerId, ownerId))
+    .where(and(eq(projects.ownerId, ownerId), isNull(projects.archivedAt)))
     .orderBy(desc(projects.updatedAt), projects.id);
+}
+
+export function projectScope(ownerId: string, projectId: string) {
+  return and(
+    eq(projects.ownerId, ownerId),
+    eq(projects.id, projectId),
+    isNull(projects.archivedAt),
+  );
+}
+
+export async function readProject({ db, ownerId }: ServiceContext, projectId: string) {
+  const [project] = await db
+    .select({ ...listFields, roleConfigVersion: projects.roleConfigVersion })
+    .from(projects)
+    .where(projectScope(ownerId, projectId));
+  return project;
+}
+
+export async function insertProject(
+  { db, ownerId }: ServiceContext,
+  data: Pick<typeof projects.$inferInsert, 'id' | 'title' | 'roleId' | 'roleConfigVersion'>,
+) {
+  const [newProject] = await db
+    .insert(projects)
+    .values({ ...data, ownerId })
+    .onConflictDoNothing({ target: projects.id })
+    .returning({ id: projects.id });
+  return newProject;
 }

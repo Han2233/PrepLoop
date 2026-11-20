@@ -9,13 +9,19 @@ import {
   pgTable,
   text,
   timestamp,
+  unique,
   uuid,
 } from 'drizzle-orm/pg-core';
 import { idColumn, timestampColumns } from './columns';
 import { projects } from './projects';
 import { ownerIdColumn } from './users';
 
-export const mediaAssetKind = pgEnum('media_asset_kind', ['recording', 'answer_clip', 'tts']);
+export const mediaAssetKind = pgEnum('media_asset_kind', [
+  'recording',
+  'answer_clip',
+  'tts',
+  'document',
+]);
 export const mediaAssets = pgTable(
   'media_assets',
   {
@@ -39,6 +45,7 @@ export const mediaAssets = pgTable(
       foreignColumns: [projects.ownerId, projects.id],
     }),
     index('media_assets_owner_project_idx').on(table.ownerId, table.projectId),
+    unique('media_assets_owner_project_id').on(table.ownerId, table.projectId, table.id),
     check('media_assets_positive_size', sql`${table.sizeBytes} > 0`),
     check('media_assets_duration', sql`${table.durationMs} >= 0`),
     check('media_assets_sha256', sql`${table.sha256} ~ '^[0-9a-f]{64}$'`),

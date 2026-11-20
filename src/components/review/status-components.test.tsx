@@ -1,3 +1,4 @@
+import Link from 'next/link';
 import { renderToStaticMarkup as render } from 'react-dom/server';
 import { expect, it } from 'vitest';
 import { skillStatusSchema } from '@/lib/review-status';
@@ -41,7 +42,7 @@ it('keeps semantic font-size, text color and button shape independent', () => {
   );
   const button = render(
     <Button variant="soft" asChild>
-      <a href="/projects">查看项目</a>
+      <Link href="/projects">查看项目</Link>
     </Button>,
   );
   expect(button).toMatch(/^<a /);

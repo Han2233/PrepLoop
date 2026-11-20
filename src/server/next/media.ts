@@ -50,6 +50,7 @@ export async function downloadMedia(request: Request, assetId: string) {
     'Content-Type': asset.mimeType,
     ETag: etag,
   });
+  if (asset.attachment) headers.set('Content-Disposition', 'attachment');
   const match = request.headers.get('if-match');
   if (match && !matchesEtag(match, etag, false))
     return new Response(null, { status: 412, headers });

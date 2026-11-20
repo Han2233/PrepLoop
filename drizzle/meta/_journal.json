@@ -36,6 +36,20 @@
       "when": 1795174485696,
       "tag": "0004_job_queue",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1795190560486,
+      "tag": "0005_document_media_assets",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1795190560871,
+      "tag": "0006_project_document_versions",
+      "breakpoints": true
     }
   ]
 }

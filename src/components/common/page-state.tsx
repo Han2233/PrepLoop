@@ -57,3 +57,7 @@ export function LoadingState({ label = '正在加载…' }: { label?: string }) 
     </div>
   );
 }
+
+export function WorkspaceLoading() {
+  return <LoadingState label="正在加载工作区…" />;
+}

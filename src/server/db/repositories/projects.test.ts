@@ -22,6 +22,15 @@ databaseTest(
         { ownerId: two!.id, title: 'Other project', roleId: 'ai_app', roleConfigVersion: 'test' },
       ])
       .returning({ id: projects.id });
-    expect(await listProjects(owner)).toEqual([{ id: mine!.id, title: 'My project' }]);
+    expect(await listProjects(owner)).toEqual([
+      {
+        id: mine!.id,
+        title: 'My project',
+        roleId: 'backend',
+        currentResumeId: null,
+        currentJdId: null,
+        updatedAt: expect.any(Date),
+      },
+    ]);
   },
 );
