@@ -1,0 +1,47 @@
+import { z } from 'zod';
+import { issueTypeSchema } from '../../../lib/review-status';
+
+const text = z.string().trim().min(1);
+const quote = z.string().refine((s) => s.trim().length > 0, 'Quote must contain text.');
+
+export const proposalSchema = z.strictObject({
+  skillId: text,
+  criterionId: text,
+  issueType: issueTypeSchema.nullable(),
+  claim: text,
+  evidence: z.array(z.strictObject({ utteranceId: text, quote })),
+  passageIds: z.array(text),
+  suggestion: text.nullable(),
+});
+export type ReviewProposal = z.infer<typeof proposalSchema>;
+export const draftSchema = z.strictObject({ findings: z.array(proposalSchema) });
+
+const decision = z.strictObject({ draftId: z.int().positive(), reason: text });
+export const verificationSchema = z.strictObject({
+  decisions: z.array(
+    z.discriminatedUnion('verdict', [
+      decision.extend({ verdict: z.enum(['keep', 'withdraw', 'insufficient_evidence']) }),
+      decision.extend({ verdict: z.literal('revise'), replacement: proposalSchema }),
+    ]),
+  ),
+});
+
+export interface ReviewerMaterials {
+  roleName: string;
+  documents: { resume: string | null; jobDescription: string | null };
+  questionUtteranceIds: string[];
+  answerUtteranceIds: string[];
+  dialogue: {
+    utteranceId: string;
+    speakerRole: 'candidate' | 'interviewer' | 'unknown';
+    text: string;
+  }[];
+  criteria: { criterionId: string; skillId: string; description: string }[];
+  passages: { passageId: string; text: string; title: string; sourceTitle: string }[];
+}
+
+export interface DraftForVerification {
+  draftId: number;
+  proposal: ReviewProposal;
+  validationErrors: string[];
+}

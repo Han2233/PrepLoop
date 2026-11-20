@@ -1,0 +1,261 @@
+import { expect, it, vi } from 'vitest';
+import type { ReviewProposal } from '../../agents/reviewer/schema';
+import { FakeLLM } from '../../ai/fake';
+import { createModelAdapter } from '../../ai/model';
+import { loadRoleConfig } from '../../content/load-role-config';
+import { loadKnowledgeCards } from '../../content/load-knowledge-cards';
+import { runReview, type ReviewInput } from './index';
+
+const role = await loadRoleConfig('backend');
+const cards = await loadKnowledgeCards(role);
+const skillId = 'backend.database.transactions';
+const revisionId = 'revision-one';
+const text = '  🧩 我会先提交扣减。加分失败时，第一次提交也会回滚。';
+const quote = '加分失败时，第一次提交也会回滚。';
+const question = '两个账户的积分转移要分别扣减和增加。第二步失败时，事务会怎样？';
+const input: ReviewInput = {
+  roleId: role.roleId,
+  roleConfigVersion: role.version,
+  rubricVersion: role.rubricVersion,
+  qaItemId: 'target',
+  revisionId,
+  resume: { id: 'resume-v1', text: '合成资料' },
+  jobDescription: null,
+  skillIds: [skillId],
+  questionUtteranceIds: ['q'],
+  answerUtteranceIds: ['a'],
+  utterances: [
+    { revisionId, utteranceId: 'earlier', speakerRole: 'candidate', text: quote },
+    { revisionId, utteranceId: 'q', speakerRole: 'interviewer', text: question },
+    {
+      revisionId,
+      utteranceId: 'a',
+      speakerRole: 'candidate',
+      text,
+      timingPrecision: 'chunk',
+      mediaAssetId: 'clip',
+      startMs: 1000,
+      endMs: 2500,
+    },
+  ],
+};
+const passageId = cards.find((card) => card.skills.includes(skillId))!.passages[0]!.passageId;
+const proposal: ReviewProposal = {
+  skillId,
+  criterionId: skillId + '.outcome',
+  issueType: 'knowledge_gap',
+  claim: '回答认为已提交的第一次写入也会回滚。',
+  evidence: [{ utteranceId: 'a', quote }],
+  passageIds: [passageId],
+  suggestion: '分别列出两次提交的结果。',
+};
+const keep = { draftId: 1, verdict: 'keep', reason: '引文支持该判断。' };
+function exercise(findings: ReviewProposal[], decisions: unknown[], source = input) {
+  const fake = new FakeLLM({
+    'review.generate': [{ content: JSON.stringify({ findings }) }],
+    'review.verify': [{ content: JSON.stringify({ decisions }) }],
+  });
+  const complete = vi.spyOn(fake, 'complete');
+  const recordCall = vi.fn();
+  const result = runReview(
+    source,
+    role,
+    cards,
+    { evalRunId: 'unit', recordCall },
+    undefined,
+    createModelAdapter(fake, 'fake').generateStructured,
+  );
+  return { result, complete, recordCall };
+}
+
+it('uses two independent calls, pinned inputs, exact UTF-16 offsets and stored audio boundaries', async () => {
+  const { result, complete, recordCall } = exercise([proposal], [keep]);
+  const report = await result;
+  const start = text.indexOf(quote);
+  expect(start).not.toBe(Array.from(text.slice(0, start)).length);
+  expect(report.verified[0]).toMatchObject({
+    verdict: 'keep',
+    validationErrors: [],
+    nextAction: { type: 'learn', instruction: proposal.suggestion },
+    finding: {
+      evidence: [
+        {
+          revisionId,
+          utteranceId: 'a',
+          quote,
+          charStart: start,
+          charEnd: start + quote.length,
+          audio: { mediaAssetId: 'clip', precision: 'chunk', startMs: 1000, endMs: 2500 },
+        },
+      ],
+      references: [
+        {
+          passageId,
+          cardVersion: report.retrieval.hits.find((h) => h.passageId === passageId)!.cardVersion,
+        },
+      ],
+    },
+  });
+  expect(report.retrieval.query).toBe(question + '\n' + text);
+  expect(report.source).toMatchObject({
+    qaItemId: 'target',
+    revisionId,
+    resumeId: 'resume-v1',
+    rubricVersion: role.rubricVersion,
+  });
+  expect(report.calls.map((c) => c.purpose)).toEqual(['review.generate', 'review.verify']);
+  expect(report.calls[1]!.promptRef).not.toBe(report.calls[0]!.promptRef);
+  expect(report.calls[0]!.params).toEqual(report.calls[1]!.params);
+  expect(recordCall).toHaveBeenCalledTimes(2);
+  expect(complete.mock.calls[1]![0].messages[0]!.content).toContain('draftId');
+});
+
+it('keeps bad drafts for audit and blocks a verifier that tries to retain invalid citations', async () => {
+  const broken = {
+    ...proposal,
+    criterionId: 'missing',
+    passageIds: ['not-in-snapshot'],
+    evidence: [
+      { utteranceId: 'missing', quote },
+      { utteranceId: 'q', quote: question },
+      { utteranceId: 'earlier', quote },
+      { utteranceId: 'a', quote: '不存在的原话' },
+    ],
+  };
+  const report = await exercise([broken], [keep]).result;
+  expect(report.draft[0]).toMatchObject({
+    proposal: broken,
+    finding: null,
+    validationErrors: expect.arrayContaining([
+      'criterion_not_in_rubric_scope',
+      'evidence[0]:unknown_utterance',
+      'evidence[1]:not_candidate',
+      'missing_target_answer_evidence',
+      'evidence[3]:quote_not_found',
+      'passageIds[0]:not_retrieved',
+    ]),
+  });
+  expect(report.verified[0]).toMatchObject({
+    verdict: 'insufficient_evidence',
+    decision: { verdict: 'keep' },
+    finding: null,
+    nextAction: null,
+  });
+});
+
+it('allows a related candidate quote alongside evidence from the target answer', async () => {
+  const twoQuotes = {
+    ...proposal,
+    evidence: [...proposal.evidence, { utteranceId: 'earlier', quote }],
+  };
+  const report = await exercise([twoQuotes], [keep]).result;
+  expect(report.verified[0]?.finding?.evidence.map((span) => span.utteranceId)).toEqual([
+    'a',
+    'earlier',
+  ]);
+});
+it('validates the entire replacement and routes the revised issue rather than the draft', async () => {
+  const revised = {
+    ...proposal,
+    issueType: 'unclear_expression' as const,
+    claim: '请区分两次提交的边界。',
+    suggestion: '按先后顺序重述。',
+  };
+  const broken = { ...proposal, skillId: 'wrong-skill' };
+  const report = await exercise(
+    [broken, proposal],
+    [
+      { ...keep, draftId: 2, verdict: 'revise', replacement: broken },
+      { ...keep, verdict: 'revise', replacement: revised },
+    ],
+  ).result;
+  expect(report.draft[0]?.validationErrors).toContain('criterion_skill_mismatch');
+  expect(report.verified[0]).toMatchObject({
+    draftId: 1,
+    verdict: 'revise',
+    finding: { claim: revised.claim },
+    nextAction: { type: 're_answer' },
+  });
+  expect(report.verified[1]).toMatchObject({
+    draftId: 2,
+    verdict: 'insufficient_evidence',
+    finding: null,
+    nextAction: null,
+  });
+});
+
+it.each(['withdraw', 'insufficient_evidence'])(
+  'keeps the %s rationale without creating an action',
+  async (verdict) => {
+    const report = await exercise(
+      [proposal],
+      [{ ...keep, verdict, reason: '当前材料不支持这个推论。' }],
+    ).result;
+    expect(report.draft[0]?.finding?.claim).toBe(proposal.claim);
+    expect(report.verified[0]).toMatchObject({
+      verdict,
+      reason: '当前材料不支持这个推论。',
+      finding: null,
+      nextAction: null,
+    });
+  },
+);
+it('rejects an ambiguous quote and never invents precise audio timing', async () => {
+  const source = {
+    ...input,
+    utterances: input.utterances.map((u) =>
+      u.utteranceId === 'a' ? { ...u, text: quote + quote, timingPrecision: 'none' as const } : u,
+    ),
+  };
+  const positive = {
+    ...proposal,
+    issueType: null,
+    suggestion: null,
+    evidence: [{ utteranceId: 'a', quote: quote + quote }],
+    claim: '回答明确说出了自己的提交顺序。',
+  };
+  const report = await exercise([proposal, positive], [keep, { ...keep, draftId: 2 }], source)
+    .result;
+  expect(report.verified[0]?.validationErrors).toContain('evidence[0]:ambiguous_quote');
+  expect(report.verified[1]).toMatchObject({
+    verdict: 'keep',
+    finding: { issueType: null, evidence: [{ audio: null, charStart: 0 }] },
+    nextAction: null,
+  });
+});
+it.each([[], [keep, keep], [{ ...keep, draftId: 2 }]])(
+  'fails incomplete or mismatched verifier coverage (%#)',
+  async (...decisions) => {
+    await expect(exercise([proposal], decisions).result).rejects.toThrow('exactly once');
+  },
+);
+it('rejects the wrong rubric or revision before sending dialogue to the model', async () => {
+  for (const source of [
+    { ...input, rubricVersion: 'old' },
+    { ...input, utterances: input.utterances.map((u) => ({ ...u, revisionId: 'other' })) },
+  ]) {
+    const { result, complete } = exercise([], [], source);
+    await expect(result).rejects.toThrow();
+    expect(complete).not.toHaveBeenCalled();
+  }
+});
+it('skips an unanswered question or unconfirmed speaker without generating judgments', async () => {
+  for (const source of [
+    { ...input, answerUtteranceIds: [] },
+    {
+      ...input,
+      utterances: input.utterances.map((u) =>
+        u.utteranceId === 'a' ? { ...u, speakerRole: 'unknown' as const } : u,
+      ),
+    },
+  ]) {
+    const { result, complete } = exercise([], [], source);
+    expect(await result).toMatchObject({
+      status: 'no_candidate_answer',
+      draft: [],
+      verified: [],
+      calls: [],
+    });
+    expect(complete).not.toHaveBeenCalled();
+  }
+});
