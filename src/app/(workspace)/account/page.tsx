@@ -3,16 +3,30 @@ import { notFound } from 'next/navigation';
 import { SubmitButton } from '@/components/common/submit-button';
 import { Card } from '@/components/ui/card';
 import { requireOwner } from '@/server/next/auth';
-import { getAccountProfile } from '@/server/services/account';
+import { getAccountProfile, getInterviewSettings } from '@/server/services/account';
+import { InterviewSettingsForm } from '@/components/interviews/settings-form';
+import { updateInterviewSettings } from './actions';
 import { logout } from '@/app/(auth)/actions';
 
 export default async function AccountPage() {
   const ctx = await requireOwner();
-  const profile = await getAccountProfile(ctx, ctx.ownerId);
+  const [profile, settings] = await Promise.all([
+    getAccountProfile(ctx, ctx.ownerId),
+    getInterviewSettings(ctx),
+  ]);
   if (!profile) notFound();
   return (
     <>
       <h1 className="text-heading font-semibold">我的账户</h1>
+      <Card id="interview-settings" className="grid max-w-2xl scroll-mt-4 gap-4">
+        <header className="grid gap-1">
+          <h2 className="text-title font-semibold">面试设置</h2>
+          <p className="text-meta text-muted-foreground">
+            用于之后新开的文字面试。面试官会根据回答决定是否追问。
+          </p>
+        </header>
+        <InterviewSettingsForm initial={settings} action={updateInterviewSettings} />
+      </Card>
       <Card className="grid max-w-2xl gap-5">
         <div className="flex items-center gap-3">
           <span className="bg-primary-soft text-primary-soft-foreground grid size-10 shrink-0 place-items-center rounded-full">

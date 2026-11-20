@@ -10,6 +10,8 @@ import {
 } from '../db/repositories/interviews';
 import { findJobByKey, retryFailedJob } from '../db/repositories/jobs';
 import { readPrepChecklist } from '../db/repositories/prep-checklists';
+import { readInterviewSettings } from '../db/repositories/users';
+import { planInterviewTopics } from '../domain/interview-plan';
 import { readProject } from '../db/repositories/projects';
 import {
   advanceInterview,
@@ -72,33 +74,27 @@ export async function startInterview(ctx: ServiceContext, projectId: string, id:
           promptVersion: plannerPrompt.version,
         }
       : null;
-  const list = basis ? await readPrepChecklist(ctx, projectId, { current: basis }) : null;
-  const priorities = { high: 0, medium: 1, low: 2 };
-  const selected =
+  const [settings, list] = await Promise.all([
+    readInterviewSettings(ctx),
+    basis ? readPrepChecklist(ctx, projectId, { current: basis }) : null,
+  ]);
+  const currentItems =
     list &&
     list.resumeId === resumeId &&
     list.jdId === jdId &&
     list.roleConfigVersion === role.version &&
     list.promptVersion === plannerPrompt.version
-      ? [...list.items]
-          .sort((a, b) => priorities[a.priority] - priorities[b.priority])
-          .slice(0, 2)
-          .map((item) => ({ focus: item.skillTitle, skillIds: [item.skillId] }))
+      ? list.items
       : [];
-  // Rotate the role areas between sessions and reserve room for a general role question.
-  const offset = parseInt(id.slice(0, 8), 16);
-  for (let i = 0; i < role.skills.length && selected.length < 3; i++) {
-    const area = role.skills[(offset + i) % role.skills.length]!;
-    const skills = area.topics.filter(
-      (t) => !t.deprecated && !selected.some((s) => s.skillIds.includes(t.skillId)),
-    );
-    if (skills.length) {
-      const skill = skills[offset % skills.length]!;
-      selected.push({ focus: skill.title, skillIds: [skill.skillId] });
-    }
-  }
-  if (!selected.length) selected.push({ focus: role.name + '的通用岗位职责', skillIds: [] });
-  const state = advanceInterview(createInterviewState(role, selected), { type: 'start' });
+  const topics = planInterviewTopics(
+    role,
+    currentItems,
+    settings.mainQuestionCount,
+    parseInt(id.slice(0, 8), 16),
+  );
+  const state = advanceInterview(createInterviewState(role, topics, settings.maxFollowUps), {
+    type: 'start',
+  });
   await ctx.db.transaction(async (db) => {
     const tx = { ...ctx, db };
     const row = await insertInterview(tx, { id, projectId, state, resumeId, jdId });
@@ -177,7 +173,5 @@ export async function interviewView(ctx: ServiceContext, projectId: string, id: 
     jobStatus: job?.status,
     failed: job?.status === 'failed' || job?.status === 'cancelled',
     turns,
-    mainIndex: row.state.mainIndex,
-    topicCount: row.state.plan.length,
   };
 }

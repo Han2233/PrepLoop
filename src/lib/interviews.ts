@@ -13,3 +13,25 @@ export function interviewPath(projectId: string, interviewId: string) {
 export function questionLabel(mainIndex: number, followUpIndex: number) {
   return '第 ' + (mainIndex + 1) + ' 题' + (followUpIndex ? ' · 追问 ' + followUpIndex : '');
 }
+
+export const mainQuestionRange = { min: 1, max: 10 } as const;
+export const followUpRange = { min: 0, max: 5 } as const;
+export const maxFollowUpsSchema = z.int().min(followUpRange.min).max(followUpRange.max);
+export const interviewSettingsSchema = z.strictObject({
+  mainQuestionCount: z.int().min(mainQuestionRange.min).max(mainQuestionRange.max),
+  maxFollowUps: maxFollowUpsSchema,
+});
+export type InterviewSettings = z.infer<typeof interviewSettingsSchema>;
+export const defaultInterviewSettings: InterviewSettings = {
+  mainQuestionCount: 3,
+  maxFollowUps: 2,
+};
+
+const integerField = z.string().regex(/^\d+$/).transform(Number);
+export const interviewSettingsFormSchema = z
+  .strictObject({
+    mainQuestionCount: integerField,
+    maxFollowUps: integerField,
+  })
+  .pipe(interviewSettingsSchema);
+export type SettingsResult = { saved?: InterviewSettings; error?: string };

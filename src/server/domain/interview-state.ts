@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { defaultInterviewSettings, maxFollowUpsSchema } from '../../lib/interviews';
 import type { InterviewDecision, MainQuestion } from '../agents/interviewer/schema';
 import type { RoleConfig } from '../content/role-config';
 
@@ -45,6 +46,7 @@ export interface InterviewState {
 export function createInterviewState(
   role: RoleConfig,
   topics: readonly InterviewTopic[],
+  maxFollowUps = Math.min(defaultInterviewSettings.maxFollowUps, role.followUpPolicy.maxFollowUps),
 ): InterviewState {
   const plan = z.array(topicSchema).parse(topics);
   const skills = new Set(
@@ -59,7 +61,7 @@ export function createInterviewState(
     roleVersion: role.version,
     questionsVersion: role.questionsVersion,
     rubricVersion: role.rubricVersion,
-    maxFollowUps: Math.min(2, role.followUpPolicy.maxFollowUps),
+    maxFollowUps: maxFollowUpsSchema.parse(maxFollowUps),
     mainIndex: 0,
     followUpIndex: 0,
     turns: [],

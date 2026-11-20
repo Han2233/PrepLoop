@@ -1,4 +1,10 @@
-export { interviews, qaItems, transcriptRevisions, utterances } from './interviews';
+export {
+  interviewSettings,
+  interviews,
+  qaItems,
+  transcriptRevisions,
+  utterances,
+} from './interviews';
 export { accounts, sessions, verifications } from './auth';
 export { jobs, jobStatus } from './jobs';
 export { llmCalls } from './llm-calls';

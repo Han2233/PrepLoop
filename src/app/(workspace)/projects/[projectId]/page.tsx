@@ -3,7 +3,7 @@ import { begin } from '@/app/(workspace)/interviews/actions';
 import { SubmitButton } from '@/components/common/submit-button';
 import { interviewPath } from '@/lib/interviews';
 import { listInterviews } from '@/server/services/interviews';
-import { BriefcaseBusiness, FileText, Plus } from 'lucide-react';
+import { BriefcaseBusiness, FileText, Plus, Settings2 } from 'lucide-react';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { ProjectDate } from '@/components/projects/document-meta';
@@ -48,6 +48,12 @@ export default async function ProjectPage({ params }: PageProps<'/projects/[proj
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          <Button asChild variant="ghost" size="sm">
+            <Link href="/account#interview-settings">
+              <Settings2 aria-hidden />
+              面试设置
+            </Link>
+          </Button>
           {active && (
             <Button asChild size="sm">
               <Link href={interviewPath(project.id, active.id)}>继续面试</Link>

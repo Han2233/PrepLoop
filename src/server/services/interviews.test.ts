@@ -5,7 +5,7 @@ import { createModelAdapter } from '../ai/model';
 import { FakeLLM } from '../ai/fake';
 import type { AppDatabase } from '../db/client';
 import { readInterview } from '../db/repositories/interviews';
-import { jobs, qaItems, transcriptRevisions, users, utterances } from '../db/schema';
+import { jobs, llmCalls, qaItems, transcriptRevisions, users, utterances } from '../db/schema';
 import { databaseTest } from '../db/testing/database-test';
 import { registerJobHandlers, runNextJob } from '../jobs/worker';
 import { createInterviewHandler } from './interview-job';
@@ -18,6 +18,7 @@ import {
   startInterview,
   submitInterviewAnswer,
 } from './interviews';
+import { getInterviewSettings, saveInterviewSettings } from './account';
 import { createProject } from './projects';
 import { saveProjectDocument } from './project-documents';
 
@@ -192,5 +193,30 @@ databaseTest(
     expect(await db.select().from(transcriptRevisions)).toHaveLength(1);
     expect(await db.select().from(utterances)).toHaveLength(0);
     expect(await db.select().from(jobs).where(eq(jobs.type, 'review.generate'))).toHaveLength(0);
+  },
+);
+
+databaseTest(
+  'snapshots owner settings when starting and skips the decision call when follow-ups are off',
+  async ({ db }) => {
+    const { ctx, other, project, id, step, view } = await setup(db);
+    expect(await getInterviewSettings(ctx)).toEqual({ mainQuestionCount: 3, maxFollowUps: 2 });
+    await saveInterviewSettings(ctx, { mainQuestionCount: 1, maxFollowUps: 0 });
+    await startInterview(ctx, project, id);
+    await saveInterviewSettings(ctx, { mainQuestionCount: 10, maxFollowUps: 5 });
+    expect(await getInterviewSettings(other)).toEqual({ mainQuestionCount: 3, maxFollowUps: 2 });
+    await startInterview(ctx, project, id);
+    await step();
+    await submitInterviewAnswer(ctx, project, id, 1, '我会在同一事务内提交。');
+    await step();
+    expect(await view()).toMatchObject({ ended: true, status: 'completed', turns: [{ seq: 1 }] });
+    expect(
+      await db.select().from(llmCalls).where(eq(llmCalls.purpose, 'interview.follow_up')),
+    ).toHaveLength(0);
+    const next = randomUUID();
+    await startInterview(ctx, project, next);
+    const saved = await readInterview(ctx, project, next);
+    expect(saved?.state.plan).toHaveLength(10);
+    expect(saved?.state.maxFollowUps).toBe(5);
   },
 );

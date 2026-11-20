@@ -128,3 +128,23 @@ describe('interview transitions', () => {
     expect(advance(waiting, { type: 'answer', text: '  原话 ' }).turns[0]?.answer).toBe('  原话 ');
   });
 });
+
+it('applies the chosen follow-up cap separately to each main question', () => {
+  const state = createInterviewState(role, [topic, topic], 5);
+  let deciding = advance(advance(advance(state, start), main), answer);
+  for (let i = 0; i < 2; i++) {
+    for (let depth = 1; depth <= 5; depth++) {
+      const waiting = advance(advance(deciding, follow), present);
+      expect(waiting.turns.at(-1)).toMatchObject({
+        mainIndex: i,
+        followUpIndex: depth,
+        parentSeq: i * 6 + 1,
+      });
+      deciding = advance(waiting, answer);
+    }
+    const next = advance(deciding, follow);
+    expect(next.turns.at(-1)?.decision?.override).toBe('follow_up_limit');
+    if (i === 0) deciding = advance(advance(next, main), answer);
+    else expect(next.status).toBe('completed');
+  }
+});

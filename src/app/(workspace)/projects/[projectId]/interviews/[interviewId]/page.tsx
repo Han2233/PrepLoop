@@ -69,15 +69,9 @@ export default async function InterviewPage({
         <>
           {view.status === 'awaiting_answer' && current ? (
             <Card className="grid gap-5">
-              <div className="text-meta text-muted-foreground flex flex-wrap items-center justify-between gap-2">
-                <span className="flex items-center gap-2">
-                  <MessageCircle aria-hidden className="text-primary size-4" />
-                  面试官
-                </span>
-                <span>
-                  {questionLabel(current.mainIndex, current.followUpIndex)} / 共 {view.topicCount}{' '}
-                  道主问题
-                </span>
+              <div className="text-meta text-muted-foreground flex items-center gap-2">
+                <MessageCircle aria-hidden className="text-primary size-4" />
+                面试官
               </div>
               <h2 className="text-title leading-relaxed font-semibold wrap-anywhere">
                 {current.question}
@@ -109,7 +103,7 @@ export default async function InterviewPage({
                 <>
                   <JobProgress
                     status={view.jobStatus === 'running' ? 'running' : 'queued'}
-                    step={count ? '回答已保存，面试官正在准备下一题' : '面试官正在准备第一题'}
+                    step={count ? '回答已保存，面试官正在准备下一题' : '面试官正在准备问题'}
                   />
                   <RefreshWhilePending />
                 </>

@@ -28,3 +28,4 @@
 | [0006](0006-interview-question-generation.md) | 岗位题库辅助面试官自主出题 | 已接受 |
 | [0007](0007-project-document-text.md) | 在本地提取项目资料的文字并保留原文件 | 已接受 |
 | [0008](0008-demonstrated-skill-status.md) | 首次回答提供正向证据时显示「已展现」 | 已接受 |
+| [0009](0009-interview-settings.md) | 个人练习可配置主问题数与追问上限 | 已接受 |

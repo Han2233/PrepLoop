@@ -1,4 +1,6 @@
+import { sql } from 'drizzle-orm';
 import {
+  check,
   foreignKey,
   index,
   integer,
@@ -10,6 +12,7 @@ import {
   uuid,
   type PgTableExtraConfigValue,
 } from 'drizzle-orm/pg-core';
+import { followUpRange, mainQuestionRange } from '../../../lib/interviews';
 import type { InterviewState, InterviewStatus } from '../../domain/interview-state';
 import { idColumn } from './columns';
 import { projects } from './projects';
@@ -129,5 +132,24 @@ export const qaItems = pgTable(
       columns: [t.revisionId, t.parentQaItemId],
       foreignColumns: [t.revisionId, t.id],
     }),
+  ],
+);
+
+export const interviewSettings = pgTable(
+  'interview_settings',
+  {
+    ownerId: ownerIdColumn().primaryKey(),
+    mainQuestionCount: integer().notNull(),
+    maxFollowUps: integer().notNull(),
+  },
+  (t) => [
+    check(
+      'interview_settings_main_count',
+      sql`${t.mainQuestionCount} between ${sql.raw(String(mainQuestionRange.min))} and ${sql.raw(String(mainQuestionRange.max))}`,
+    ),
+    check(
+      'interview_settings_follow_ups',
+      sql`${t.maxFollowUps} between ${sql.raw(String(followUpRange.min))} and ${sql.raw(String(followUpRange.max))}`,
+    ),
   ],
 );
