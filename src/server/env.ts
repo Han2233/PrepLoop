@@ -14,6 +14,11 @@ const envSchema = z
     DEV_SEED_EMAIL: z.email().default('developer@example.test'),
     DEV_SEED_PASSWORD: z.string().min(8).max(128).optional(),
     STORAGE_DIR: z.string().min(1).default('./.data/storage'),
+    MEDIA_MAX_UPLOAD_BYTES: z.coerce
+      .number()
+      .int()
+      .positive()
+      .default(128 * 1024 * 1024),
 
     // LLM: DeepSeek only (ADR-0003). "fake" = deterministic offline adapter for dev & tests.
     AI_PROVIDER: z.enum(['fake', 'deepseek']).default('fake'),

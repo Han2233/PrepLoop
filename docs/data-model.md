@@ -24,7 +24,7 @@
 | `accounts` | `id`, `owner_id`, `provider_id`, `account_id`, `password_hash?`, 凭据字段、时间戳 | Better Auth 的认证凭据。`(provider_id, account_id)` 唯一，邮箱密码方式保存密码哈希。 |
 | `sessions` | `id`, `owner_id`, `token`, `expires_at`, `ip_address?`, `user_agent?`, 时间戳 | `token` 唯一。认证库验证会话后，服务端使用它所属用户的 UUID。退出时撤销当前会话。 |
 | `verifications` | `id`, `identifier`, `value`, `expires_at`, 时间戳 | 认证库内部的临时验证记录，按 `identifier` 检索，可在用户建立前产生。 |
-| `projects` | `owner_id`, `title`, `role_id`, `role_config_version`, `current_resume_id`, `current_jd_id`, `archived_at` | 一个目标岗位的准备空间 |
+| `projects` | `id`, `owner_id`, `title`, `role_id`, `role_config_version`, 时间戳 | 一个目标岗位的准备空间。`(owner_id, id)` 作为媒体归属的复合外键目标。`current_resume_id`、`current_jd_id` 和 `archived_at` 随 M2-01 的项目管理补充。 |
 | `project_documents` | `owner_id`, `project_id`, `kind`(`resume`/`job_description`), `version_no`, `text`, `source_asset_id?` | 不可变版本；上传文件时保留原文件引用 |
 
 ### 2.2 准备与技能
@@ -39,7 +39,7 @@
 | 表 | 关键字段 | 说明 |
 | --- | --- | --- |
 | `interviews` | `owner_id`, `project_id`, `source`(`mock`/`upload`/`retake`), `status`, `role_config_version`, `rubric_version`, `resume_id`, `jd_id`, `plan jsonb`, `started_at`, `ended_at` | 保存所用资料与规则版本，旧反馈可追溯 |
-| `media_assets` | `owner_id`, `project_id`, `interview_id?`, `kind`(`recording`/`answer_clip`/`tts`), `storage_key`, `mime_type`, `size_bytes`, `duration_ms?`, `sha256`, `consent_confirmed_at?` | 录音上传必须有 `consent_confirmed_at` |
+| `media_assets` | `owner_id`, `project_id`, `interview_id?`, `kind`(`recording`/`answer_clip`/`tts`), `storage_key`, `mime_type`, `size_bytes`, `duration_ms?`, `sha256`, `consent_confirmed_at?` | `(owner_id, project_id)` 必须指向同一用户的项目。`storage_key` 唯一，大小为正，SHA-256 根据文件字节计算。上传录音时数据库要求记录授权时间。场次与时长可在录音处理时补充。 |
 | `transcripts` | `owner_id`, `media_asset_id`(**唯一**), `provider`, `provider_task_id?`, `status`, `raw_result jsonb` | 每个录音只转写一次；原始结果永久保留 |
 | `transcript_revisions` | `owner_id`, `interview_id`, `transcript_id?`, `revision_no`, `kind`(`raw`/`corrected`/`mock`), `based_on_revision_id?`, `confirmed_for_review_at?` | 不可变；校对产生新版本 |
 | `utterances` | `revision_id`, `seq`, `speaker_label`, `speaker_role`, `text`, `start_ms?`, `end_ms?`, `timing_precision`, `media_asset_id?` | 属于某个版本；`speaker_role` 需用户确认后才为 `candidate`/`interviewer` |

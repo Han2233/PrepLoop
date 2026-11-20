@@ -13,7 +13,15 @@ describe('parseEnv', () => {
     expect(env.DEEPSEEK_BASE_URL).toBe('https://api.deepseek.com');
     expect(env.DEEPSEEK_MODEL).toBe('deepseek-flash');
     expect(env.STORAGE_DIR).toBe('./.data/storage');
+    expect(env.MEDIA_MAX_UPLOAD_BYTES).toBe(134217728);
     expect(env.DATABASE_URL).toBeUndefined();
+  });
+
+  it('accepts a positive integer media limit and rejects invalid limits', () => {
+    expect(parseEnv({ MEDIA_MAX_UPLOAD_BYTES: '1024' }).MEDIA_MAX_UPLOAD_BYTES).toBe(1024);
+    for (const value of ['0', '-1', '1.5', 'unlimited', '9007199254740992']) {
+      expect(() => parseEnv({ MEDIA_MAX_UPLOAD_BYTES: value })).toThrow(/MEDIA_MAX_UPLOAD_BYTES/);
+    }
   });
 
   it('rejects unknown provider values with a readable message', () => {

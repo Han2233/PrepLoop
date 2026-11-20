@@ -238,10 +238,11 @@ LessonStep = { id, title, body /* Markdown */, diagram?: { kind: 'mermaid', code
 
 ## 11 文件存储（`src/server/storage/`）
 
-- 接口：`put` / `get`（支持字节范围）/ `stat` / `delete`；首版实现为本地磁盘（`STORAGE_DIR`），部署时挂载持久卷。
-- 存储键：`<ownerId>/<projectId>/<assetId>.<ext>`；数据库保存键、MIME、大小、时长、sha256。
-- 音频下载路由必须支持 HTTP Range（206），否则浏览器无法拖动进度条和跳转到时间点。
-- 上传限制文件类型和大小；录音上传前必须确认授权（记录 `consentConfirmedAt`）。
+- `FileStorage` 提供 `put`、`get`（可指定起止字节）、`stat` 和 `delete`。本地磁盘实现在 `STORAGE_DIR` 下保存私有文件，部署时挂载持久卷。测试也可注入内存实现。
+- 已登录用户向 `POST /api/projects/[projectId]/media` 发送原始音频字节，使用音频 MIME 作为 `Content-Type`。用户确认有权上传后，客户端发送 `X-Recording-Consent: true`。服务端从会话取得用户并校验项目归属，以服务端时间记录授权。成功响应为 201，`Location` 指向鉴权下载地址。
+- 上传时按实际收到的字节执行 `MEDIA_MAX_UPLOAD_BYTES`（默认 128 MiB）并计算 SHA-256。对 MP3、M4A、WAV、Ogg、WebM 和 FLAC 检查声明类型与文件头。时长由后续音频处理确定。完整写入后发布到 `<ownerId>/<projectId>/<assetId>.<ext>`，再写入媒体记录。上传失败会清理临时文件，数据库明确拒绝记录时也会删除对应文件。
+- `GET /api/media/[assetId]` 先核验归属，再处理范围。完整读取返回 200，单段字节范围（包括后缀）返回 206 和 `Content-Range`，越界返回 416。多段范围返回完整文件。其他账户读取同一地址得到 404。
+- `HEAD` 可读取 MIME、`Accept-Ranges` 和 SHA-256 对应的 ETag，用于后续 `If-Range`。当前 Next.js 的 Node.js 适配层会过滤显式设置的 `Content-Length`。客户端可从上传响应的 `sizeBytes` 取得总大小，或请求 `Range: bytes=0-0`，从 206 的 `Content-Range` 读取总字节数。
 
 ## 12 页面与路由（建议）
 

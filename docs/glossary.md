@@ -40,7 +40,8 @@
 | 外部录音 | uploaded recording | `source = 'upload'` | 用户上传的真实/其他面试录音 |
 | 重新回答 / 复测 | retake | `source = 'retake'` | 针对某个问答的再次回答，复用复盘流程 |
 | 媒体文件 | media asset | `media_assets` | 录音、回答音频、TTS 音频 |
-| 录音授权确认 | recording consent | `consentConfirmedAt` | 上传前必须确认有权使用 |
+| 存储键 | storage key | `storageKey` | 服务端生成的私有文件标识，由用户、项目、媒体 UUID 和规范扩展名组成 |
+| 录音授权确认 | recording consent | `consentConfirmedAt` | 用户确认有权上传录音后，由服务端记录确认时间 |
 | 转写 | transcript | `transcripts` | 每个录音最多一条，保存服务商原始结果 |
 | 转写版本 | transcript revision | `transcript_revisions` | 不可变；`kind`：`raw`、`corrected`、`mock` |
 | 发言 | utterance | `utterances` | 属于某个转写版本；含说话人、文字、时间范围 |

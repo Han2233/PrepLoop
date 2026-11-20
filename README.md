@@ -41,6 +41,8 @@ pnpm dev                       # http://localhost:3000
 
 本地开发默认开放注册，生产模式默认关闭。需要在预览环境开放注册时，在服务端设置 `AUTH_ALLOW_SIGNUP=true`。已有账户在两种模式下都可以登录。
 
+录音保存在 `STORAGE_DIR` 指定的私有目录，默认是 `./.data/storage`。录音接口接受 MP3、M4A、WAV、Ogg、WebM 和 FLAC，默认每个文件最多 128 MiB。可通过 `MEDIA_MAX_UPLOAD_BYTES` 调整字节上限。
+
 也可以在 `.env.local` 设置 `DEV_SEED_EMAIL` 和 `DEV_SEED_PASSWORD`，运行 `pnpm db:seed` 创建本地开发账户。重复运行会保留已有账户的密码。
 
 默认使用离线模拟模型。验证真实接口时，在当前进程的环境中提供 `AI_PROVIDER=deepseek` 和 `DEEPSEEK_API_KEY`。运行 `pnpm smoke:deepseek` 可检查结构化输出，运行 `pnpm smoke:deepseek --stream` 可检查流式回复。两条命令都使用合成短消息，并显示用量和估算费用。
