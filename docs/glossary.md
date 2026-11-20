@@ -103,7 +103,9 @@
 | 复盘 Agent | reviewer | `src/server/agents/reviewer/` | 检索、生成结构化反馈、核验 |
 | 教学 Agent | tutor | `src/server/agents/tutor/` | 生成短课、回答课堂问题、组织练习 |
 | 后台任务 | job | `jobs` | 认领、心跳、重试、恢复 |
-| 幂等键 | idempotency key | `idempotencyKey` | 防止重试重复创建课程/复盘/转写 |
+| 幂等键 | idempotency key | `idempotencyKey` | 业务服务提供稳定标识。任务入队时按会话用户和任务类型隔离，重复请求共用任务。 |
+| 认领令牌 | claim token | `claimToken` | 每次认领生成的 UUID，用于拒绝过期进程写回。任务等待用户时作为这次确认的 `waitToken`。 |
+| 步骤检查点 | checkpoint | `step`、`state` | 一起持久化的下一步及其恢复数据，例如已经提交的转写任务 ID。 |
 | 模型调用记录 | LLM call log | `llm_calls` | token、成本、耗时、模型、提示词版本 |
 | 调用尝试 | call attempt | `invocationId`、`attempt` | 同一生成请求共用一个 UUID，尝试序号从 1 起计 |
 | 提示词引用 | prompt ref | `PromptRef` | `<promptId>@<version>#<hash8>` |

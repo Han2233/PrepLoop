@@ -67,8 +67,10 @@
 
 | 表 | 关键字段 | 说明 |
 | --- | --- | --- |
-| `jobs` | `owner_id`, `type`, `status`, `step`, `payload jsonb`, `state jsonb`, `idempotency_key`, `attempts`, `max_attempts`, `run_after`, `locked_by`, `heartbeat_at`, `last_error` | `(type, idempotency_key)` 唯一；见 architecture.md 第 10 节 |
+| `jobs` | `owner_id`, `type`, `status`, `step`, `payload jsonb`, `state jsonb`, `idempotency_key`, `attempts`, `max_attempts`, `run_after`, `locked_by`, `claim_token`, `heartbeat_at`, `last_error` | `(type, idempotency_key)` 唯一。入队时由服务端将会话用户 ID 加到业务幂等键前，同一用户重复提交返回第一次的任务。 |
 | `llm_calls` | `owner_id?`, `eval_run_id?`, `invocation_id`, `attempt`, `provider`, `purpose`, `requested_model`, `response_model?`, `system_fingerprint?`, `params jsonb`, `prompt_ref`, 四项 token 用量、`cost_usd?`、`pricing_period?`、`price_version?`、`latency_ms`、`called_at`、`status`、`finish_reason?`、`error_code?`、`provider_status?`、`related_type?`、`related_id?` | 每次实际尝试一行，`(invocation_id, attempt)` 唯一，所属用户和运行 ID 恰有一个。用户按 `(owner_id, called_at)` 汇总。 |
+
+任务的 `payload` 保存初始输入，`step` 和 `state` 一起保存下一步和恢复所需的 JSON 对象。只有运行中的任务持有 `locked_by` 和 `heartbeat_at`。每次认领分配新的 `claim_token`。等待用户时保留本次令牌用于确认，其他非运行状态清空令牌。数据库约束检查这些字段与状态的一致性。每阶段的认领次数保存在 `attempts`，默认最多 3 次，用户确认继续后新阶段从 0 开始计数。`last_error` 保存稳定的应用错误码。
 
 用量字段是 `cache_hit_input_tokens`、`cache_miss_input_tokens`、`output_tokens` 和 `reasoning_tokens`。缺失值保留为 `NULL`。费用按请求开始时的美元费率估算并保存至九位小数，离线模拟费用为零。汇总同时返回已知费用和费用未知的调用数。失败及取消记录只保存分类和可用的服务端状态码。
 

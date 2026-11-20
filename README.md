@@ -37,6 +37,8 @@ pnpm db:migrate
 pnpm dev                       # http://localhost:3000
 ```
 
+另开一个终端运行 `pnpm worker`，让后台进程使用同一数据库。启动时会列出可执行的任务类型。当前版本提供队列框架，复盘、转写和课程功能会各自注册处理器。按 Ctrl+C 可让进程处理完当前任务后退出。
+
 从首页进入“我的账户”，在登录页选择“注册账户”，填写邮箱和密码。注册成功后会进入账户页，可以退出，下次用同一邮箱和密码登录。
 
 本地开发默认开放注册，生产模式默认关闭。需要在预览环境开放注册时，在服务端设置 `AUTH_ALLOW_SIGNUP=true`。已有账户在两种模式下都可以登录。
@@ -54,7 +56,9 @@ pnpm dev                       # http://localhost:3000
 | 命令 | 作用 |
 | --- | --- |
 | `pnpm dev` | 本地开发 |
+| `pnpm worker` | 启动后台任务进程 |
 | `pnpm build` / `pnpm start` | 生产构建与运行 |
 | `pnpm check` | 格式检查、lint、类型检查和测试 |
 | `pnpm test` | 运行测试 |
+| `pnpm test:jobs:postgres` | 在已迁移的 PostgreSQL 上用两个独立连接验证任务认领和恢复，结束时清理本次测试记录 |
 | `pnpm db:generate` / `pnpm db:migrate` | 生成与应用数据库迁移 |

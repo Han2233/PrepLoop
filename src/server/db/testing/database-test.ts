@@ -15,3 +15,7 @@ export const databaseTest = test.extend('db', async ({ onTestFinished }) => {
   await migrate(db, { migrationsFolder });
   return db;
 });
+
+// Resolve the per-test database in the setup hook so WASM startup and migrations
+// have their own deadline. Vitest reuses this fixture in the test body.
+databaseTest.beforeEach(({ db }) => void db, 30_000);
