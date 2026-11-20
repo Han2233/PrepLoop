@@ -21,6 +21,7 @@ import {
 import { AppError } from '../errors';
 import type { ServiceContext } from './context';
 import { enqueueJob } from './jobs';
+import { queueReview } from './reviews';
 
 export { listInterviews } from '../db/repositories/interviews';
 export const interviewJobType = 'interview.step';
@@ -46,11 +47,11 @@ export async function persistTransition(
   if (ended) {
     const { revisionId, hasAnswers } = await archiveMockTranscript(ctx, saved);
     if (hasAnswers)
-      await enqueueJob(ctx, {
-        type: 'review.generate',
-        idempotencyKey: revisionId,
-        payload: { projectId: row.projectId, interviewId: row.id, revisionId },
-      });
+      await queueReview(
+        ctx,
+        { projectId: row.projectId, interviewId: row.id, revisionId },
+        state.rubricVersion,
+      );
   } else if (state.status === 'asking' || state.status === 'deciding') {
     await queueStep(ctx, saved);
   }

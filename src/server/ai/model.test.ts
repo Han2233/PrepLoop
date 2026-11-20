@@ -181,3 +181,19 @@ describe('stream lifecycle', () => {
     }
   });
 });
+
+it('applies the same configured output budget to both review stages and the direct baseline', async () => {
+  vi.stubEnv('DEEPSEEK_REVIEW_MAX_TOKENS', '8192');
+  try {
+    vi.resetModules();
+    const { generationParams } = await import('./config');
+    const generation = generationParams('review.generate', 'json_object');
+    expect(generation).toMatchObject({ reasoningEffort: 'high', maxTokens: 8192 });
+    expect(generationParams('review.verify', 'json_object')).toEqual(generation);
+    expect(generationParams('review.direct_baseline', 'json_object')).toEqual(generation);
+    expect(generationParams('interview.question', 'json_object').maxTokens).toBe(2048);
+  } finally {
+    vi.unstubAllEnvs();
+    vi.resetModules();
+  }
+});

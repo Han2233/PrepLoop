@@ -13,7 +13,7 @@
 - 枚举：用 `text` + 应用层 zod 校验（或 Postgres enum），取值必须与 [glossary.md](glossary.md) 一致。
 - 版本化记录（简历/JD 版本、转写版本、复盘报告、finding）**只追加，不原地修改**。
 - 结构化但不需要单独查询的内容（模型原始输出、检索快照、课程 JSON）用 `jsonb`，写入前必须经过 zod 校验。
-- 复盘用的单次检索快照由 [retrievalSnapshotSchema](../src/server/retrieval/retrieval-snapshot.ts) 校验。每个命中保留 `cardId`、`cardVersion`、`passageId`、原文、分数和来源，随所用问答一起归档。持久化在 M3-02 接入。
+- 复盘用的单次检索快照由 [retrievalSnapshotSchema](../src/server/retrieval/retrieval-snapshot.ts) 校验。每个命中保留 `cardId`、`cardVersion`、`passageId`、原文、分数和来源，随所用问答一起归档。快照按复盘与问答保存在 `review_items`。
 - 迁移：只用 drizzle-kit 生成；已合并到 main 的迁移文件不得修改；删除列或数据的迁移需在 PR 中说明并经组员确认。
 
 ## 2 实体
@@ -71,14 +71,17 @@
 
 | 表 | 关键字段 | 说明 |
 | --- | --- | --- |
-| `reviews` | `owner_id`, `interview_id`, `revision_id`, `status`, `role_config_version`, `rubric_version`, `model`, `model_params jsonb`, `prompt_refs jsonb`, `retrieval_snapshot jsonb`, `idempotency_key`(唯一) | 一次复盘；记录全部会影响结果的输入 |
-| `findings` | `review_id`, `stage`(`draft`/`verified`), `draft_finding_id?`, `qa_item_id`, `skill_id`, `criterion_id`, `issue_type`, `claim`, `evidence jsonb`, `references jsonb`, `validation_errors jsonb`, `verdict?`, `verdict_reason?`, `next_action jsonb` | `evidence`: `[{ utteranceId, charStart, charEnd, quote }]`；`references`: `[{ cardId, cardVersion, passageId }]` |
+| `reviews` | `owner_id`, `project_id`, `interview_id`, `revision_id`, `resume_id?`, `jd_id?`, `role_id`, `role_config_version`, `questions_version`, `rubric_version`, `prompt_refs`, `idempotency_key`, `status`, `completed_at?` | 每个用户和复盘幂等键只对应一份报告。资料版本沿用面试开始时的选择。 |
+| `review_items` | `owner_id`, `review_id`, `revision_id`, `qa_item_id`, `status`, `criteria`, `retrieval_snapshot`, `calls` | 同一问答在一份报告中只保存一次。归档本题评价要点原文、检索结果，以及生成和核验各自实际使用的模型、参数、PromptRef、调用标识和用量。没有候选人回答时调用列表为空。 |
+| `findings` | `owner_id`, `review_id`, `qa_item_id`, `stage`, `draft_finding_id?`, `proposal?`, `decision?`, `finding?`, `validation_errors`, `verdict?`, `verdict_reason?`, `next_action?` | 草稿保留模型原始提案，核验行关联本题的草稿并保留原始裁决。通过引用校验的判断存入 `finding`，含技能、评价要点、原话字符区间、段落版本和建议。撤回、证据不足的核验行没有有效判断。 |
+
+每题的两阶段判断与检查点一起提交。最后一题完成后，报告状态、学习任务与技能观察在同一事务发布。业务查询只返回 `completed` 报告。正向观察使用本题候选人的发言 ID，问题观察和后续任务使用核验条目 ID，二者都保留可回查的来源。
 
 ### 2.5 学习
 
 | 表 | 关键字段 | 说明 |
 | --- | --- | --- |
-| `learning_tasks` | `owner_id`, `project_id`, `skill_id`, `origin`(`checklist`/`finding`), `origin_finding_id?`, `activity`(`learn`/`re_answer`/`supply_facts`/`clarify`), `status`, `lesson_id?`, `retake_interview_id?` | 保留“从哪条反馈或哪个技能进入学习” |
+| `learning_tasks` | `owner_id`, `project_id`, `skill_id`, `origin`(`checklist`/`finding`), `origin_finding_id?`, `activity`(`learn`/`re_answer`/`supply_facts`/`clarify`), `status`, `lesson_id?`, `retake_interview_id?` | 复盘发布时每条有后续行动的反馈生成一个 `pending` 任务，保存 `instruction`。课程和复测关联在后续任务接入。 |
 | `lessons` | `owner_id`, `project_id`, `skill_id`, `learning_task_id?`, `status`, `content jsonb`, `source_passage_ids text[]`, `prompt_ref`, `model`, `idempotency_key`(唯一) | `content` 符合 Lesson schema（architecture.md 9.5） |
 | `lesson_messages` | `owner_id`, `lesson_id`, `role`(`user`/`assistant`), `content`, `cited_passage_ids text[]` | 课堂问答 |
 | `practice_items` | `lesson_id`, `kind`, `prompt`, `options jsonb?`, `answer jsonb?`, `explanation` | |

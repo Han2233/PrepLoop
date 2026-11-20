@@ -13,3 +13,4 @@ export { projects } from './projects';
 export { prepChecklists, skillObservations } from './preparation';
 export { projectDocumentKind, projectDocuments } from './project-documents';
 export { userRole, users } from './users';
+export { reviews, reviewItems, findings, learningTasks } from './reviews';

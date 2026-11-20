@@ -211,6 +211,9 @@ not_started ─► asking ─► awaiting_answer ─► deciding ─┬─► as
 
 - 直接提示基线（评测对照）实现在 `agents/reviewer/` 下的独立函数，输出归一化为同一 findings 结构（没有引用字段），便于盲评。
 - 复盘任务带幂等键（`review:<revisionId>:<rubricVersion>:<promptRefs>`），重试不会重复创建报告。
+- 开发环境可通过 `DEEPSEEK_REVIEW_MAX_TOKENS` 调整输出上限，默认 4096。生成、核验和直接提示基线共用同一设置。逐题调用保留实际参数，便于区分本地恢复时采用的不同上限。
+- Worker 也接收早期文字面试入队的三个来源 ID。首次执行时固定 PromptRef 和评价规则版本，新旧入口按同一幂等键归档。逐题提交的检索快照、调用和判断可在重试时复用；某题在调用完成前中断时，从该题重新执行。
+- 同一主问题下，追问可引用到本题为止的已有对话。报告完成时统一发布技能观察与学习任务。
 - 修改转写后重新复盘会生成新报告；旧报告继续引用旧版本。
 
 ### 9.4 检索（`src/server/retrieval/`）

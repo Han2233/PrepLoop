@@ -3,16 +3,17 @@ import { getDb } from '../src/server/db/client';
 import { jobs } from '../src/server/db/schema';
 import { registerJobHandlers, runWorker } from '../src/server/jobs/worker';
 import { logEvent } from '../src/server/logger';
-import { prepJobType } from '../src/server/services/prep-checklists';
-import { createPrepHandler } from '../src/server/services/prepare-checklist-job';
-
 import { createInterviewHandler } from '../src/server/services/interview-job';
 import { interviewJobType } from '../src/server/services/interviews';
+import { prepJobType } from '../src/server/services/prep-checklists';
+import { createPrepHandler } from '../src/server/services/prepare-checklist-job';
+import { createReviewHandler } from '../src/server/services/review-job';
+import { reviewJobType } from '../src/server/services/reviews';
 
 const handlers = registerJobHandlers([
   [interviewJobType, createInterviewHandler()],
   [prepJobType, createPrepHandler()],
-  // TODO(M3-02): Register the review handler when its pipeline and persistence are available.
+  [reviewJobType, createReviewHandler()],
 ]);
 
 async function main() {

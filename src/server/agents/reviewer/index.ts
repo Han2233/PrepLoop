@@ -1,3 +1,4 @@
+import { prepareStructuredPrompt } from '../../ai/prompt';
 import { generateStructured } from '../../ai';
 import type { CallContext } from '../../ai/call-record';
 import { reviewDraftPrompt, reviewVerifyPrompt } from './prompts';
@@ -8,6 +9,19 @@ import {
   type ReviewerMaterials,
 } from './schema';
 
+const draftFormat = { prompt: reviewDraftPrompt, schema: draftSchema, example: { findings: [] } };
+const verifyFormat = {
+  prompt: reviewVerifyPrompt,
+  schema: verificationSchema,
+  example: { decisions: [] },
+};
+export const reviewPromptRefs = {
+  generate: prepareStructuredPrompt(draftFormat.prompt, draftFormat.schema, draftFormat.example)
+    .promptRef,
+  verify: prepareStructuredPrompt(verifyFormat.prompt, verifyFormat.schema, verifyFormat.example)
+    .promptRef,
+};
+
 export function generateReviewDraft(
   materials: ReviewerMaterials,
   ctx: CallContext,
@@ -16,9 +30,7 @@ export function generateReviewDraft(
 ) {
   return generate({
     purpose: 'review.generate',
-    prompt: reviewDraftPrompt,
-    schema: draftSchema,
-    example: { findings: [] },
+    ...draftFormat,
     messages: [{ role: 'user', content: JSON.stringify(materials) }],
     ctx,
     signal,
@@ -34,9 +46,7 @@ export async function verifyReviewDraft(
 ) {
   const result = await generate({
     purpose: 'review.verify',
-    prompt: reviewVerifyPrompt,
-    schema: verificationSchema,
-    example: { decisions: [] },
+    ...verifyFormat,
     offlineOutput: () => ({
       decisions: drafts.map(({ draftId }) => ({
         draftId,

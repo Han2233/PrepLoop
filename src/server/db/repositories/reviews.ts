@@ -1,0 +1,186 @@
+import { randomUUID } from 'node:crypto';
+import { and, eq, isNotNull } from 'drizzle-orm';
+import type { ReviewResult } from '../../pipelines/review';
+import type { ServiceContext } from '../../services/context';
+import {
+  findings,
+  interviews,
+  qaItems,
+  reviewItems,
+  reviews,
+  transcriptRevisions,
+  utterances,
+} from '../schema';
+
+export async function readReviewArchive(
+  { db, ownerId }: ServiceContext,
+  source: { projectId: string; interviewId: string; revisionId: string },
+) {
+  const { projectId, interviewId, revisionId } = source;
+  const [row] = await db
+    .select({ interview: interviews, kind: transcriptRevisions.kind })
+    .from(transcriptRevisions)
+    .innerJoin(
+      interviews,
+      and(
+        eq(interviews.id, transcriptRevisions.interviewId),
+        eq(interviews.ownerId, ownerId),
+        eq(interviews.projectId, projectId),
+      ),
+    )
+    .where(
+      and(
+        eq(transcriptRevisions.ownerId, ownerId),
+        eq(transcriptRevisions.id, revisionId),
+        eq(transcriptRevisions.interviewId, interviewId),
+        isNotNull(transcriptRevisions.confirmedForReviewAt),
+      ),
+    );
+  if (!row) return null;
+  const [items, speech] = await Promise.all([
+    db
+      .select()
+      .from(qaItems)
+      .where(
+        and(
+          eq(qaItems.ownerId, ownerId),
+          eq(qaItems.interviewId, interviewId),
+          eq(qaItems.revisionId, revisionId),
+        ),
+      )
+      .orderBy(qaItems.seq),
+    db
+      .select()
+      .from(utterances)
+      .where(
+        and(
+          eq(utterances.ownerId, ownerId),
+          eq(utterances.interviewId, interviewId),
+          eq(utterances.revisionId, revisionId),
+        ),
+      )
+      .orderBy(utterances.seq),
+  ]);
+  return { ...row, items, speech };
+}
+
+export async function reserveReview(
+  { db, ownerId }: ServiceContext,
+  data: Omit<typeof reviews.$inferInsert, 'ownerId'>,
+) {
+  const [created] = await db
+    .insert(reviews)
+    .values({ ...data, ownerId })
+    .onConflictDoNothing({ target: [reviews.ownerId, reviews.idempotencyKey] })
+    .returning();
+  if (created) return created;
+  const [existing] = await db
+    .select()
+    .from(reviews)
+    .where(
+      and(
+        eq(reviews.ownerId, ownerId),
+        eq(reviews.idempotencyKey, data.idempotencyKey),
+        eq(reviews.projectId, data.projectId),
+        eq(reviews.interviewId, data.interviewId),
+        eq(reviews.revisionId, data.revisionId),
+      ),
+    );
+  if (!existing) throw new Error('Unable to resolve review.');
+  return existing;
+}
+
+export function savedReviewItems({ db, ownerId }: ServiceContext, reviewId: string) {
+  return db
+    .select({ qaItemId: reviewItems.qaItemId })
+    .from(reviewItems)
+    .where(and(eq(reviewItems.ownerId, ownerId), eq(reviewItems.reviewId, reviewId)));
+}
+
+/** The caller checkpoints this entire question in one transaction under its job lease. */
+export async function saveReviewItem(
+  { db, ownerId }: ServiceContext,
+  reviewId: string,
+  result: ReviewResult,
+) {
+  const { qaItemId, revisionId } = result.source;
+  const common = { ownerId, reviewId, qaItemId };
+  const [saved] = await db
+    .insert(reviewItems)
+    .values({
+      ...common,
+      revisionId,
+      status: result.status,
+      criteria: result.criteria,
+      retrievalSnapshot: result.retrieval,
+      calls: result.calls,
+    })
+    .onConflictDoNothing({
+      target: [reviewItems.ownerId, reviewItems.reviewId, reviewItems.qaItemId],
+    })
+    .returning({ id: reviewItems.qaItemId });
+  if (!saved || !result.draft.length) return;
+  const draftIds = new Map(result.draft.map((d) => [d.draftId, randomUUID()]));
+  await db.insert(findings).values(
+    result.draft.map((d) => ({
+      ...common,
+      id: draftIds.get(d.draftId)!,
+      stage: 'draft' as const,
+      proposal: d.proposal,
+      finding: d.finding,
+      validationErrors: d.validationErrors,
+    })),
+  );
+  await db.insert(findings).values(
+    result.verified.map((v) => ({
+      ...common,
+      stage: 'verified' as const,
+      draftFindingId: draftIds.get(v.draftId)!,
+      decision: v.decision,
+      finding: v.finding,
+      validationErrors: v.validationErrors,
+      verdict: v.verdict,
+      verdictReason: v.reason,
+      nextAction: v.nextAction,
+    })),
+  );
+}
+
+export async function readCompletedReview(
+  { db, ownerId }: ServiceContext,
+  projectId: string,
+  id: string,
+) {
+  const [report] = await db
+    .select()
+    .from(reviews)
+    .where(
+      and(
+        eq(reviews.ownerId, ownerId),
+        eq(reviews.projectId, projectId),
+        eq(reviews.id, id),
+        eq(reviews.status, 'completed'),
+      ),
+    );
+  if (!report) return null;
+  const [items, entries] = await Promise.all([
+    db
+      .select({ item: reviewItems, qa: qaItems })
+      .from(reviewItems)
+      .innerJoin(
+        qaItems,
+        and(
+          eq(qaItems.ownerId, ownerId),
+          eq(qaItems.revisionId, report.revisionId),
+          eq(qaItems.id, reviewItems.qaItemId),
+        ),
+      )
+      .where(and(eq(reviewItems.ownerId, ownerId), eq(reviewItems.reviewId, id)))
+      .orderBy(qaItems.seq),
+    db
+      .select()
+      .from(findings)
+      .where(and(eq(findings.ownerId, ownerId), eq(findings.reviewId, id))),
+  ]);
+  return { report, items, findings: entries };
+}

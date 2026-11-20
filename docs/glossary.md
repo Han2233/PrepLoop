@@ -67,6 +67,7 @@
 | 中文 | 英文（代码） | 表 / 类型 | 说明 |
 | --- | --- | --- | --- |
 | 复盘报告 | review | `reviews` | 针对某个转写版本生成；记录模型、提示词、规则版本 |
+| 报告状态 | review status | `reviews.status` | `generating` 为正在处理或等待恢复，`completed` 为已发布 |
 | 逐题复盘状态 | review result status | `runReview().status` | `reviewed` 为完成生成和核验，`no_candidate_answer` 为本题没有已确认的候选人回答 |
 | 反馈条目 / 发现 | finding | `findings` | 一条具体判断，`stage`：`draft`、`verified` |
 | 具体判断 | claim | `finding.claim` | 指出哪个要点有错误、遗漏或表达不清 |
@@ -75,7 +76,7 @@
 | 核验 | verification | `VerificationVerdict` | `keep`、`revise`、`withdraw`、`insufficient_evidence` |
 | 问题类型 | issue type | `IssueType` | `knowledge_gap`、`unclear_expression`、`missing_project_detail`、`insufficient_context` |
 | 后续行动 | next action | `NextActionType` | `learn`、`re_answer`、`supply_facts`、`clarify` |
-| 学习任务 | learning task | `learning_tasks` | `origin`：`checklist`、`finding` |
+| 学习任务 | learning task | `learning_tasks` | `origin`：`checklist`、`finding`。复盘生成的任务初始状态为 `pending`（待处理） |
 | 短课 | lesson | `lessons` | 分步讲解 + 图示 + 语音 + 互动题 |
 | 课程步骤 | lesson step | `LessonStep` | |
 | 课堂问答 | lesson chat | `lesson_messages` | 用户与教学 Agent 的对话 |

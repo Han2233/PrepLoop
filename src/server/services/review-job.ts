@@ -1,0 +1,249 @@
+import { and, eq } from 'drizzle-orm';
+import { z } from 'zod';
+import { reviewPromptRefs } from '../agents/reviewer';
+import type { generateStructured } from '../ai';
+import { ModelCallError } from '../ai/types';
+import { loadKnowledgeCards } from '../content/load-knowledge-cards';
+import { loadRoleConfig } from '../content/load-role-config';
+import { readDocument } from '../db/repositories/project-documents';
+import {
+  readReviewArchive,
+  reserveReview,
+  savedReviewItems,
+  saveReviewItem,
+} from '../db/repositories/reviews';
+import { findings, learningTasks, reviews, skillObservations } from '../db/schema';
+import { buildDemonstratedObservation, locateAnswerEvidence } from '../domain/skill-status';
+import { JobFailure } from '../jobs/types';
+import type { JobHandler } from '../jobs/worker';
+import { runReview, type ReviewInput } from '../pipelines/review';
+import type { ServiceContext } from './context';
+import { reviewKey, reviewPayload } from './reviews';
+
+type Archive = NonNullable<Awaited<ReturnType<typeof readReviewArchive>>>;
+type Item = Archive['items'][number];
+
+function relatedSpeech(archive: Archive, item: Item): ReviewInput['utterances'] {
+  const mainId = item.parentQaItemId ?? item.id;
+  const ids = new Set(
+    archive.items
+      .filter((q) => q.seq <= item.seq && (q.id === mainId || q.parentQaItemId === mainId))
+      .flatMap((q) => [...q.questionUtteranceIds, ...q.answerUtteranceIds]),
+  );
+  return archive.speech
+    .filter((u) => ids.has(u.id))
+    .map((u) => ({
+      utteranceId: u.id,
+      revisionId: u.revisionId,
+      speakerRole: z.enum(['candidate', 'interviewer', 'unknown']).parse(u.speakerRole),
+      text: u.text,
+      timingPrecision: z.enum(['none', 'chunk', 'segment']).parse(u.timingPrecision),
+      startMs: u.startMs,
+      endMs: u.endMs,
+    }));
+}
+
+/** Publish all downstream effects and the completed report together in the caller's transaction. */
+async function publishReview({ db, ownerId }: ServiceContext, reviewId: string, archive: Archive) {
+  const { projectId } = archive.interview;
+  const [won] = await db
+    .update(reviews)
+    .set({ status: 'completed', completedAt: new Date() })
+    .where(
+      and(
+        eq(reviews.ownerId, ownerId),
+        eq(reviews.projectId, projectId),
+        eq(reviews.id, reviewId),
+        eq(reviews.status, 'generating'),
+      ),
+    )
+    .returning({ id: reviews.id });
+  if (!won) return;
+  const verified = await db
+    .select()
+    .from(findings)
+    .where(
+      and(
+        eq(findings.ownerId, ownerId),
+        eq(findings.reviewId, reviewId),
+        eq(findings.stage, 'verified'),
+      ),
+    );
+  const observations: (typeof skillObservations.$inferInsert)[] = [];
+  const tasks: (typeof learningTasks.$inferInsert)[] = [];
+  for (const row of verified) {
+    const { finding, verdict, nextAction } = row;
+    if (!finding || (verdict !== 'keep' && verdict !== 'revise')) continue;
+    const qa = archive.items.find((q) => q.id === row.qaItemId)!;
+    const span = finding.evidence.find((e) => qa.answerUtteranceIds.includes(e.utteranceId));
+    const utterance = archive.speech.find((u) => u.id === span?.utteranceId);
+    if (!span || !utterance) throw new Error('Missing target answer evidence.');
+    const { revisionId, utteranceId, charStart, charEnd, quote } = span;
+    const evidence = { revisionId, utteranceId, charStart, charEnd, quote };
+    const stamp =
+      archive.kind === 'mock'
+        ? archive.interview.state.turns.find((t) => t.seq === qa.seq)?.answeredAt
+        : null;
+    const common = {
+      ownerId,
+      projectId,
+      skillId: finding.skillId,
+      answeredAt: stamp ? new Date(stamp) : null,
+    };
+    if (finding.issueType === null) {
+      const positive = buildDemonstratedObservation(utterance, {
+        skillId: finding.skillId,
+        verdict,
+        summary: finding.claim,
+        evidence,
+      });
+      if (!positive) throw new Error('Invalid demonstrated answer.');
+      observations.push({ ...common, ...positive });
+    } else {
+      const answerEvidence = locateAnswerEvidence(utterance, evidence);
+      if (!answerEvidence || !nextAction) throw new Error('Invalid verified finding.');
+      observations.push({
+        ...common,
+        kind: 'finding',
+        sourceType: 'finding',
+        sourceId: row.id,
+        summary: finding.claim,
+        verdict,
+        issueType: finding.issueType,
+        answerEvidence,
+      });
+      tasks.push({
+        ownerId,
+        projectId,
+        skillId: finding.skillId,
+        origin: 'finding',
+        originFindingId: row.id,
+        activity: nextAction.type,
+        instruction: nextAction.instruction,
+      });
+    }
+  }
+  if (tasks.length) await db.insert(learningTasks).values(tasks);
+  if (observations.length)
+    await db.insert(skillObservations).values(observations).onConflictDoNothing();
+}
+
+export function createReviewHandler(generate?: typeof generateStructured): JobHandler {
+  return async ({ ctx, job, signal, checkpoint }) => {
+    const parsed = reviewPayload.safeParse(job.payload);
+    if (!parsed.success) throw new JobFailure('review_invalid_input', false);
+    const { projectId, interviewId, revisionId, basis } = parsed.data;
+    const archive = await readReviewArchive(ctx, parsed.data);
+    if (!archive) throw new JobFailure('review_source_missing', false);
+    const {
+      roleId,
+      roleVersion: roleConfigVersion,
+      rubricVersion,
+      questionsVersion,
+    } = archive.interview.state;
+    const current = reviewKey(revisionId, rubricVersion);
+    const key = basis ?? job.state.basis ?? current;
+    const outcome = (reviewId: string) => ({
+      status: 'succeeded' as const,
+      step: 'saved',
+      state: { reviewId, basis: String(key) },
+    });
+    const [completed] = await ctx.db
+      .select({ id: reviews.id })
+      .from(reviews)
+      .where(
+        and(
+          eq(reviews.ownerId, ctx.ownerId),
+          eq(reviews.projectId, projectId),
+          eq(reviews.revisionId, revisionId),
+          eq(reviews.idempotencyKey, String(key)),
+          eq(reviews.status, 'completed'),
+        ),
+      );
+    if (completed) return outcome(completed.id);
+    if (key !== current) throw new JobFailure('review_version_changed', false);
+    const { resumeId, jdId } = archive.interview;
+    const [role, resume, jd] = await Promise.all([
+      loadRoleConfig(roleId),
+      resumeId ? readDocument(ctx, projectId, 'resume', resumeId) : null,
+      jdId ? readDocument(ctx, projectId, 'job_description', jdId) : null,
+    ]);
+    if ((resumeId && !resume) || (jdId && !jd))
+      throw new JobFailure('review_source_missing', false);
+    if (role.version !== roleConfigVersion || role.rubricVersion !== rubricVersion)
+      throw new JobFailure('review_version_changed', false);
+    const report = await ctx.db.transaction(async (db) => {
+      const row = await reserveReview(
+        { ...ctx, db },
+        {
+          projectId,
+          interviewId,
+          revisionId,
+          roleId,
+          roleConfigVersion,
+          rubricVersion,
+          questionsVersion,
+          resumeId,
+          jdId,
+          promptRefs: reviewPromptRefs,
+          idempotencyKey: current,
+        },
+      );
+      await checkpoint({ step: 'reviewing', state: { reviewId: row.id, basis: current } }, db);
+      return row;
+    });
+    const done = outcome(report.id);
+    if (report.status === 'completed') return done;
+    const [saved, cards] = await Promise.all([
+      savedReviewItems(ctx, report.id),
+      loadKnowledgeCards(role),
+    ]);
+    const reviewed = new Set(saved.map((q) => q.qaItemId));
+    for (const item of archive.items) {
+      if (reviewed.has(item.id)) continue;
+      const input: ReviewInput = {
+        revisionId,
+        qaItemId: item.id,
+        roleId,
+        roleConfigVersion,
+        rubricVersion,
+        resume: resume ? { id: resume.id, text: resume.text } : null,
+        jobDescription: jd ? { id: jd.id, text: jd.text } : null,
+        skillIds: item.skillIds,
+        questionUtteranceIds: item.questionUtteranceIds,
+        answerUtteranceIds: item.answerUtteranceIds,
+        utterances: relatedSpeech(archive, item),
+      };
+      const result = await runReview(
+        input,
+        role,
+        cards,
+        { ...ctx, related: { type: 'review', id: report.id } },
+        signal,
+        generate,
+      ).catch((error: unknown) => {
+        if (error instanceof ModelCallError) {
+          const retryable =
+            error.code !== 'provider_error' ||
+            error.httpStatus === null ||
+            error.httpStatus === 429 ||
+            error.httpStatus >= 500;
+          throw new JobFailure('review_' + error.code, retryable);
+        }
+        throw error;
+      });
+      await ctx.db.transaction(async (db) => {
+        await checkpoint(
+          { step: 'reviewing', state: { ...done.state, lastQaItemId: item.id } },
+          db,
+        );
+        await saveReviewItem({ ...ctx, db }, report.id, result);
+      });
+    }
+    await ctx.db.transaction(async (db) => {
+      await checkpoint({ step: done.step, state: done.state }, db);
+      await publishReview({ ...ctx, db }, report.id, archive);
+    });
+    return done;
+  };
+}

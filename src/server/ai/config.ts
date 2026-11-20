@@ -1,4 +1,11 @@
-const reviewParams = { reasoningEffort: 'high', maxTokens: 4096 } as const;
+import { getEnv } from '../env';
+
+const reviewParams = {
+  reasoningEffort: 'high',
+  get maxTokens() {
+    return getEnv().DEEPSEEK_REVIEW_MAX_TOKENS;
+  },
+} as const;
 
 export const generationConfig = {
   'planner.prepare': { reasoningEffort: 'low', maxTokens: 8192 },

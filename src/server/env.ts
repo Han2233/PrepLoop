@@ -25,6 +25,7 @@ const envSchema = z
     DEEPSEEK_API_KEY: z.string().optional(),
     DEEPSEEK_BASE_URL: z.url().default('https://api.deepseek.com'),
     DEEPSEEK_MODEL: z.string().min(1).default('deepseek-flash'),
+    DEEPSEEK_REVIEW_MAX_TOKENS: z.coerce.number().int().positive().default(4096),
 
     // Speech provider is still undecided (docs/open-questions.md Q2/Q3).
     SPEECH_PROVIDER: z.enum(['fake']).default('fake'),

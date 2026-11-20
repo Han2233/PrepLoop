@@ -12,6 +12,7 @@ describe('parseEnv', () => {
     expect(env.AI_PROVIDER).toBe('fake');
     expect(env.DEEPSEEK_BASE_URL).toBe('https://api.deepseek.com');
     expect(env.DEEPSEEK_MODEL).toBe('deepseek-flash');
+    expect(env.DEEPSEEK_REVIEW_MAX_TOKENS).toBe(4096);
     expect(env.STORAGE_DIR).toBe('./.data/storage');
     expect(env.MEDIA_MAX_UPLOAD_BYTES).toBe(134217728);
     expect(env.DATABASE_URL).toBeUndefined();

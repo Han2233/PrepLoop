@@ -35,6 +35,7 @@ export async function runReview(
     return {
       status: 'no_candidate_answer' as const,
       source,
+      criteria: materials.criteria,
       retrieval,
       draft: [],
       verified: [],
@@ -96,5 +97,15 @@ export async function runReview(
       ...verifyCall,
     },
   ];
-  return { status: 'reviewed' as const, source, retrieval, draft, verified, calls };
+  return {
+    status: 'reviewed' as const,
+    source,
+    criteria: materials.criteria,
+    retrieval,
+    draft,
+    verified,
+    calls,
+  };
 }
+
+export type ReviewResult = Awaited<ReturnType<typeof runReview>>;
