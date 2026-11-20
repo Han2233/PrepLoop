@@ -96,7 +96,7 @@ docs/                     文档
 
 ## 6 身份与数据隔离
 
-- 账户方案见 ADR-0002（默认 better-auth，邀请制）。`src/server/next/auth.ts` 提供 `requireOwner()`，从会话得到 `ownerId`（即 `users.id`）；未登录时重定向到登录页（页面）或返回 401（API）。
+- 账户使用 Better Auth 和 Drizzle。开发阶段用邮箱与密码自助注册，试用部署的注册策略见 [ADR-0005](decisions/0005-development-registration.md)。`src/server/next/auth.ts` 提供 `requireOwner()`，从会话取得 `ownerId`（即 `users.id`）。未登录访问个人页面时跳转到登录页，账户资料 API 返回 401。
 - services 的统一签名：`fn(ctx: ServiceContext, input)`，其中 `ServiceContext = { ownerId: string; db: Db; ... }`。**ownerId 只能来自会话或后台任务记录，绝不能来自请求参数。**
 - repositories 的每个读写函数都要求 `ownerId` 参数，并在 SQL 中过滤。按 ID 读取他人资源时返回“不存在”（404），不暴露资源是否存在。
 - 后台任务记录自己的 `ownerId`，处理器用它构造 ServiceContext，恢复执行时仍使用原用户权限。

@@ -22,6 +22,12 @@ pnpm install
 cp .env.example .env.local     # Windows PowerShell: Copy-Item .env.example .env.local
 ```
 
+运行下面的命令生成本机的登录签名密钥，将输出保存为 `.env.local` 中的 `BETTER_AUTH_SECRET`。`BETTER_AUTH_URL` 填写浏览器访问应用的地址，默认是 `http://localhost:3000`。
+
+```bash
+node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"
+```
+
 使用 Docker 时，运行 `pnpm db:up` 启动 PostgreSQL。`.env.example` 中的 `DATABASE_URL` 与该容器的默认配置匹配。使用本机 PostgreSQL 17 时，启动数据库服务，创建应用数据库，并将 `.env.local` 中的 `DATABASE_URL` 设置为有权在该库创建表的用户连接串。
 
 数据库就绪后，应用迁移并启动开发服务器。
@@ -30,6 +36,12 @@ cp .env.example .env.local     # Windows PowerShell: Copy-Item .env.example .env
 pnpm db:migrate
 pnpm dev                       # http://localhost:3000
 ```
+
+从首页进入“我的账户”，在登录页选择“注册账户”，填写邮箱和密码。注册成功后会进入账户页，可以退出，下次用同一邮箱和密码登录。
+
+本地开发默认开放注册，生产模式默认关闭。需要在预览环境开放注册时，在服务端设置 `AUTH_ALLOW_SIGNUP=true`。已有账户在两种模式下都可以登录。
+
+也可以在 `.env.local` 设置 `DEV_SEED_EMAIL` 和 `DEV_SEED_PASSWORD`，运行 `pnpm db:seed` 创建本地开发账户。重复运行会保留已有账户的密码。
 
 默认使用离线的模拟模型，无需 API key。要调用真实模型，在 `.env.local` 中设置 `AI_PROVIDER=deepseek` 和 `DEEPSEEK_API_KEY`。
 

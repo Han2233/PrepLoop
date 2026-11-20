@@ -9,6 +9,9 @@
 | 中文 | 英文（代码） | 表 / 类型 | 说明 |
 | --- | --- | --- | --- |
 | 用户 / 所属用户 | user / `ownerId` | `users` | 所有用户数据按 `ownerId` 隔离 |
+| 登录会话 | session | `sessions` | 认证库验证会话后提供所属用户的身份 |
+| 登录凭据 | credential account | `accounts` | 用户的认证方式及密码哈希 |
+| 服务上下文 | service context | `ServiceContext` | 服务端传给用例的 `ownerId` 与数据库连接 |
 | 准备项目 | project | `projects` | 用户为一个目标岗位建立的准备空间 |
 | 岗位方向 | role | `RoleId` | 首版：`backend`、`ai_app` |
 | 岗位配置 | role config | `RoleConfig` | `content/roles/<roleId>/`，带 `version` |

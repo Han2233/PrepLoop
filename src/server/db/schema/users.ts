@@ -1,4 +1,4 @@
-import { pgEnum, pgTable, text, uuid } from 'drizzle-orm/pg-core';
+import { boolean, pgEnum, pgTable, text, uuid } from 'drizzle-orm/pg-core';
 import { idColumn, timestampColumns } from './columns';
 
 export const userRole = pgEnum('user_role', ['member', 'admin']);
@@ -6,6 +6,8 @@ export const userRole = pgEnum('user_role', ['member', 'admin']);
 export const users = pgTable('users', {
   id: idColumn(),
   email: text().notNull().unique(),
+  emailVerified: boolean().default(false).notNull(),
+  image: text(),
   displayName: text().notNull(),
   role: userRole().default('member').notNull(),
   ...timestampColumns(),

@@ -8,11 +8,16 @@ const envSchema = z
   .object({
     NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
     DATABASE_URL: z.string().min(1).optional(),
+    BETTER_AUTH_URL: z.url({ protocol: /^https?$/ }).default('http://localhost:3000'),
+    BETTER_AUTH_SECRET: z.string().min(32).optional(),
+    AUTH_ALLOW_SIGNUP: z.enum(['true', 'false']).optional(),
+    DEV_SEED_EMAIL: z.email().default('developer@example.test'),
+    DEV_SEED_PASSWORD: z.string().min(8).max(128).optional(),
     STORAGE_DIR: z.string().min(1).default('./.data/storage'),
 
     // LLM: DeepSeek only (ADR-0003). "fake" = deterministic offline adapter for dev & tests.
     AI_PROVIDER: z.enum(['fake', 'deepseek']).default('fake'),
-    DEEPSEEK_API_KEY: z.string().min(1).optional(),
+    DEEPSEEK_API_KEY: z.string().optional(),
     DEEPSEEK_BASE_URL: z.url().default('https://api.deepseek.com'),
     DEEPSEEK_MODEL: z.string().min(1).default('deepseek-flash'),
 
@@ -49,6 +54,22 @@ let cached: Env | undefined;
 export function getEnv(): Env {
   cached ??= parseEnv(process.env);
   return cached;
+}
+
+export function isSignUpOpen(env: Env = getEnv()): boolean {
+  return env.AUTH_ALLOW_SIGNUP === undefined
+    ? env.NODE_ENV !== 'production'
+    : env.AUTH_ALLOW_SIGNUP === 'true';
+}
+
+export function requireAuthSettings(env: Env = getEnv()) {
+  if (!env.BETTER_AUTH_SECRET)
+    throw new Error('Set BETTER_AUTH_SECRET in .env.local before using authentication.');
+  return {
+    baseURL: env.BETTER_AUTH_URL,
+    secret: env.BETTER_AUTH_SECRET,
+    allowSignUp: isSignUpOpen(env),
+  };
 }
 
 /** Throws a clear error when a required-at-use-time variable is missing. */

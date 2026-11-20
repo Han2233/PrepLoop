@@ -1,7 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { parseEnv, requireDatabaseUrl } from './env';
+import { isSignUpOpen, parseEnv, requireAuthSettings, requireDatabaseUrl } from './env';
 
 describe('parseEnv', () => {
+  it('accepts the blank optional model key from .env.example in fake mode', () => {
+    expect(parseEnv({ AI_PROVIDER: 'fake', DEEPSEEK_API_KEY: '' }).AI_PROVIDER).toBe('fake');
+  });
+
   it('applies defaults for optional variables', () => {
     const env = parseEnv({});
     expect(env.NODE_ENV).toBe('development');
@@ -21,6 +25,28 @@ describe('parseEnv', () => {
     expect(parseEnv({ AI_PROVIDER: 'deepseek', DEEPSEEK_API_KEY: 'sk-test' }).AI_PROVIDER).toBe(
       'deepseek',
     );
+  });
+});
+
+describe('authentication settings', () => {
+  it('requires a configured signing secret only when authentication is used', () => {
+    expect(() => requireAuthSettings(parseEnv({}))).toThrow(/BETTER_AUTH_SECRET/);
+  });
+
+  it('opens local registration by default and respects an explicit deployment setting', () => {
+    expect(isSignUpOpen(parseEnv({}))).toBe(true);
+    expect(isSignUpOpen(parseEnv({ NODE_ENV: 'production' }))).toBe(false);
+    expect(isSignUpOpen(parseEnv({ NODE_ENV: 'production', AUTH_ALLOW_SIGNUP: 'true' }))).toBe(
+      true,
+    );
+    expect(isSignUpOpen(parseEnv({ AUTH_ALLOW_SIGNUP: 'false' }))).toBe(false);
+  });
+
+  it('accepts a local HTTP origin and rejects non-HTTP origins', () => {
+    expect(parseEnv({ BETTER_AUTH_URL: 'http://localhost:3000' }).BETTER_AUTH_URL).toBe(
+      'http://localhost:3000',
+    );
+    expect(() => parseEnv({ BETTER_AUTH_URL: 'ftp://example.test' })).toThrow(/BETTER_AUTH_URL/);
   });
 });
 

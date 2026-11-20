@@ -23,4 +23,5 @@
 | [0001](0001-greenfield-with-openmaic-reference.md) | 新建项目，OpenMAIC 仅作参考 | 已接受 |
 | [0002](0002-tech-stack.md) | 技术栈与工程约定 | 已接受 |
 | [0003](0003-llm-deepseek.md) | 大模型使用 DeepSeek，官方 openai SDK 直连 | 已接受 |
-| [0004](0004-pglite-database-tests.md) | 数据库集成测试使用 PGlite | 提议 |
+| [0004](0004-pglite-database-tests.md) | 数据库集成测试使用 PGlite | 已接受 |
+| [0005](0005-development-registration.md) | 开发阶段使用邮箱与密码自助注册 | 已接受 |

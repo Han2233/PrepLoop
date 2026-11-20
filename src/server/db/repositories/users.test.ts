@@ -27,6 +27,8 @@ databaseTest('a fresh database supplies account IDs, roles and timestamps', asyn
       /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
     ),
     email,
+    emailVerified: false,
+    image: null,
     displayName,
     role: 'member',
     createdAt: expect.any(Date),

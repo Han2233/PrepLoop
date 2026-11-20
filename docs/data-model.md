@@ -20,7 +20,10 @@
 
 | 表 | 关键字段 | 说明 |
 | --- | --- | --- |
-| `users` | `id`, `email`, `display_name`, `role`, `created_at`, `updated_at` | `email` 唯一，`display_name` 必填。数据库枚举 `user_role` 取 `member`（默认）或 `admin`。`users.id` 即账户的 `ownerId`。会话等表在接入认证库时按其要求建立。 |
+| `users` | `id`, `email`, `email_verified`, `display_name`, `image?`, `role`, `created_at`, `updated_at` | 登录邮箱唯一，注册时从邮箱生成显示名，`email_verified` 默认 `false`。`user_role` 取 `member`（默认）或 `admin`。`users.id` 即账户的 `ownerId`。 |
+| `accounts` | `id`, `owner_id`, `provider_id`, `account_id`, `password_hash?`, 凭据字段、时间戳 | Better Auth 的认证凭据。`(provider_id, account_id)` 唯一，邮箱密码方式保存密码哈希。 |
+| `sessions` | `id`, `owner_id`, `token`, `expires_at`, `ip_address?`, `user_agent?`, 时间戳 | `token` 唯一。认证库验证会话后，服务端使用它所属用户的 UUID。退出时撤销当前会话。 |
+| `verifications` | `id`, `identifier`, `value`, `expires_at`, 时间戳 | 认证库内部的临时验证记录，按 `identifier` 检索，可在用户建立前产生。 |
 | `projects` | `owner_id`, `title`, `role_id`, `role_config_version`, `current_resume_id`, `current_jd_id`, `archived_at` | 一个目标岗位的准备空间 |
 | `project_documents` | `owner_id`, `project_id`, `kind`(`resume`/`job_description`), `version_no`, `text`, `source_asset_id?` | 不可变版本；上传文件时保留原文件引用 |
 

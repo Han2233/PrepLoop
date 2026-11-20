@@ -1,4 +1,5 @@
 import { drizzle } from 'drizzle-orm/node-postgres';
+import type { PgDatabase, PgQueryResultHKT } from 'drizzle-orm/pg-core';
 import { Pool } from 'pg';
 import { requireDatabaseUrl } from '../env';
 import * as schema from './schema';
@@ -9,6 +10,7 @@ function createDb(url: string) {
 }
 
 export type Db = ReturnType<typeof createDb>;
+export type AppDatabase = PgDatabase<PgQueryResultHKT, typeof schema>;
 
 let db: Db | undefined;
 
