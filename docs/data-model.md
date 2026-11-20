@@ -68,7 +68,9 @@
 | 表 | 关键字段 | 说明 |
 | --- | --- | --- |
 | `jobs` | `owner_id`, `type`, `status`, `step`, `payload jsonb`, `state jsonb`, `idempotency_key`, `attempts`, `max_attempts`, `run_after`, `locked_by`, `heartbeat_at`, `last_error` | `(type, idempotency_key)` 唯一；见 architecture.md 第 10 节 |
-| `llm_calls` | `owner_id?`, `eval_run_id?`, `purpose`, `requested_model`, `response_model`, `system_fingerprint`, `params jsonb`, `prompt_ref`, `cache_hit_input_tokens`, `cache_miss_input_tokens`, `output_tokens`, `reasoning_tokens`, `cost_usd`, `latency_ms`, `called_at`, `status`, `error?`, `related_type?`, `related_id?` | 成本、耗时统计和模型版本追踪的依据（ADR-0003） |
+| `llm_calls` | `owner_id?`, `eval_run_id?`, `invocation_id`, `attempt`, `provider`, `purpose`, `requested_model`, `response_model?`, `system_fingerprint?`, `params jsonb`, `prompt_ref`, 四项 token 用量、`cost_usd?`、`pricing_period?`、`price_version?`、`latency_ms`、`called_at`、`status`、`finish_reason?`、`error_code?`、`provider_status?`、`related_type?`、`related_id?` | 每次实际尝试一行，`(invocation_id, attempt)` 唯一，所属用户和运行 ID 恰有一个。用户按 `(owner_id, called_at)` 汇总。 |
+
+用量字段是 `cache_hit_input_tokens`、`cache_miss_input_tokens`、`output_tokens` 和 `reasoning_tokens`。缺失值保留为 `NULL`。费用按请求开始时的美元费率估算并保存至九位小数，离线模拟费用为零。汇总同时返回已知费用和费用未知的调用数。失败及取消记录只保存分类和可用的服务端状态码。
 
 评测运行记录以文件形式保存在 `eval/runs/`（见 evaluation-protocol.md），不入库，便于随代码版本一起提交和重放。
 

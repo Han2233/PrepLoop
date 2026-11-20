@@ -43,7 +43,7 @@ pnpm dev                       # http://localhost:3000
 
 也可以在 `.env.local` 设置 `DEV_SEED_EMAIL` 和 `DEV_SEED_PASSWORD`，运行 `pnpm db:seed` 创建本地开发账户。重复运行会保留已有账户的密码。
 
-默认使用离线的模拟模型，无需 API key。要调用真实模型，在 `.env.local` 中设置 `AI_PROVIDER=deepseek` 和 `DEEPSEEK_API_KEY`。
+默认使用离线模拟模型。验证真实接口时，在当前进程的环境中提供 `AI_PROVIDER=deepseek` 和 `DEEPSEEK_API_KEY`。运行 `pnpm smoke:deepseek` 可检查结构化输出，运行 `pnpm smoke:deepseek --stream` 可检查流式回复。两条命令都使用合成短消息，并显示用量和估算费用。
 
 运行 `pnpm test` 时，每个数据库测试会创建独立的内存 PostgreSQL、应用仓库中的迁移，并在结束后关闭。仅运行测试可跳过本地数据库配置。
 

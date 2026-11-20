@@ -108,17 +108,19 @@ docs/                     文档
 大模型只用 DeepSeek（[ADR-0003](decisions/0003-llm-deepseek.md)）。适配层只有两个实现：DeepSeek（官方 `openai` SDK + Chat Completions）和 FakeLLM，由 `AI_PROVIDER` 选择。业务代码只调用：
 
 ```ts
-generateStructured<T>({ purpose, prompt, schema, ctx }): Promise<LlmResult<T>>
+generateStructured<T>({ purpose, prompt, messages, schema, example, ctx }): Promise<LlmResult<T>>
 streamChat({ purpose, prompt, messages, ctx }): ReadableStream<string>
 // LlmResult = { output, usage, costUsd, latencyMs, requestedModel, responseModel, systemFingerprint, promptRef }
 ```
 
 - **结构化输出：** DeepSeek 只支持 `json_object` 模式，不支持 JSON Schema 约束。`generateStructured` 负责在提示词中附上由 zod schema 生成的格式说明和示例、设置 `max_tokens`、处理空白内容和截断（`finish_reason = 'length'`），最后用 zod 校验；失败按策略重试（默认 1 次）。
-- **思考模式：** 开启（小组决定，ADR-0003），此时 `temperature` 不生效。思考强度（`reasoning_effort`）属于实验设置，按 `purpose` 配置并记录；思考模式下 `json_object` 是否可用由 M0-04 验证。
+- 首次真实调用已验证思考模式与 `json_object` 可以一起使用。适配层按用途设置并记录 `reasoning_effort`。思考模式下省略 `temperature`。见 [ADR-0003](decisions/0003-llm-deepseek.md)。
 - **参数集中配置：** 模型名来自 `DEEPSEEK_MODEL`，所有用途使用同一个模型；`reasoning_effort`、`max_tokens` 等按 `purpose` 在 `src/server/ai/config.ts` 中配置（如 `review.generate`、`review.verify`、`review.direct_baseline`、`interview.follow_up`、`lesson.generate`、`tutor.chat`），业务代码中不散落字面量。直接提示基线与复盘流水线必须使用相同的模型和生成参数。
 - **调用记录：** 每次调用写入 `llm_calls`：purpose、请求的模型别名、响应中的 `model` 与 `system_fingerprint`、参数、PromptRef、缓存命中/未命中输入 token、输出 token、思考 token、成本、耗时、调用时间、状态、关联实体、所属用户或评测运行 ID。评测的成本和耗时统计以此为准。
 - **成本：** 价格表（含核对日期和来源链接）放在配置中，按调用时间区分 UTC 高峰与低谷价格。
 - **FakeLLM：** 按 `purpose` 预设脚本化响应，能模拟空白内容、截断和非法 JSON，供测试覆盖失败路径。
+- 服务端用会话或任务的 `ServiceContext` 写入用户调用记录。独立运行脚本提供 `evalRunId` 和 `recordCall` 来收集同一种记录。`beforeCall` 可在每次尝试前执行限额检查。`generateStructured` 返回成功这一次的用量，统计总成本时按 `invocationId` 汇总全部尝试。
+- 静态系统指令放在 `prompt.template`，用户内容放在 `messages`。结构化调用的 `PromptRef` 对统一换行后的指令、schema 和固定示例计算 SHA-256 并截取前八位。流式接口逐块返回回答正文，收到结束标记和末尾用量后完成记账。流被截断或取消时保存已收到的元数据。
 - 不实现服务商注册表或多服务商配置系统。
 
 ## 8 Agent 实现规范（`src/server/agents/<agent>/`）

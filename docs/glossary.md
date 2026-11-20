@@ -104,12 +104,16 @@
 | 后台任务 | job | `jobs` | 认领、心跳、重试、恢复 |
 | 幂等键 | idempotency key | `idempotencyKey` | 防止重试重复创建课程/复盘/转写 |
 | 模型调用记录 | LLM call log | `llm_calls` | token、成本、耗时、模型、提示词版本 |
+| 调用尝试 | call attempt | `invocationId`、`attempt` | 同一生成请求共用一个 UUID，尝试序号从 1 起计 |
 | 提示词引用 | prompt ref | `PromptRef` | `<promptId>@<version>#<hash8>` |
 
 ## 5 其他枚举取值
 
 | 类型 | 取值 | 用在 |
 | --- | --- | --- |
+| 模型调用状态 | `succeeded`、`failed`、`cancelled` | `llm_calls.status` |
+| 计费时段 | `peak`、`off_peak` | `llm_calls.pricing_period` |
+| 模型调用用途 | `planner.prepare`、`interview.question`、`interview.follow_up`、`review.generate`、`review.verify`、`review.direct_baseline`、`lesson.generate`、`tutor.chat`、`smoke.json` | `llm_calls.purpose` 与生成参数配置 |
 | `SkillObservationKind` | `resume_claim`、`jd_requirement`、`finding`、`lesson_completed`、`retake_reviewed` | `skill_observations.kind` |
 | `MediaAssetKind` | `recording`（外部录音）、`answer_clip`（模拟面试回答音频）、`tts`（合成语音） | `media_assets.kind` |
 | `JobStatus` | `queued`、`running`、`awaiting_user`、`succeeded`、`failed`、`cancelled` | `jobs.status` |

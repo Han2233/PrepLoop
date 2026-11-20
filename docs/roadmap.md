@@ -32,7 +32,7 @@
 - [x] **M0-03 账户与 ownerId 管线** · 依赖：M0-02 · 负责人：`@Han2233`
   - 内容：按 ADR-0002 和 ADR-0005 接入认证，开发阶段支持邮箱与密码自助注册；`src/server/next/auth.ts` 的 `requireOwner()`；`ServiceContext`；登录/登出页；开发用种子账户脚本。
   - 验收：未登录访问受保护页面会重定向；有一个跨用户访问返回 404 的测试；`ownerId` 无法从请求参数传入。
-- [ ] **M0-04 模型适配层** · 依赖：M0-02
+- [x] **M0-04 模型适配层** · 依赖：M0-02 · 负责人：`@Han2233`
   - 内容：按 ADR-0003 实现 `generateStructured` / `streamChat`：DeepSeek 实现（官方 `openai` SDK，Chat Completions，`json_object` 模式，开启思考模式）+ FakeLLM（按 purpose 脚本化）；`llm_calls` 记录（含 `system_fingerprint`、缓存命中/未命中 token）；按调用时间区分高峰/低谷的成本计算；`PromptRef` 计算工具；`src/server/ai/config.ts` 按 purpose 配置参数；空白内容、截断、zod 校验失败的重试策略；`scripts/smoke/deepseek.ts` 冒烟脚本（手动运行）。
   - 验收：FakeLLM 下的单元测试覆盖成功、空白内容重试、截断重试、校验失败重试、最终失败；调用记录字段齐全；冒烟脚本用真实 key 能拿到一次结构化输出并打印指纹与成本，并验证思考模式下 `json_object` 是否可用（结论写入 ADR-0003）。
 - [ ] **M0-05 文件存储与媒体下载** · 依赖：M0-03

@@ -1,0 +1,105 @@
+import OpenAI from 'openai';
+import { z } from 'zod';
+import { ModelCallError, type ModelFrame, type ModelRequest, type ModelTransport } from './types';
+
+const count = z.int().nonnegative().nullish();
+const wireUsage = z
+  .object({
+    prompt_cache_hit_tokens: count,
+    prompt_cache_miss_tokens: count,
+    completion_tokens: count,
+    completion_tokens_details: z.object({ reasoning_tokens: count }).nullish(),
+  })
+  .transform((value) => ({
+    cacheHitInputTokens: value.prompt_cache_hit_tokens ?? null,
+    cacheMissInputTokens: value.prompt_cache_miss_tokens ?? null,
+    outputTokens: value.completion_tokens ?? null,
+    reasoningTokens: value.completion_tokens_details?.reasoning_tokens ?? null,
+  }));
+
+const envelope = z.object({
+  model: z.string().min(1),
+  system_fingerprint: z.string().nullish(),
+  usage: wireUsage.nullish(),
+});
+const textPart = z.object({ content: z.string().nullish() });
+const completion = envelope.extend({
+  choices: z.array(z.object({ message: textPart, finish_reason: z.string() })).min(1),
+});
+const chunk = envelope.extend({
+  choices: z.array(z.object({ delta: textPart, finish_reason: z.string().nullish() })),
+});
+
+function metadata(value: z.output<typeof envelope>): ModelFrame {
+  return {
+    responseModel: value.model,
+    systemFingerprint: value.system_fingerprint,
+    usage: value.usage ?? undefined,
+  };
+}
+
+function body(request: ModelRequest) {
+  return {
+    model: request.model,
+    messages: [{ role: 'system' as const, content: request.system }, ...request.messages],
+    thinking: { type: request.params.thinking },
+    reasoning_effort: request.params.reasoningEffort,
+    max_tokens: request.params.maxTokens,
+    response_format: { type: request.params.responseFormat },
+  };
+}
+
+export class DeepSeekTransport implements ModelTransport {
+  readonly provider = 'deepseek';
+  private readonly client: OpenAI;
+
+  constructor(settings: { apiKey?: string; baseURL: string }, fetcher?: typeof fetch) {
+    if (!settings.apiKey) throw new Error('DEEPSEEK_API_KEY is required for DeepSeek.');
+    this.client = new OpenAI({
+      ...settings,
+      organization: null,
+      project: null,
+      fetch: fetcher,
+      maxRetries: 0,
+      timeout: 120_000,
+      logLevel: 'off',
+      fetchOptions: { redirect: 'error' },
+    });
+  }
+
+  async complete(request: ModelRequest, signal?: AbortSignal): Promise<ModelFrame> {
+    const raw = await this.client.chat.completions.create(
+      { ...body(request), stream: false },
+      { signal },
+    );
+    const value = completion.safeParse(raw);
+    if (!value.success) throw new ModelCallError('invalid_response');
+    const choice = value.data.choices[0];
+    return {
+      ...metadata(value.data),
+      content: choice?.message.content,
+      finishReason: choice?.finish_reason,
+    };
+  }
+
+  async *stream(request: ModelRequest, signal: AbortSignal): AsyncIterable<ModelFrame> {
+    const chunks = await this.client.chat.completions.create(
+      {
+        ...body(request),
+        stream: true,
+        stream_options: { include_usage: true },
+      },
+      { signal },
+    );
+    for await (const raw of chunks) {
+      const value = chunk.safeParse(raw);
+      if (!value.success) throw new ModelCallError('invalid_response');
+      const choice = value.data.choices[0];
+      yield {
+        ...metadata(value.data),
+        content: choice?.delta.content,
+        finishReason: choice?.finish_reason,
+      };
+    }
+  }
+}
