@@ -26,7 +26,7 @@
 
 - [x] **M0-01 项目初始化**
   - 内容：Next.js + TS + Tailwind 脚手架；ESLint 分层规则、Prettier、Vitest、Drizzle 配置、CI；AGENTS.md 与 docs 文档体系；背景资料迁入。
-- [ ] **M0-02 数据库基线与测试基建** · 依赖：M0-01
+- [x] **M0-02 数据库基线与测试基建** · 依赖：M0-01 · 负责人：`@Han2233`
   - 内容：通用列约定（id、ownerId、时间戳）的 schema 辅助函数；`users` 表；首个迁移；数据库集成测试基建（推荐 PGlite，免 Docker；或独立测试库），提供每个测试独立的干净数据库；在 README 写明本地数据库启动方式（Docker 或本机 PostgreSQL）。
   - 验收：`pnpm db:generate` / `pnpm db:migrate` 可用；示例 repository 测试在 `pnpm test` 中运行且无需手动起数据库；data-model.md 更新。
 - [ ] **M0-03 账户与 ownerId 管线** · 依赖：M0-02

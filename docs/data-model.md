@@ -7,8 +7,8 @@
 ## 1 通用约定
 
 - 主键：`id uuid`，默认 `gen_random_uuid()`。内容类 ID（技能、评价要点、卡片、段落）用文本 slug，不建外键表。
-- 用户数据表都有 `owner_id uuid not null`（引用 `users.id`），并建立以 `owner_id` 开头的索引。
-- 时间：`created_at` / `updated_at` 使用 `timestamptz`；音频位置使用整数毫秒 `start_ms` / `end_ms`。
+- 用户数据表用 `ownerIdColumn()` 定义 `owner_id uuid not null`（引用 `users.id`），并在表上建立以 `owner_id` 开头的索引。
+- 时间：`created_at` / `updated_at` 使用 `timestamptz`，默认取数据库当前时间。通过 Drizzle 更新记录时，`updated_at` 自动刷新。音频位置使用整数毫秒 `start_ms` / `end_ms`。
 - 枚举：用 `text` + 应用层 zod 校验（或 Postgres enum），取值必须与 [glossary.md](glossary.md) 一致。
 - 版本化记录（简历/JD 版本、转写版本、复盘报告、finding）**只追加，不原地修改**。
 - 结构化但不需要单独查询的内容（模型原始输出、检索快照、课程 JSON）用 `jsonb`，写入前必须经过 zod 校验。
@@ -20,7 +20,7 @@
 
 | 表 | 关键字段 | 说明 |
 | --- | --- | --- |
-| `users` | `id`, `email`, `display_name`, `role`(`member`/`admin`) | 认证库自带的会话等表按其要求建立 |
+| `users` | `id`, `email`, `display_name`, `role`, `created_at`, `updated_at` | `email` 唯一，`display_name` 必填。数据库枚举 `user_role` 取 `member`（默认）或 `admin`。`users.id` 即账户的 `ownerId`。会话等表在接入认证库时按其要求建立。 |
 | `projects` | `owner_id`, `title`, `role_id`, `role_config_version`, `current_resume_id`, `current_jd_id`, `archived_at` | 一个目标岗位的准备空间 |
 | `project_documents` | `owner_id`, `project_id`, `kind`(`resume`/`job_description`), `version_no`, `text`, `source_asset_id?` | 不可变版本；上传文件时保留原文件引用 |
 

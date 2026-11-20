@@ -20,17 +20,20 @@ AI 面试练习 Web 应用，把面试前学习、模拟面试、录音复盘和
 ```bash
 pnpm install
 cp .env.example .env.local     # Windows PowerShell: Copy-Item .env.example .env.local
+```
+
+使用 Docker 时，运行 `pnpm db:up` 启动 PostgreSQL。`.env.example` 中的 `DATABASE_URL` 与该容器的默认配置匹配。使用本机 PostgreSQL 17 时，启动数据库服务，创建应用数据库，并将 `.env.local` 中的 `DATABASE_URL` 设置为有权在该库创建表的用户连接串。
+
+数据库就绪后，应用迁移并启动开发服务器。
+
+```bash
+pnpm db:migrate
 pnpm dev                       # http://localhost:3000
 ```
 
 默认使用离线的模拟模型，无需 API key。要调用真实模型，在 `.env.local` 中设置 `AI_PROVIDER=deepseek` 和 `DEEPSEEK_API_KEY`。
 
-启动数据库并应用迁移：
-
-```bash
-pnpm db:up
-pnpm db:migrate
-```
+运行 `pnpm test` 时，每个数据库测试会创建独立的内存 PostgreSQL、应用仓库中的迁移，并在结束后关闭。仅运行测试可跳过本地数据库配置。
 
 ## 常用命令
 
