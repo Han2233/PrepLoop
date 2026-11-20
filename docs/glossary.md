@@ -17,7 +17,8 @@
 | 岗位配置 | role config | `RoleConfig` | `content/roles/<roleId>/` 三份文件组成的配置，`version` 对应业务记录的 `roleConfigVersion` |
 | 技能 / 知识点 | skill | `skillId` | 例：`backend.cache.invalidation` |
 | 技能目录 | skill catalog | `RoleConfig.skills` | 岗位配置中的技能树 |
-| 问题模板 | question template | `questionTemplateId` | 主问题模板。整个模板集的版本为 `RoleConfig.questionsVersion` |
+| 问题模板 | question template | `questionTemplateId` | 主问题的可选参考，整个模板集的版本为 `RoleConfig.questionsVersion` |
+| 内容来源 | content source | `RoleConfig.sources[].kind` | 岗位内的来源目录。选题可引用公司公开作业 `company_assignment`、候选人自述 `candidate_report`、社区整理 `community_guide`、公开岗位说明 `job_description`。评价要点引用技术资料 `technical_reference` |
 | 追问规则 | follow-up policy | `FollowUpPolicy` | 默认每个主问题最多 2 次追问 |
 | 评价要点 | criterion | `criterionId` | 一条可判断的考察点，例：`backend.cache.invalidation.consistency` |
 | 评价规则 | rubric | `rubricVersion` | 一组评价要点及其版本 |

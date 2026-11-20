@@ -25,3 +25,4 @@
 | [0003](0003-llm-deepseek.md) | 大模型使用 DeepSeek，官方 openai SDK 直连 | 已接受 |
 | [0004](0004-pglite-database-tests.md) | 数据库集成测试使用 PGlite | 已接受 |
 | [0005](0005-development-registration.md) | 开发阶段使用邮箱与密码自助注册 | 已接受 |
+| [0006](0006-interview-question-generation.md) | 岗位题库辅助面试官自主出题 | 已接受 |

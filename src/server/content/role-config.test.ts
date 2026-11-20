@@ -163,6 +163,133 @@ it.each(invalid)('rejects $name and identifies its source field', ({ change, pat
   expect(result.error?.issues.map((issue) => issue.path)).toContainEqual(path);
 });
 
+function sourcedExample(): Documents {
+  const docs = example();
+  docs.role.sources = [
+    {
+      sourceId: 'topic',
+      kind: 'candidate_report',
+      title: '示例选题',
+      url: 'https://example.org/topic',
+    },
+    {
+      sourceId: 'manual',
+      kind: 'technical_reference',
+      title: '示例资料',
+      url: 'https://example.org/manual',
+    },
+  ];
+  docs.questions.questionTemplates[0]!.inspirationIds = ['topic'];
+  docs.rubric.criteria[0]!.referenceIds = ['manual'];
+  return docs;
+}
+
+it('loads distinct interview and technical sources and preserves support for older roles', () => {
+  expect(roleConfigSchema.parse(example()).sources).toBeUndefined();
+  const role = roleConfigSchema.parse(sourcedExample());
+  expect(role.sources?.map((item) => item.kind)).toEqual([
+    'candidate_report',
+    'technical_reference',
+  ]);
+  expect(role.questionTemplates[0]?.inspirationIds).toEqual(['topic']);
+  expect(role.criteria[0]?.referenceIds).toEqual(['manual']);
+});
+
+const invalidSources: typeof invalid = [
+  {
+    name: 'duplicate catalog ID',
+    change: (d) => d.role.sources!.push(d.role.sources![0]!),
+    path: ['role', 'sources', 2, 'sourceId'],
+  },
+  {
+    name: 'unknown interview source',
+    change: (d) => {
+      d.questions.questionTemplates[0]!.inspirationIds = ['unknown'];
+    },
+    path: ['questions', 'questionTemplates', 0, 'inspirationIds', 0],
+  },
+  {
+    name: 'technical manual used as interview provenance',
+    change: (d) => {
+      d.questions.questionTemplates[0]!.inspirationIds = ['manual'];
+    },
+    path: ['questions', 'questionTemplates', 0, 'inspirationIds', 0],
+  },
+  {
+    name: 'candidate report used to judge technical correctness',
+    change: (d) => {
+      d.rubric.criteria[0]!.referenceIds = ['topic'];
+    },
+    path: ['rubric', 'criteria', 0, 'referenceIds', 0],
+  },
+  {
+    name: 'missing criterion reference in a sourced role',
+    change: (d) => {
+      delete d.rubric.criteria[0]!.referenceIds;
+    },
+    path: ['rubric', 'criteria', 0, 'referenceIds'],
+  },
+  {
+    name: 'missing question provenance in a sourced role',
+    change: (d) => {
+      delete d.questions.questionTemplates[0]!.inspirationIds;
+    },
+    path: ['questions', 'questionTemplates', 0, 'inspirationIds'],
+  },
+  {
+    name: 'references without a catalog',
+    change: (d) => {
+      delete d.role.sources;
+    },
+    path: ['questions', 'questionTemplates', 0, 'inspirationIds', 0],
+  },
+  {
+    name: 'non-web source URL',
+    change: (d) => {
+      d.role.sources![0]!.url = 'file:///manual';
+    },
+    path: ['role', 'sources', 0, 'url'],
+  },
+];
+
+it.each(invalidSources)('locates an invalid source: $name', ({ change, path }) => {
+  const docs = sourcedExample();
+  change(docs);
+  const result = roleConfigSchema.safeParse(docs);
+  expect(result.error?.issues.map((issue) => issue.path)).toContainEqual(path);
+});
+
+it('retains interview provenance and technical references for both published content drafts', async () => {
+  for (const id of ['backend', 'ai_app']) {
+    const role = await loadRoleConfig(id);
+    expect(role.sources?.length).toBeGreaterThan(0);
+    expect(role.questionTemplates.every((q) => q.inspirationIds?.length)).toBe(true);
+    expect(role.criteria.every((criterion) => criterion.referenceIds?.length)).toBe(true);
+  }
+});
+
+it.each(['backend', 'ai_app'])(
+  'keeps every active %s skill assessable from a practice question',
+  async (roleId) => {
+    const role = await loadRoleConfig(roleId);
+    const usedCriteria = new Set(
+      role.questionTemplates
+        .filter((question) => !question.deprecated)
+        .flatMap((question) => question.criterionIds),
+    );
+    const assessedSkills = new Set(
+      role.criteria
+        .filter((criterion) => !criterion.deprecated && usedCriteria.has(criterion.criterionId))
+        .map((criterion) => criterion.skillId),
+    );
+    const uncovered = role.skills
+      .flatMap((area) => area.topics)
+      .filter((topic) => !topic.deprecated && !assessedSkills.has(topic.skillId))
+      .map((topic) => topic.skillId);
+    expect(uncovered).toEqual([]);
+  },
+);
+
 it('loads the shipped roles through the normal server entry point', async () => {
   const ids = await listRoleIds();
   expect(ids).toEqual(expect.arrayContaining(['backend', 'ai_app']));

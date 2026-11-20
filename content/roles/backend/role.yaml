@@ -1,17 +1,289 @@
 roleId: backend
 name: 后端开发
-version: '0.1.0'
+version: '0.3.0'
 skills:
+  - areaId: database
+    title: 数据库
+    topics:
+      - skillId: backend.database.index-plan
+        title: 慢查询与联合索引
+      - skillId: backend.database.transactions
+        title: 多步写入与回滚
+      - skillId: backend.database.isolation
+        title: 两次读取与事务隔离
+      - skillId: backend.database.deadlocks
+        title: 行锁与死锁恢复
+      - skillId: backend.database.replication
+        title: 复制延迟与读一致性
+      - skillId: backend.database.shard-key
+        title: 分片键与热点
   - areaId: cache
     title: 缓存
     topics:
       - skillId: backend.cache.invalidation
         title: 缓存失效
+      - skillId: backend.cache.hot-key
+        title: 热点缓存重建
+  - areaId: api
+    title: API 设计
+    topics:
+      - skillId: backend.api.idempotency
+        title: 写接口重试
+      - skillId: backend.api.pagination
+        title: 连续翻页
+  - areaId: concurrency
+    title: 并发控制
+    topics:
+      - skillId: backend.concurrency.reservation
+        title: 并发占用最后一个名额
+      - skillId: backend.concurrency.optimistic-write
+        title: 并发编辑与版本冲突
+  - areaId: network
+    title: 网络与远程调用
+    topics:
+      - skillId: backend.network.timeouts
+        title: 下游超时与重试预算
+      - skillId: backend.network.transport
+        title: TCP 与 UDP 的交付语义
+      - skillId: backend.network.handshake
+        title: TCP 建连与握手状态
+      - skillId: backend.network.http-cache
+        title: HTTP 缓存与条件请求
+      - skillId: backend.network.dns-cache
+        title: DNS 缓存与地址切换
+  - areaId: design
+    title: 系统设计与技术取舍
+    topics:
+      - skillId: backend.design.async-delivery
+        title: 业务提交与异步通知
+      - skillId: backend.design.load-balancing
+        title: 长短请求与负载均衡
+      - skillId: backend.design.queue-delivery
+        title: 消息重复投递与业务幂等
+      - skillId: backend.design.circuit-breaker
+        title: 故障依赖的熔断与探测
+      - skillId: backend.design.tracing
+        title: 跨服务追踪与慢请求定位
+  - areaId: os
+    title: 操作系统
+    topics:
+      - skillId: backend.os.process-thread
+        title: 进程、线程与共享状态
+      - skillId: backend.os.io-multiplexing
+        title: I/O 多路复用与就绪事件
+      - skillId: backend.os.page-replacement
+        title: 页面置换与访问局部性
 followUpPolicy:
   maxFollowUps: 2
   rules:
-    - when: 回答只给出了操作顺序，尚未解释理由。
-      ask: 在你选择的顺序下，并发读取可能看到哪一版商品资料？
+    - when: 回答只给出了数据库和缓存的操作顺序，理由还不清楚。
+      ask: 如果更新期间来了一个读取请求，它可能看到哪一版数据？
+    - when: 回答依赖重试，尚未区分上一次已经成功和仍在处理中。
+      ask: 你会用什么信息判断上一次操作的最终结果？
+    - when: 候选人比较了两个方案，但还没有说出偏好哪一个的业务条件。
+      ask: 什么约束一旦变化，你就会改选另一个方案？
 lessonRequirements:
-  - 用一张读写顺序图标出数据库、缓存和读取请求。
-  - 给出一种读写交错，让学习者判断请求读到了哪一版资料。
+  - 用两条请求的交错顺序图讲解一次旧读或资源竞争，请学习者标出哪一步决定结果。
+  - 给出一份执行计划或接口调用记录，让学习者指出哪条观察支持自己的判断。
+  - 让学习者说明业务可接受的等待时间或陈旧时间，再比较两种实现的代价。
+sources:
+  - sourceId: picpay
+    kind: company_assignment
+    title: 'PicPay 后端招聘作业 · 转账与通知'
+    url: https://github.com/PicPay/picpay-desafio-backend/blob/eb9728ab143402d1918d2db4917b0514539c0018/readme.md
+  - sourceId: meituan-report
+    kind: candidate_report
+    title: '牛客 · 作者回忆美团后端一面，联合索引与并发更新'
+    url: https://www.nowcoder.com/discuss/603340156334080000
+  - sourceId: bytedance-report
+    kind: candidate_report
+    title: '牛客 · 作者回忆字节后端一面，缓存与数据库一致性'
+    url: https://ac.nowcoder.com/discuss/1509544?type=0
+  - sourceId: javaguide-redis
+    kind: community_guide
+    title: 'JavaGuide · Redis 常见面试题总结（下）'
+    url: https://www.javaguide.cn/database/redis/redis-questions-02.html
+  - sourceId: api-handbook
+    kind: community_guide
+    title: 'Senior Full-Stack Interview Handbook · Backend System Design'
+    url: https://prajjwaljogdand.github.io/FullstackPreparation/backend-system-design/index
+  - sourceId: azure-cache
+    kind: technical_reference
+    title: 'Azure Architecture Center · Cache-Aside Pattern'
+    url: https://learn.microsoft.com/en-us/azure/architecture/patterns/cache-aside
+  - sourceId: cloudflare-refresh
+    kind: technical_reference
+    title: 'Cloudflare · Sometimes I cache，缓存重建与回源'
+    url: https://blog.cloudflare.com/sometimes-i-cache/
+  - sourceId: pg-explain
+    kind: technical_reference
+    title: 'PostgreSQL 17 · Using EXPLAIN'
+    url: https://www.postgresql.org/docs/17/using-explain.html
+  - sourceId: pg-index
+    kind: technical_reference
+    title: 'PostgreSQL 17 · Multicolumn Indexes'
+    url: https://www.postgresql.org/docs/17/indexes-multicolumn.html
+  - sourceId: pg-transaction
+    kind: technical_reference
+    title: 'PostgreSQL 17 · Transactions'
+    url: https://www.postgresql.org/docs/17/tutorial-transactions.html
+  - sourceId: pg-isolation
+    kind: technical_reference
+    title: 'PostgreSQL 17 · Transaction Isolation'
+    url: https://www.postgresql.org/docs/17/transaction-iso.html
+  - sourceId: stripe-retry
+    kind: technical_reference
+    title: 'Stripe API · Idempotent requests'
+    url: https://docs.stripe.com/api/idempotent_requests
+  - sourceId: pg-order
+    kind: technical_reference
+    title: 'PostgreSQL 17 · LIMIT and OFFSET'
+    url: https://www.postgresql.org/docs/17/queries-limit.html
+  - sourceId: stripe-pages
+    kind: technical_reference
+    title: 'Stripe API · Pagination'
+    url: https://docs.stripe.com/api/pagination
+  - sourceId: aws-retry
+    kind: technical_reference
+    title: 'Amazon Builders’ Library · Timeouts, retries, and backoff with jitter'
+    url: https://aws.amazon.com/builders-library/timeouts-retries-and-backoff-with-jitter/
+  - sourceId: aws-outbox
+    kind: technical_reference
+    title: 'AWS Prescriptive Guidance · Transactional outbox pattern'
+    url: https://docs.aws.amazon.com/prescriptive-guidance/latest/cloud-design-patterns/transactional-outbox.html
+  - sourceId: bank-isolation
+    kind: community_guide
+    title: 'MIT 题库 · 两次读取与隔离异常'
+    url: https://github.com/alitalhacoban/backend-interview-questions-2026/blob/3fd256cb5aeaf6871e5d8e78339e9108aeaedfda/docs/dbms/_partials/06-concurrency-control-and-isolation-questions.mdx#L1-L2
+  - sourceId: bank-deadlock
+    kind: community_guide
+    title: 'MIT 题库 · 数据库死锁'
+    url: https://github.com/alitalhacoban/backend-interview-questions-2026/blob/3fd256cb5aeaf6871e5d8e78339e9108aeaedfda/docs/dbms/_partials/06-concurrency-control-and-isolation-questions.mdx#L6
+  - sourceId: bank-replica
+    kind: community_guide
+    title: 'MIT 题库 · 同步与异步复制'
+    url: https://github.com/alitalhacoban/backend-interview-questions-2026/blob/3fd256cb5aeaf6871e5d8e78339e9108aeaedfda/docs/dbms/_partials/09-replication-sharding-and-nosql-questions.mdx#L2
+  - sourceId: bank-shard
+    kind: community_guide
+    title: 'MIT 题库 · 范围分片与哈希分片'
+    url: https://github.com/alitalhacoban/backend-interview-questions-2026/blob/3fd256cb5aeaf6871e5d8e78339e9108aeaedfda/docs/dbms/_partials/09-replication-sharding-and-nosql-questions.mdx#L5
+  - sourceId: bank-receipt
+    kind: community_guide
+    title: 'MIT 题库 · 至少一次投递与重复处理'
+    url: https://github.com/alitalhacoban/backend-interview-questions-2026/blob/3fd256cb5aeaf6871e5d8e78339e9108aeaedfda/docs/kafka/_partials/04-delivery-semantics-questions.mdx#L2
+  - sourceId: bank-circuit
+    kind: community_guide
+    title: 'MIT 题库 · 熔断器的状态与重试'
+    url: https://github.com/alitalhacoban/backend-interview-questions-2026/blob/3fd256cb5aeaf6871e5d8e78339e9108aeaedfda/docs/microservices/_partials/05-resilience-patterns-questions.mdx#L4-L5
+  - sourceId: bank-trace
+    kind: community_guide
+    title: 'MIT 题库 · 跨服务的 trace 与 span'
+    url: https://github.com/alitalhacoban/backend-interview-questions-2026/blob/3fd256cb5aeaf6871e5d8e78339e9108aeaedfda/docs/microservices/_partials/06-observability-questions.mdx#L2-L3
+  - sourceId: bank-write-conflict
+    kind: community_guide
+    title: 'MIT 题库 · 乐观与悲观并发控制'
+    url: https://github.com/alitalhacoban/backend-interview-questions-2026/blob/3fd256cb5aeaf6871e5d8e78339e9108aeaedfda/docs/dbms/_partials/06-concurrency-control-and-isolation-questions.mdx#L5
+  - sourceId: xiaolin-tcp
+    kind: community_guide
+    title: '小林 coding · TCP 连接与 TCP/UDP'
+    url: https://xiaolincoding.com/network/3_tcp/tcp_interview.html
+  - sourceId: xiaolin-http
+    kind: community_guide
+    title: '小林 coding · HTTP 常见面试题'
+    url: https://xiaolincoding.com/network/2_http/http_interview.html
+  - sourceId: xiaolin-dns
+    kind: community_guide
+    title: '小林 coding · 从输入网址到页面显示'
+    url: https://xiaolincoding.com/network/1_base/what_happen_url.html
+  - sourceId: xiaolin-process
+    kind: community_guide
+    title: '小林 coding · 进程、线程基础'
+    url: https://xiaolincoding.com/os/4_process/process_base.html
+  - sourceId: xiaolin-epoll
+    kind: community_guide
+    title: '小林 coding · I/O 多路复用'
+    url: https://xiaolincoding.com/os/8_network_system/selete_poll_epoll.html
+  - sourceId: xiaolin-pages
+    kind: community_guide
+    title: '小林 coding · 页面置换与调度'
+    url: https://xiaolincoding.com/os/5_schedule/schedule.html
+  - sourceId: xiaolin-mvcc
+    kind: community_guide
+    title: '小林 coding · 事务隔离级别的实现'
+    url: https://xiaolincoding.com/mysql/transaction/mvcc.html
+  - sourceId: xiaolin-deadlock
+    kind: community_guide
+    title: '小林 coding · MySQL 死锁'
+    url: https://www.xiaolincoding.com/mysql/lock/deadlock.html
+  - sourceId: veeam-guide
+    kind: community_guide
+    title: 'Veeam 招聘团队 · 后端开发面试准备指南'
+    url: https://careers.veeam.com/en/Backend-Developer-Interview-Guide
+  - sourceId: pg-lock
+    kind: technical_reference
+    title: 'PostgreSQL 17 · 行锁与死锁'
+    url: https://www.postgresql.org/docs/17/explicit-locking.html
+  - sourceId: pg-replica
+    kind: technical_reference
+    title: 'PostgreSQL 17 · 备用库与同步复制'
+    url: https://www.postgresql.org/docs/17/warm-standby.html
+  - sourceId: mongo-shards
+    kind: technical_reference
+    title: 'MongoDB · 分片键的选择'
+    url: https://www.mongodb.com/docs/manual/core/sharding-choose-a-shard-key/
+  - sourceId: rfc-tcp
+    kind: technical_reference
+    title: 'IETF RFC 9293 · TCP'
+    url: https://www.rfc-editor.org/rfc/rfc9293.html
+  - sourceId: rfc-udp
+    kind: technical_reference
+    title: 'IETF RFC 8085 · UDP 应用指南'
+    url: https://www.rfc-editor.org/rfc/rfc8085.html
+  - sourceId: rfc-cache
+    kind: technical_reference
+    title: 'IETF RFC 9111 · HTTP 缓存与重新验证'
+    url: https://datatracker.ietf.org/doc/html/rfc9111
+  - sourceId: rfc-http
+    kind: technical_reference
+    title: 'IETF RFC 9110 · 验证器与条件请求'
+    url: https://datatracker.ietf.org/doc/html/rfc9110
+  - sourceId: rfc-dns
+    kind: technical_reference
+    title: 'IETF RFC 1034 · DNS 解析与缓存'
+    url: https://datatracker.ietf.org/doc/html/rfc1034
+  - sourceId: linux-threads
+    kind: technical_reference
+    title: 'Linux man-pages · POSIX 线程'
+    url: https://man7.org/linux/man-pages/man7/pthreads.7.html
+  - sourceId: linux-epoll
+    kind: technical_reference
+    title: 'Linux man-pages · epoll'
+    url: https://man7.org/linux/man-pages/man7/epoll.7.html
+  - sourceId: ostep
+    kind: technical_reference
+    title: 'OSTEP · 虚拟内存章节 Beyond Physical Memory: Policies'
+    url: https://pages.cs.wisc.edu/~remzi/OSTEP/
+  - sourceId: nginx-balance
+    kind: technical_reference
+    title: 'NGINX · HTTP 负载均衡'
+    url: https://nginx.org/en/docs/http/load_balancing.html
+  - sourceId: kafka-delivery
+    kind: technical_reference
+    title: 'Apache Kafka 4.1 · 消息投递语义'
+    url: https://kafka.apache.org/41/design/design/
+  - sourceId: azure-circuit
+    kind: technical_reference
+    title: 'Microsoft Azure · 熔断模式'
+    url: https://learn.microsoft.com/en-us/azure/architecture/patterns/circuit-breaker
+  - sourceId: otel-propagation
+    kind: technical_reference
+    title: 'OpenTelemetry · 跨服务上下文传播'
+    url: https://opentelemetry.io/docs/concepts/context-propagation/
+  - sourceId: sre-monitoring
+    kind: technical_reference
+    title: 'Google SRE · 监控分布式系统的延迟与饱和度'
+    url: https://sre.google/sre-book/monitoring-distributed-systems/
+  - sourceId: otel-spans
+    kind: technical_reference
+    title: 'OpenTelemetry · 分布式追踪与 span'
+    url: https://opentelemetry.io/docs/concepts/signals/traces/

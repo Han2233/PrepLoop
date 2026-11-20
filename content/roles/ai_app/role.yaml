@@ -1,17 +1,264 @@
 roleId: ai_app
 name: AI 应用开发
-version: '0.1.0'
+version: '0.3.0'
 skills:
   - areaId: rag
     title: 检索增强生成
     topics:
       - skillId: ai_app.rag.retrieval
         title: 检索结果诊断
+      - skillId: ai_app.rag.chunking
+        title: 文档切分与检索验证
+      - skillId: ai_app.rag.embedding-fit
+        title: 向量表示与检索适配
+      - skillId: ai_app.rag.embedding-upgrade
+        title: 嵌入模型与索引迁移
+      - skillId: ai_app.rag.hybrid
+        title: 关键词与向量检索融合
+      - skillId: ai_app.rag.rerank
+        title: 二阶段重排与延迟
+      - skillId: ai_app.rag.query-rewrite
+        title: 多轮检索的查询改写
+      - skillId: ai_app.rag.context-budget
+        title: 上下文预算与证据编排
+      - skillId: ai_app.rag.document-version
+        title: 冲突资料与适用版本
+      - skillId: ai_app.rag.access-scope
+        title: 带权限的知识检索
+  - areaId: tools
+    title: 工具调用
+    topics:
+      - skillId: ai_app.tools.arguments
+        title: 工具参数与澄清
+      - skillId: ai_app.tools.side-effects
+        title: 工具调用结果不确定
+      - skillId: ai_app.tools.stop-condition
+        title: 工具循环的终止条件
+  - areaId: evaluation
+    title: 效果评估
+    topics:
+      - skillId: ai_app.evaluation.regression
+        title: 版本变更与效果评估
+      - skillId: ai_app.evaluation.retrieval-metrics
+        title: 检索召回率与精确率
+      - skillId: ai_app.evaluation.groundedness
+        title: 答案相关性与证据支持
+      - skillId: ai_app.evaluation.judge-bias
+        title: 模型评委的校准
+  - areaId: prompting
+    title: 提示词设计
+    topics:
+      - skillId: ai_app.prompting.structured-output
+        title: 结构化抽取与缺失值
+      - skillId: ai_app.prompting.examples
+        title: 少样本示例与泛化
+  - areaId: model
+    title: 模型调用
+    topics:
+      - skillId: ai_app.model.availability
+        title: 模型调用失败恢复
+  - areaId: serving
+    title: 成本与延迟
+    topics:
+      - skillId: ai_app.serving.latency-cost
+        title: 响应延迟与成本取舍
+      - skillId: ai_app.serving.stage-trace
+        title: 分阶段追踪与首字延迟
 followUpPolicy:
   maxFollowUps: 2
   rules:
-    - when: 回答提出要调整模型，但还没有检查检索到的资料。
-      ask: 你会在这次请求的检索结果里找什么证据？
+    - when: 回答提出要调模型，但尚未检查这次检索返回的资料。
+      ask: 你会在这次请求的检索结果里找哪段证据？
+    - when: 回答把模型提出的动作当成已完成，执行结果尚未明确。
+      ask: 哪条工具记录能确认这件事已经发生？
+    - when: 候选人认为新版本效果更好，比较条件还不清楚。
+      ask: 你会拿哪一组相同输入复查这个变化？
 lessonRequirements:
-  - 并排展示一个问题和两段检索结果，让学习者指出哪一段支持回答。
-  - 用同一个问题分别练习辨别证据缺失与证据未被采用。
+  - 并排展示问题、召回段落和答案，让学习者定位信息在哪一步丢失。
+  - 用一份有缺失字段的工具请求练习澄清、校验和向用户报告结果。
+  - 比较同一批请求的质量、用量与完成时间，让学习者写出自己的发布判断。
+sources:
+  - sourceId: jaseci
+    kind: company_assignment
+    title: 'Jaseci Labs · AI Software Engineer 招聘作业，工具设计与缺失信息处理'
+    url: https://github.com/jaseci-labs/take-home-ai-engineer/blob/c88bc2befc15a4891d5706b03cc0bbb85753a8f1/README.md
+  - sourceId: textyess
+    kind: job_description
+    title: 'TextYess · AI Engineer 职责，RAG 管道与效果评估'
+    url: https://engineering.textyess.com/careers/ai-engineer
+  - sourceId: agent-roundup
+    kind: community_guide
+    title: '牛客 · 腾讯与百度大模型 / Agent 面经整理'
+    url: https://www.nowcoder.com/discuss/878600528970735616
+  - sourceId: ai-interviews
+    kind: community_guide
+    title: 'AI Engineering Interview Guide · 提示词、RAG 与推理性能练习'
+    url: https://github.com/ananttripathi/AI-Engineering-Interview-Guide
+  - sourceId: rag-eval
+    kind: technical_reference
+    title: 'Microsoft Foundry · Retrieval-Augmented Generation evaluators'
+    url: https://learn.microsoft.com/en-us/azure/foundry/concepts/evaluation-evaluators/rag-evaluators
+  - sourceId: rag-chunks
+    kind: technical_reference
+    title: 'Azure AI Search · Chunk documents for vector search'
+    url: https://learn.microsoft.com/en-us/azure/search/vector-search-how-to-chunk-documents
+  - sourceId: tool-schema
+    kind: technical_reference
+    title: 'Anthropic · Define tools'
+    url: https://platform.claude.com/docs/en/agents-and-tools/tool-use/define-tools
+  - sourceId: tool-result
+    kind: technical_reference
+    title: 'Anthropic · Handle tool calls'
+    url: https://platform.claude.com/docs/en/agents-and-tools/tool-use/handle-tool-calls
+  - sourceId: tool-clarification
+    kind: technical_reference
+    title: 'OpenAI Cookbook · 函数调用中的参数澄清示例'
+    url: https://developers.openai.com/cookbook/examples/how_to_call_functions_with_chat_models
+  - sourceId: stripe-retry
+    kind: technical_reference
+    title: 'Stripe API · Idempotent requests'
+    url: https://docs.stripe.com/api/idempotent_requests
+  - sourceId: agent-eval
+    kind: technical_reference
+    title: 'Anthropic · Demystifying evals for AI agents'
+    url: https://www.anthropic.com/research/demystifying-evals-for-ai-agents
+  - sourceId: json-object
+    kind: technical_reference
+    title: 'JSON Schema · Object，必填属性与字段类型'
+    url: https://json-schema.org/understanding-json-schema/reference/object
+  - sourceId: deepseek-json
+    kind: technical_reference
+    title: 'DeepSeek API · JSON Output'
+    url: https://api-docs.deepseek.com/guides/json_mode/
+  - sourceId: deepseek-errors
+    kind: technical_reference
+    title: 'DeepSeek API · Error Codes'
+    url: https://api-docs.deepseek.com/quick_start/error_codes/
+  - sourceId: aws-retry
+    kind: technical_reference
+    title: 'Amazon Builders’ Library · Timeouts, retries, and backoff with jitter'
+    url: https://aws.amazon.com/builders-library/timeouts-retries-and-backoff-with-jitter/
+  - sourceId: model-latency
+    kind: technical_reference
+    title: 'Microsoft Foundry · Model performance and latency'
+    url: https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/latency
+  - sourceId: model-pricing
+    kind: technical_reference
+    title: 'DeepSeek API · Models & Pricing，输入与输出 token 的计费口径'
+    url: https://api-docs.deepseek.com/quick_start/pricing/
+  - sourceId: bank-embedding
+    kind: community_guide
+    title: 'MIT 题库 · 向量表示与相似度'
+    url: https://github.com/ananttripathi/AI-Engineering-Interview-Guide/blob/153f48c4bb3d8488ecd26d70043e173debabeaa4/README.md#L173-L174
+  - sourceId: bank-migration
+    kind: community_guide
+    title: 'MIT 题库 · 更换嵌入模型'
+    url: https://github.com/ananttripathi/AI-Engineering-Interview-Guide/blob/153f48c4bb3d8488ecd26d70043e173debabeaa4/README.md#L189
+  - sourceId: bank-hybrid
+    kind: community_guide
+    title: 'MIT 题库 · 稀疏与稠密检索融合'
+    url: https://github.com/ananttripathi/AI-Engineering-Interview-Guide/blob/153f48c4bb3d8488ecd26d70043e173debabeaa4/README.md#L125
+  - sourceId: bank-rerank
+    kind: community_guide
+    title: 'MIT 题库 · 二阶段重排'
+    url: https://github.com/ananttripathi/AI-Engineering-Interview-Guide/blob/153f48c4bb3d8488ecd26d70043e173debabeaa4/README.md#L126
+  - sourceId: bank-rewrite
+    kind: community_guide
+    title: 'MIT 题库 · 检索查询变换'
+    url: https://github.com/ananttripathi/AI-Engineering-Interview-Guide/blob/153f48c4bb3d8488ecd26d70043e173debabeaa4/README.md#L127
+  - sourceId: bank-context
+    kind: community_guide
+    title: 'MIT 题库 · 长上下文中的证据位置'
+    url: https://github.com/ananttripathi/AI-Engineering-Interview-Guide/blob/153f48c4bb3d8488ecd26d70043e173debabeaa4/README.md#L110
+  - sourceId: bank-editions
+    kind: community_guide
+    title: 'MIT 题库 · 相互矛盾的资料'
+    url: https://github.com/ananttripathi/AI-Engineering-Interview-Guide/blob/153f48c4bb3d8488ecd26d70043e173debabeaa4/README.md#L141
+  - sourceId: bank-metrics
+    kind: community_guide
+    title: 'MIT 题库 · 检索指标'
+    url: https://github.com/ananttripathi/AI-Engineering-Interview-Guide/blob/153f48c4bb3d8488ecd26d70043e173debabeaa4/README.md#L131-L136
+  - sourceId: bank-faithfulness
+    kind: community_guide
+    title: 'MIT 题库 · 回答依据与相关性'
+    url: https://github.com/ananttripathi/AI-Engineering-Interview-Guide/blob/153f48c4bb3d8488ecd26d70043e173debabeaa4/README.md#L272
+  - sourceId: bank-judge
+    kind: community_guide
+    title: 'MIT 题库 · 模型评委的偏差'
+    url: https://github.com/ananttripathi/AI-Engineering-Interview-Guide/blob/153f48c4bb3d8488ecd26d70043e173debabeaa4/README.md#L268-L271
+  - sourceId: bank-loop
+    kind: community_guide
+    title: 'MIT 题库 · 重复工具调用'
+    url: https://github.com/ananttripathi/AI-Engineering-Interview-Guide/blob/153f48c4bb3d8488ecd26d70043e173debabeaa4/README.md#L165
+  - sourceId: bank-examples
+    kind: community_guide
+    title: 'MIT 题库 · 少样本提示的适用边界'
+    url: https://github.com/ananttripathi/AI-Engineering-Interview-Guide/blob/153f48c4bb3d8488ecd26d70043e173debabeaa4/README.md#L106
+  - sourceId: bank-traces
+    kind: community_guide
+    title: 'MIT 题库 · 多阶段链路追踪'
+    url: https://github.com/ananttripathi/AI-Engineering-Interview-Guide/blob/153f48c4bb3d8488ecd26d70043e173debabeaa4/README.md#L258
+  - sourceId: sbert-search
+    kind: technical_reference
+    title: 'Sentence Transformers · 语义检索与查询、文档编码'
+    url: https://sbert.net/examples/sentence_transformer/applications/semantic-search/README.html
+  - sourceId: azure-embed
+    kind: technical_reference
+    title: 'Microsoft Azure AI Search · 生成与使用嵌入'
+    url: https://learn.microsoft.com/en-us/azure/search/vector-search-how-to-generate-embeddings
+  - sourceId: azure-reindex
+    kind: technical_reference
+    title: 'Microsoft Azure AI Search · 索引重建与别名切换'
+    url: https://learn.microsoft.com/en-us/azure/search/search-howto-reindex
+  - sourceId: azure-hybrid
+    kind: technical_reference
+    title: 'Microsoft Azure AI Search · 混合搜索与排名融合'
+    url: https://learn.microsoft.com/en-us/azure/search/hybrid-search-overview
+  - sourceId: sbert-rerank
+    kind: technical_reference
+    title: 'Sentence Transformers · 先召回再重排'
+    url: https://www.sbert.net/examples/sentence_transformer/applications/retrieve_rerank/README.html
+  - sourceId: azure-rewrite
+    kind: technical_reference
+    title: 'Microsoft Azure AI Search · 查询改写'
+    url: https://learn.microsoft.com/en-us/azure/search/semantic-how-to-query-rewrite
+  - sourceId: lost-middle
+    kind: technical_reference
+    title: 'Liu 等 · Lost in the Middle，TACL 2024'
+    url: https://aclanthology.org/2024.tacl-1.9/
+  - sourceId: azure-filter
+    kind: technical_reference
+    title: 'Microsoft Azure AI Search · 按文档字段过滤'
+    url: https://learn.microsoft.com/en-us/azure/search/search-filters
+  - sourceId: azure-access
+    kind: technical_reference
+    title: 'Microsoft Azure AI Search · 文档访问过滤'
+    url: https://learn.microsoft.com/en-us/azure/search/search-security-trimming-for-azure-search
+  - sourceId: ir-eval
+    kind: technical_reference
+    title: 'Manning 等 · 信息检索评价指标'
+    url: https://nlp.stanford.edu/IR-book/html/htmledition/evaluation-of-unranked-retrieval-sets-1.html
+  - sourceId: ragas-paper
+    kind: technical_reference
+    title: 'Es 等 · RAGAS，EACL 2024'
+    url: https://aclanthology.org/2024.eacl-demo.16/
+  - sourceId: judge-paper
+    kind: technical_reference
+    title: 'Zheng 等 · 用 MT-Bench 比较模型评委与人评'
+    url: https://arxiv.org/abs/2306.05685
+  - sourceId: anthropic-agents
+    kind: technical_reference
+    title: 'Anthropic · Building effective agents'
+    url: https://www.anthropic.com/engineering/building-effective-agents
+  - sourceId: few-shot
+    kind: technical_reference
+    title: 'Anthropic · 提示设计中的示例选择'
+    url: https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/claude-prompting-best-practices
+  - sourceId: otel-spans
+    kind: technical_reference
+    title: 'OpenTelemetry · 分布式追踪与 span'
+    url: https://opentelemetry.io/docs/concepts/signals/traces/
+  - sourceId: bank-access
+    kind: community_guide
+    title: 'MIT 题库 · 检索阶段的文档访问控制'
+    url: https://github.com/ananttripathi/AI-Engineering-Interview-Guide/blob/153f48c4bb3d8488ecd26d70043e173debabeaa4/README.md#L225

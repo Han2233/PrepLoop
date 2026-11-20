@@ -1,4 +1,4 @@
-version: '0.1.0'
+version: '0.3.0'
 questionTemplates:
   - questionTemplateId: ai_app.q.retrieval-diagnosis
     prompt: 一个检索增强问答系统给出了错误答案。你会怎样用这次请求的检索结果判断下一步该排查哪里？
@@ -7,3 +7,199 @@ questionTemplates:
     criterionIds:
       - ai_app.rag.retrieval.support
       - ai_app.rag.retrieval.attribution
+    inspirationIds:
+      - textyess
+      - ai-interviews
+  - questionTemplateId: ai_app.q.manual-chunks
+    prompt: 设备手册中，操作条件在表头，例外条款在下一段。客服搜索经常只找到其中一半。你会怎样改切分方式，如何验证它改善了检索？
+    skillIds:
+      - ai_app.rag.chunking
+    criterionIds:
+      - ai_app.rag.chunking.context
+      - ai_app.rag.chunking.comparison
+    inspirationIds:
+      - textyess
+      - ai-interviews
+  - questionTemplateId: ai_app.q.ambiguous-booking
+    prompt: 用户说“把我的预约改到周二”，但有两个有效预约。模型已经给出一组改期参数。你的应用在真正调用接口前应做什么？下一轮怎么接？
+    skillIds:
+      - ai_app.tools.arguments
+    criterionIds:
+      - ai_app.tools.arguments.validate
+      - ai_app.tools.arguments.clarify
+    inspirationIds:
+      - jaseci
+  - questionTemplateId: ai_app.q.duplicate-work-order
+    prompt: 助手调用创建工单的工具后超时，用户又催了一次。你如何查清是否已经创建？助手接下来可以向用户承诺什么？
+    skillIds:
+      - ai_app.tools.side-effects
+    criterionIds:
+      - ai_app.tools.side-effects.reconcile
+      - ai_app.tools.side-effects.report
+    inspirationIds:
+      - jaseci
+      - agent-roundup
+  - questionTemplateId: ai_app.q.release-evaluation
+    prompt: 客服助手换了提示词，演示时回答更流畅。上线前，你会让新旧版本回答什么，凭什么决定可以发布？
+    skillIds:
+      - ai_app.evaluation.regression
+    criterionIds:
+      - ai_app.evaluation.regression.paired
+      - ai_app.evaluation.regression.decision
+    inspirationIds:
+      - textyess
+      - ai-interviews
+  - questionTemplateId: ai_app.q.missing-receipt-field
+    prompt: 系统要从报修邮件提取设备型号、故障和联系方式。有些邮件没有电话。你怎样约定提示词和输出格式？收到 JSON 后如何决定能否入库？
+    skillIds:
+      - ai_app.prompting.structured-output
+    criterionIds:
+      - ai_app.prompting.structured-output.missing
+      - ai_app.prompting.structured-output.check
+    inspirationIds:
+      - jaseci
+      - ai-interviews
+  - questionTemplateId: ai_app.q.model-retry
+    prompt: 摘要服务偶尔返回 503，同一批请求里还有一些因输入格式错误返回 400。你会如何分别处理？怎样防止一个故障耗尽整批任务的等待时间？
+    skillIds:
+      - ai_app.model.availability
+    criterionIds:
+      - ai_app.model.availability.classify
+      - ai_app.model.availability.bound
+    inspirationIds:
+      - agent-roundup
+  - questionTemplateId: ai_app.q.slow-summary
+    prompt: 产品把摘要变长后，用户说等待变久，账单也涨了。你先量哪些数据？如果改用流式返回或缩短答案，怎样比较收益和代价？
+    skillIds:
+      - ai_app.serving.latency-cost
+    criterionIds:
+      - ai_app.serving.latency-cost.measure
+      - ai_app.serving.latency-cost.tradeoff
+    inspirationIds:
+      - ai-interviews
+  - questionTemplateId: ai_app.q.match-intent
+    prompt: 知识库里写“解除自动续费”，用户问“怎么让它下个月别扣钱”。你会怎样用向量找出这条资料？如果两段话词面很像、意思却相反，又怎么发现这个问题？
+    skillIds:
+      - ai_app.rag.embedding-fit
+    criterionIds:
+      - ai_app.rag.embedding-fit.encoding
+      - ai_app.rag.embedding-fit.contrast
+    inspirationIds:
+      - bank-embedding
+  - questionTemplateId: ai_app.q.replace-encoder
+    prompt: 知识库每天都有增量，要用新嵌入模型替换旧模型，又要持续提供搜索。你会怎样回填与切流？怎样确认新查询不会错配旧文档向量？
+    skillIds:
+      - ai_app.rag.embedding-upgrade
+    criterionIds:
+      - ai_app.rag.embedding-upgrade.pair
+      - ai_app.rag.embedding-upgrade.cutover
+    inspirationIds:
+      - bank-migration
+  - questionTemplateId: ai_app.q.codes-and-paraphrases
+    prompt: 维修搜索里，有人只输“E-317”，也有人问“机器一直响但不启动”。如果同一个入口要兼顾两种问法，你会怎样取候选、合并排名并验证改动？
+    skillIds:
+      - ai_app.rag.hybrid
+    criterionIds:
+      - ai_app.rag.hybrid.signals
+      - ai_app.rag.hybrid.merge
+    inspirationIds:
+      - bank-hybrid
+  - questionTemplateId: ai_app.q.rank-before-reading
+    prompt: 客服搜索的前五十段里往往有答案，前五段却常挤着同一产品的无关说明。能多花的延迟有限。你会在哪里加重排？如果正确文档根本没被找回，这个改动能解决什么？
+    skillIds:
+      - ai_app.rag.rerank
+    criterionIds:
+      - ai_app.rag.rerank.stages
+      - ai_app.rag.rerank.budget
+    inspirationIds:
+      - bank-rerank
+  - questionTemplateId: ai_app.q.missing-subject
+    prompt: 用户先问“A7 耳机怎样配对”，接着问“那旧版也能用吗”。搜第二句话召回了大量无关产品。你会怎样得到检索用的问题，又怎样检查改写有没有改变用户原意？
+    skillIds:
+      - ai_app.rag.query-rewrite
+    criterionIds:
+      - ai_app.rag.query-rewrite.constraints
+      - ai_app.rag.query-rewrite.compare
+    inspirationIds:
+      - bank-rewrite
+  - questionTemplateId: ai_app.q.small-context
+    prompt: 召回十二段条款，其中八段重复，还有一条例外决定这位用户能不能退款。提示词只放得下四段。你会把哪几段放进去、如何排序？怎样检查模型真的用到了例外？
+    skillIds:
+      - ai_app.rag.context-budget
+    criterionIds:
+      - ai_app.rag.context-budget.selection
+      - ai_app.rag.context-budget.position
+    inspirationIds:
+      - bank-context
+  - questionTemplateId: ai_app.q.conflicting-editions
+    prompt: 知识库有两版报销规则，旧版上限 500 元，新版 800 元；用户问的是上个月发生的费用。你会给检索加什么条件？手上材料怎样才足以回答？
+    skillIds:
+      - ai_app.rag.document-version
+    criterionIds:
+      - ai_app.rag.document-version.scope
+      - ai_app.rag.document-version.evidence
+    inspirationIds:
+      - bank-editions
+  - questionTemplateId: ai_app.q.team-notes
+    prompt: 同一个向量索引存放多个项目组的内部笔记。两位同事输入完全相同的问题，却有不同的阅读权限。你会在哪一步缩小候选范围？怎么验证其中一人的笔记不会出现在另一人的回答上下文里？
+    skillIds:
+      - ai_app.rag.access-scope
+    criterionIds:
+      - ai_app.rag.access-scope.filter
+      - ai_app.rag.access-scope.verify
+    inspirationIds:
+      - bank-access
+  - questionTemplateId: ai_app.q.three-relevant
+    prompt: 某个查询有三段已知相关资料，取回的前五段中有两段相关。你怎样算 Precision@5 和 Recall@5？如果把候选从五段加到十段，怎样判断是否值得？
+    skillIds:
+      - ai_app.evaluation.retrieval-metrics
+    criterionIds:
+      - ai_app.evaluation.retrieval-metrics.denominators
+      - ai_app.evaluation.retrieval-metrics.cutoff
+    inspirationIds:
+      - bank-metrics
+  - questionTemplateId: ai_app.q.warranty-claims
+    prompt: 用户问保修多久，手册只说“一年”。回答写“一年，寄回免邮”。你会怎样分别评价它是否答到问题、每个事实是否有依据？如何把问题定位到检索或生成？
+    skillIds:
+      - ai_app.evaluation.groundedness
+    criterionIds:
+      - ai_app.evaluation.groundedness.claims
+      - ai_app.evaluation.groundedness.diagnose
+    inspirationIds:
+      - bank-faithfulness
+  - questionTemplateId: ai_app.q.swap-answers
+    prompt: 团队用另一个模型从两份客服回答里选较好的一份。只交换展示顺序，胜者有时就变了。你会设计什么对照？最终怎样决定这个评委可以承担哪些评审工作？
+    skillIds:
+      - ai_app.evaluation.judge-bias
+    criterionIds:
+      - ai_app.evaluation.judge-bias.order
+      - ai_app.evaluation.judge-bias.human
+    inspirationIds:
+      - bank-judge
+  - questionTemplateId: ai_app.q.repeated-search
+    prompt: 助手连续三次用相同参数查同一份库存，三次都返回“暂无数据”，却又准备发起第四次。你会让程序怎么判断还要不要继续？停下后该怎样回应用户？
+    skillIds:
+      - ai_app.tools.stop-condition
+    criterionIds:
+      - ai_app.tools.stop-condition.limit
+      - ai_app.tools.stop-condition.exit
+    inspirationIds:
+      - bank-loop
+  - questionTemplateId: ai_app.q.example-bias
+    prompt: 给工单分类器加了三条相似的“退款”示例后，它把许多咨询也判成退款。你会怎样调整示例？怎样知道变化来自示例选择？
+    skillIds:
+      - ai_app.prompting.examples
+    criterionIds:
+      - ai_app.prompting.examples.coverage
+      - ai_app.prompting.examples.control
+    inspirationIds:
+      - bank-examples
+  - questionTemplateId: ai_app.q.pipeline-wait
+    prompt: 用户反馈助手开口太慢；一次请求先编码、检索、重排，再流式生成。你会记录哪些时间点，才能区分慢在检索链路、等模型首字，还是模型输出后续文字？
+    skillIds:
+      - ai_app.serving.stage-trace
+    criterionIds:
+      - ai_app.serving.stage-trace.spans
+      - ai_app.serving.stage-trace.timing
+    inspirationIds:
+      - bank-traces

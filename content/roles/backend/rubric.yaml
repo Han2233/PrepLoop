@@ -1,8 +1,265 @@
-rubricVersion: '0.1.0'
+rubricVersion: '0.3.0'
 criteria:
+  - criterionId: backend.database.index-plan.columns
+    skillId: backend.database.index-plan
+    description: 回答把门店等值条件、时间范围或排序需求对应到所选索引的列顺序。
+    referenceIds:
+      - pg-index
+  - criterionId: backend.database.index-plan.plan
+    skillId: backend.database.index-plan
+    description: 回答用有代表性的数据比较改动前后的执行计划，并指出能验证猜想的一项实测指标，如扫描行数或实际耗时。
+    referenceIds:
+      - pg-explain
+  - criterionId: backend.database.transactions.boundary
+    skillId: backend.database.transactions
+    description: 回答把扣减和增加放在同一事务内，并说明何时提交这笔转移。
+    referenceIds:
+      - pg-transaction
+  - criterionId: backend.database.transactions.outcome
+    skillId: backend.database.transactions
+    description: 回答说明确认完成后两个账户的变化应同时生效，确认终止后两边应回到原值。
+    referenceIds:
+      - pg-transaction
   - criterionId: backend.cache.invalidation.order
     skillId: backend.cache.invalidation
-    description: 回答说明了数据库写入与缓存失效的先后顺序。
+    description: 回答解释所选写库和失效顺序在什么条件下能缩短旧值可见的窗口。
+    referenceIds:
+      - azure-cache
   - criterionId: backend.cache.invalidation.stale-read
     skillId: backend.cache.invalidation
     description: 回答举出一种与所选顺序相符、会使请求读到旧值的时序。
+    referenceIds:
+      - azure-cache
+  - criterionId: backend.cache.hot-key.origin-load
+    skillId: backend.cache.hot-key
+    description: 回答说明一种能限制同一键同时回源数的机制，并能解释多个并发请求实际如何处理。
+    referenceIds:
+      - cloudflare-refresh
+  - criterionId: backend.cache.hot-key.staleness
+    skillId: backend.cache.hot-key
+    description: 回答说明重建未完成时返回旧值、等待或降级的条件，并把选择与业务可接受的延迟或陈旧时间联系起来。
+    referenceIds:
+      - cloudflare-refresh
+      - azure-cache
+  - criterionId: backend.api.idempotency.identity
+    skillId: backend.api.idempotency
+    description: 回答说明同一业务操作的重试如何复用标识，以及怎样区分有意创建的第二张运单。
+    referenceIds:
+      - stripe-retry
+  - criterionId: backend.api.idempotency.result
+    skillId: backend.api.idempotency
+    description: 回答说明服务端怎样把请求标识与处理结果关联，使重复提交可以得到一致的业务结果。
+    referenceIds:
+      - stripe-retry
+  - criterionId: backend.api.pagination.order
+    skillId: backend.api.pagination
+    description: 回答给相同时间的记录指定稳定、唯一的先后次序，或给出等价的分页快照方案。
+    referenceIds:
+      - pg-order
+  - criterionId: backend.api.pagination.boundary
+    skillId: backend.api.pagination
+    description: 回答演示下一页如何沿用上一页边界或快照，并说明插入一条新记录后会返回哪些记录。
+    referenceIds:
+      - stripe-pages
+      - pg-order
+  - criterionId: backend.concurrency.reservation.atomic-claim
+    skillId: backend.concurrency.reservation
+    description: 回答说明如何让资格判断和占用作为一个受并发保护的操作生效。
+    referenceIds:
+      - pg-isolation
+  - criterionId: backend.concurrency.reservation.loser
+    skillId: backend.concurrency.reservation
+    description: 回答依据条件更新的结果、唯一约束冲突或事务结果，区分本次占用成功和名额已被领取。
+    referenceIds:
+      - pg-isolation
+  - criterionId: backend.network.timeouts.deadline
+    skillId: backend.network.timeouts
+    description: 回答把单次等待与整次请求剩余时间联系起来，给出停止等待的条件。
+    referenceIds:
+      - aws-retry
+  - criterionId: backend.network.timeouts.retry-budget
+    skillId: backend.network.timeouts
+    description: 回答给可重试故障设置有限的尝试与退避，并说明何时结束重试以免继续放大下游负载。
+    referenceIds:
+      - aws-retry
+  - criterionId: backend.design.async-delivery.durability
+    skillId: backend.design.async-delivery
+    description: 回答说明业务提交和待发送通知如何一起可靠记录，或给出能补回遗漏通知的等价机制。
+    referenceIds:
+      - aws-outbox
+  - criterionId: backend.design.async-delivery.duplicate
+    skillId: backend.design.async-delivery
+    description: 回答说明重投递后，通知接收方怎样识别并处理同一次通知。
+    referenceIds:
+      - aws-outbox
+      - stripe-retry
+  - criterionId: backend.database.isolation.snapshot
+    skillId: backend.database.isolation
+    description: 说明读已提交会在每条语句开始时取得快照，因此第二次查询可能看见新提交的订单。
+    referenceIds:
+      - pg-isolation
+  - criterionId: backend.database.isolation.repeatable
+    skillId: backend.database.isolation
+    description: 指出可重复读在同一事务中沿用首次查询建立的快照，并据此判断本例两次计数相同。
+    referenceIds:
+      - pg-isolation
+  - criterionId: backend.database.deadlocks.cycle
+    skillId: backend.database.deadlocks
+    description: 按两笔事务各自持有和等待的行锁，画出或说清循环等待。
+    referenceIds:
+      - pg-lock
+  - criterionId: backend.database.deadlocks.recovery
+    skillId: backend.database.deadlocks
+    description: 说明按稳定顺序获取两行锁能够避免这个循环，并说明被中止的这笔调拨需要从事务起点重试。
+    referenceIds:
+      - pg-lock
+  - criterionId: backend.database.replication.visibility
+    skillId: backend.database.replication
+    description: 把旧值解释为副本尚未重放这笔已提交的更改，指出提交成功和副本可读之间的时间差。
+    referenceIds:
+      - pg-replica
+  - criterionId: backend.database.replication.guarantee
+    skillId: backend.database.replication
+    description: 提出能读到该次提交的路径，如短期回主库或等待目标副本重放到指定位置，并对应说明主库负载或等待时间的代价。
+    referenceIds:
+      - pg-replica
+  - criterionId: backend.database.shard-key.skew
+    skillId: backend.database.shard-key
+    description: 指出单调递增的时间可能把新写入集中到当前区间，并用键分布或各分片写入量检验这个风险。
+    referenceIds:
+      - mongo-shards
+  - criterionId: backend.database.shard-key.routing
+    skillId: backend.database.shard-key
+    description: 给出与查询条件相符的分片键，例如按设备 ID 散列，并解释何时能够定向查询、何时需要跨分片。
+    referenceIds:
+      - mongo-shards
+  - criterionId: backend.network.transport.contract
+    skillId: backend.network.transport
+    description: 把 TCP 的可靠有序字节流和 UDP 的数据报边界、可能丢失或乱序对应到两类业务需求。
+    referenceIds:
+      - rfc-tcp
+      - rfc-udp
+  - criterionId: backend.network.transport.loss
+    skillId: backend.network.transport
+    description: 指出 TCP 丢包可能拖延后续数据交付，或给出 UDP 场景中丢弃过期坐标、检测缺失或补发的具体策略，并说明适用条件。
+    referenceIds:
+      - rfc-tcp
+      - rfc-udp
+  - criterionId: backend.network.handshake.states
+    skillId: backend.network.handshake
+    description: 区分客户端发送最后确认后进入 ESTABLISHED 和服务端尚停在 SYN-RECEIVED 的状态。
+    referenceIds:
+      - rfc-tcp
+  - criterionId: backend.network.handshake.resend
+    skillId: backend.network.handshake
+    description: 沿消息顺序说明服务端超时后可重发 SYN+ACK、客户端再回确认，以及重试最终可能超时。
+    referenceIds:
+      - rfc-tcp
+  - criterionId: backend.network.http-cache.request
+    skillId: backend.network.http-cache
+    description: 说明用保存的 ETag 构造 If-None-Match 条件 GET，请服务器验证当前所选表示。
+    referenceIds:
+      - rfc-http
+      - rfc-cache
+  - criterionId: backend.network.http-cache.responses
+    skillId: backend.network.http-cache
+    description: 区分匹配时的 304 与复用已有正文，以及内容已变时正常 200 响应携带新正文和验证器。
+    referenceIds:
+      - rfc-http
+      - rfc-cache
+  - criterionId: backend.network.dns-cache.recursive
+    skillId: backend.network.dns-cache
+    description: 区分权威记录与递归解析器的缓存，提出对照两处地址和剩余 TTL 来定位差异。
+    referenceIds:
+      - rfc-dns
+  - criterionId: backend.network.dns-cache.expiry
+    skillId: backend.network.dns-cache
+    description: 说明应提前下调 TTL 并等旧 TTL 的缓存有机会到期，再切地址；能把保留旧服务的时间与缓存寿命联系起来。
+    referenceIds:
+      - rfc-dns
+  - criterionId: backend.os.process-thread.sharing
+    skillId: backend.os.process-thread
+    description: 说明线程共享进程地址空间并需同步更新计数；独立进程通常需要进程间通信或显式共享内存。
+    referenceIds:
+      - linux-threads
+      - ostep
+  - criterionId: backend.os.process-thread.isolation
+    skillId: backend.os.process-thread
+    description: 结合致命错误结束进程的情形，区分同进程线程共同受影响与独立工作进程的故障范围。
+    referenceIds:
+      - linux-threads
+      - ostep
+  - criterionId: backend.os.io-multiplexing.ready
+    skillId: backend.os.io-multiplexing
+    description: 区分 poll 每轮提交与检查描述符集合，以及 epoll 维护兴趣集合、等待并返回就绪条目。
+    referenceIds:
+      - linux-epoll
+  - criterionId: backend.os.io-multiplexing.drain
+    skillId: backend.os.io-multiplexing
+    description: 指出边缘触发下未读完的数据可能等不到新的通知，并说明可用非阻塞读取直至 EAGAIN。
+    referenceIds:
+      - linux-epoll
+  - criterionId: backend.os.page-replacement.fifo
+    skillId: backend.os.page-replacement
+    description: 按页首次装入的顺序推得 FIFO 换出 A，并说明第二次访问 A 没有改变它的装入顺序。
+    referenceIds:
+      - ostep
+  - criterionId: backend.os.page-replacement.recency
+    skillId: backend.os.page-replacement
+    description: 按最近访问顺序推得 LRU 换出 B，并将与 FIFO 的差异对应到 A 被再次访问。
+    referenceIds:
+      - ostep
+  - criterionId: backend.design.load-balancing.policy
+    skillId: backend.design.load-balancing
+    description: 指出轮询只平摊请求数，提出与在途工作相关的办法，例如在连接数能反映负载时用最少连接。
+    referenceIds:
+      - nginx-balance
+  - criterionId: backend.design.load-balancing.measure
+    skillId: backend.design.load-balancing
+    description: 说明在相近流量下对比各实例的在途连接或排队状况与尾延迟，验证分配策略是否缓解积压。
+    referenceIds:
+      - nginx-balance
+      - sre-monitoring
+  - criterionId: backend.design.queue-delivery.window
+    skillId: backend.design.queue-delivery
+    description: 按业务写入成功、位点尚未提交、从旧位点重放的顺序解释重复投递。
+    referenceIds:
+      - kafka-delivery
+  - criterionId: backend.design.queue-delivery.effect
+    skillId: backend.design.queue-delivery
+    description: 用稳定事件标识去重并与奖励写入原子提交，或提出能处理同一故障窗口的等效设计。
+    referenceIds:
+      - kafka-delivery
+      - pg-transaction
+  - criterionId: backend.design.circuit-breaker.open
+    skillId: backend.design.circuit-breaker
+    description: 给出观测失败的窗口或阈值，并说明熔断后如何快速返回可识别的降级结果。
+    referenceIds:
+      - azure-circuit
+  - criterionId: backend.design.circuit-breaker.probe
+    skillId: backend.design.circuit-breaker
+    description: 说明冷却后仅放行少量探测请求，根据探测结果逐步恢复或再次打开熔断器。
+    referenceIds:
+      - azure-circuit
+  - criterionId: backend.design.tracing.propagate
+    skillId: backend.design.tracing
+    description: 说明请求上下文如何跨服务传递，并用 trace ID 与父子 span 关系关联同一次请求。
+    referenceIds:
+      - otel-propagation
+  - criterionId: backend.design.tracing.critical
+    skillId: backend.design.tracing
+    description: 结合 span 持续时间与先后或并行关系判断关键等待，能解释重叠调用的耗时怎样计入总延迟。
+    referenceIds:
+      - otel-propagation
+      - otel-spans
+  - criterionId: backend.concurrency.optimistic-write.compare
+    skillId: backend.concurrency.optimistic-write
+    description: 说明写入时原子比较版本并更新，例如以 ID 和旧版本为条件做 UPDATE，再检查影响行数。
+    referenceIds:
+      - pg-isolation
+  - criterionId: backend.concurrency.optimistic-write.resolution
+    skillId: backend.concurrency.optimistic-write
+    description: 指出版本不匹配时返回冲突并让编辑基于最新内容合并，能说明直接重试覆盖会丢掉先提交的修改。
+    referenceIds:
+      - pg-isolation
+      - rfc-http

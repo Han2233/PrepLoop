@@ -7,7 +7,7 @@ async function main() {
       const role = await loadRoleConfig(id);
       const skills = role.skills.reduce((count, area) => count + area.topics.length, 0);
       console.info(
-        `${role.name} (${id}) · 配置 ${role.version} · 题目 ${role.questionsVersion} · 评价规则 ${role.rubricVersion} · ${skills} 项技能 / ${role.questionTemplates.length} 个主问题 / ${role.criteria.length} 个评价要点`,
+        `${role.name} (${id}) · 配置 ${role.version} · 题目 ${role.questionsVersion} · 评价规则 ${role.rubricVersion} · ${skills} 项技能 / ${role.questionTemplates.length} 道参考题 / ${role.criteria.length} 个评价要点`,
       );
     } catch (error) {
       console.error(error instanceof Error ? error.message : '无法读取岗位 ' + id);

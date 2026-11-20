@@ -20,6 +20,20 @@ const questionTemplateId = z
   .string()
   .regex(new RegExp('^' + slug + '\\.q\\.' + slug + '$'), '问题模板 ID 应为 <roleId>.q.<slug>');
 const deprecated = z.boolean().optional();
+const sourceId = z.string().regex(new RegExp('^' + slug + '$'), '无效的来源 ID');
+const sourceKind = z.enum([
+  'company_assignment',
+  'candidate_report',
+  'community_guide',
+  'job_description',
+  'technical_reference',
+]);
+const source = z.strictObject({
+  sourceId,
+  kind: sourceKind,
+  title: text,
+  url: z.url({ protocol: /^https$/ }),
+});
 
 function registerId(
   seen: Set<string>,
@@ -41,10 +55,33 @@ function references(id: z.ZodString) {
     });
 }
 
+function checkSourceRefs(
+  ids: string[] | undefined,
+  sources: ReadonlyMap<string, z.infer<typeof sourceKind>>,
+  purpose: 'inspirationIds' | 'referenceIds',
+  ctx: z.RefinementCtx,
+  parent: (string | number)[],
+) {
+  const path = [...parent, purpose];
+  if (!ids && sources.size > 0) {
+    ctx.addIssue({ code: 'custom', path, message: '请列出这项内容的来源' });
+  }
+  ids?.forEach((id, index) => {
+    const kind = sources.get(id);
+    const appropriateKind =
+      purpose === 'referenceIds' ? kind === 'technical_reference' : kind !== 'technical_reference';
+    if (!kind || !appropriateKind) {
+      const message = !kind ? '找不到来源 ' : '来源类别与用途不符 ';
+      ctx.addIssue({ code: 'custom', path: [...path, index], message: message + id });
+    }
+  });
+}
+
 const roleDocument = z.strictObject({
   roleId: roleIdSchema,
   name: text,
   version: text,
+  sources: z.array(source).min(1).optional(),
   skills: z
     .array(
       z.strictObject({
@@ -68,6 +105,7 @@ const questionsDocument = z.strictObject({
       z.strictObject({
         questionTemplateId,
         prompt: text,
+        inspirationIds: references(sourceId).optional(),
         skillIds: references(skillId),
         criterionIds: references(criterionId),
         deprecated,
@@ -78,7 +116,17 @@ const questionsDocument = z.strictObject({
 
 const rubricDocument = z.strictObject({
   rubricVersion: text,
-  criteria: z.array(z.strictObject({ criterionId, skillId, description: text, deprecated })).min(1),
+  criteria: z
+    .array(
+      z.strictObject({
+        criterionId,
+        skillId,
+        description: text,
+        referenceIds: references(sourceId).optional(),
+        deprecated,
+      }),
+    )
+    .min(1),
 });
 
 /** Paths start with the source document so authors can locate a broken reference. */
@@ -89,6 +137,17 @@ export const roleConfigSchema = z
     const skills = new Set<string>();
     const declaredIds = new Set<string>();
     const criterionSkills = new Map<string, string>();
+    const sources = new Map<string, z.infer<typeof sourceKind>>();
+    role.sources?.forEach((item, i) => {
+      if (sources.has(item.sourceId)) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['role', 'sources', i, 'sourceId'],
+          message: '重复的来源 ID ' + item.sourceId,
+        });
+      }
+      sources.set(item.sourceId, item.kind);
+    });
 
     role.skills.forEach((area, i) => {
       registerId(areas, area.areaId, ctx, ['role', 'skills', i, 'areaId']);
@@ -107,6 +166,7 @@ export const roleConfigSchema = z
 
     rubric.criteria.forEach((criterion, i) => {
       const path = ['rubric', 'criteria', i];
+      checkSourceRefs(criterion.referenceIds, sources, 'referenceIds', ctx, path);
       registerId(declaredIds, criterion.criterionId, ctx, [...path, 'criterionId']);
       if (!skills.has(criterion.skillId))
         ctx.addIssue({
@@ -125,6 +185,7 @@ export const roleConfigSchema = z
 
     questions.questionTemplates.forEach((question, i) => {
       const path = ['questions', 'questionTemplates', i];
+      checkSourceRefs(question.inspirationIds, sources, 'inspirationIds', ctx, path);
       registerId(declaredIds, question.questionTemplateId, ctx, [...path, 'questionTemplateId']);
       if (!question.questionTemplateId.startsWith(role.roleId + '.q.'))
         ctx.addIssue({

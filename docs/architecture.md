@@ -159,7 +159,7 @@ not_started ─► asking ─► awaiting_answer ─► deciding ─┬─► as
 任意状态 ─► abandoned（用户放弃）
 ```
 
-- 学习规划 Agent 先根据岗位配置、简历、JD 选出要考察的技能和主问题顺序（`interviews` 保存所用版本）。
+- 学习规划 Agent 根据岗位配置、简历和 JD 规划考察方向与顺序（`interviews` 保存所用版本）。面试官可参考模板，也可根据岗位通用职责、JD 或当前回答直接提出新主问题。简历未提及的内容可作假设场景，询问个人经历时以候选人实际提供的信息为依据。详见 [出题约定](decisions/0006-interview-question-generation.md)。
 - `deciding` 时面试官 Agent 返回 `{ decision: 'follow_up' | 'next_question', question?, targetCriterionIds, rationale }`。程序检查：追问次数已达上限（默认 2）或问题已用完时强制换题/结束。
 - 回答方式：文字，或录音（点击“回答完毕”后上传，转写后作为回答文本）。题目可用 TTS 播报。
 - 面试中不展示评价；面试结束后创建复盘任务。
