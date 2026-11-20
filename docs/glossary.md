@@ -135,6 +135,8 @@
 | 评测案例 | eval case | `eval/data/cases/` | 虚构简历、JD、问题和人工编写的回答 |
 | 开发集 / 测试集 | dev / test split | `split` | 按问题家族和项目场景划分 |
 | 问题家族 | question family | `questionFamily` | 相关改写必须在同一集合 |
+| 项目场景 | project scenario | `projectScenario` | 两个案例使用相同场景时，与其相连的问题家族一同划分 |
+| 回答类别 | answer category | `answerCategory` | 可选的人工分类：`correct`、`partially_correct`、`factual_error`、`insufficient_context`，与模型输入分开存放 |
 | 标准标注 | gold annotation | `eval/data/annotations/` | 预期要点、回答证据、能否判断 |
 | 隐藏事实单 | hidden fact sheet | `eval/data/hidden-facts/` | 追问评测中候选人的真实经历 |
 | 实验条件 | condition | `EvalCondition` | `direct_llm`、`review_pipeline`；追问评测 `direct_interviewer`、`interview_pipeline` |

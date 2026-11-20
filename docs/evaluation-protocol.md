@@ -55,6 +55,8 @@ eval/
 4. 用户个人面试记录不自动进入评测集。
 5. 评测脚本可以调用 `src/server/pipelines` 和 `src/server/agents`，但只能传入案例中允许的字段（候选人信息、问题、回答、对话），不得传入标注。
 
+`pnpm eval:validate` 已接入 CI。长片段筛查使用归一化后连续 32 个字符的重叠，报出目标文件、起始行和来源 ID。泄漏演示、阈值适用范围和按问题家族及项目场景划分的命令见[评测工具说明](../eval/README.md#复现一次泄漏拦截)。
+
 ## 5 冻结与可复现
 
 - 正式比较前创建冻结清单 `eval/frozen/<experimentId>.json`：模型别名（`DEEPSEEK_MODEL`）、冻结时观察到的 `system_fingerprint` 及 DeepSeek 更新日志中的版本名、生成参数（思考模式与 `reasoning_effort`、max_tokens 等）、各提示词的 `PromptRef`（含哈希）、岗位配置与评价规则版本、知识卡片集合哈希、检索参数、代码 commit。同时打 git tag `freeze/<experimentId>`。

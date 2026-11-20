@@ -56,7 +56,7 @@
 - [x] **M1-03 知识卡片格式与检索** · 依赖：M1-01 · [可复现的检索示例](../content/README.md#知识卡片的编写与检索)
   - 内容：卡片 Markdown + frontmatter（`id`、`version`、`title`、`skills`、`sourceUrl`、`sourceTitle`、`sourceVersion`、`retrievedAt`）；段落切分与稳定 passageId；标签过滤 + BM25（中文字二元组）；检索快照结构。
   - 验收：同一输入检索结果完全可复现（测试）；`pnpm content:check` 校验卡片字段和来源链接存在。
-- [ ] 👤 **M1-04 评测数据结构与隔离检查** · 依赖：M0-01
+- [x] 👤 **M1-04 评测数据结构与隔离检查** · 依赖：M0-01 · [工具验收与可复现的拦截演示](../eval/README.md#复现一次泄漏拦截) · 正式数据由人工编写与确认。
   - 内容：`eval/schemas/`（EvalCase、Annotation、HiddenFactSheet、RunManifest、FrozenConfig）；`pnpm eval:validate`；按问题家族/项目场景的划分脚本；泄漏检查脚本（测试集回答 vs `content/` 与提示词的长片段重叠）加入 CI。
   - 验收：示例数据（`eval/data/scratch/`）通过校验；人为制造泄漏时检查失败。
 - [ ] 👤 **M1-05 初始知识卡片内容** · 依赖：M1-03

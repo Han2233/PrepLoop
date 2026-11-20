@@ -1,0 +1,38 @@
+[
+  {
+    "caseId": "scratch-index-b1",
+    "roleId": "backend",
+    "questionFamily": "scratch-family-A",
+    "projectScenario": "scratch-scene-one"
+  },
+  {
+    "caseId": "scratch-index-b2",
+    "roleId": "backend",
+    "questionFamily": "scratch-family-A",
+    "projectScenario": "scratch-scene-two"
+  },
+  {
+    "caseId": "scratch-index-b3",
+    "roleId": "backend",
+    "questionFamily": "scratch-family-B",
+    "projectScenario": "scratch-scene-three"
+  },
+  {
+    "caseId": "scratch-index-a1",
+    "roleId": "ai_app",
+    "questionFamily": "scratch-family-C",
+    "projectScenario": "scratch-scene-two"
+  },
+  {
+    "caseId": "scratch-index-a2",
+    "roleId": "ai_app",
+    "questionFamily": "scratch-family-D",
+    "projectScenario": "scratch-scene-four"
+  },
+  {
+    "caseId": "scratch-index-a3",
+    "roleId": "ai_app",
+    "questionFamily": "scratch-family-E",
+    "projectScenario": "scratch-scene-five"
+  }
+]

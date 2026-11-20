@@ -11,5 +11,12 @@ drizzle/meta/
 .data/
 eval/runs/
 
+# Human-authored experiment data and immutable freeze records
+eval/data/cases/
+eval/data/annotations/
+eval/data/hidden-facts/
+eval/data/splits.json
+eval/frozen/
+
 # Markdown is hand-formatted (CJK tables re-pad noisily under Prettier)
 **/*.md

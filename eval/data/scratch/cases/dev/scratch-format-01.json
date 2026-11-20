@@ -1,0 +1,13 @@
+{
+  "caseId": "scratch-format-01",
+  "roleId": "backend",
+  "questionFamily": "scratch-format",
+  "projectScenario": "scratch-demo",
+  "input": {
+    "resume": "格式演示用的简历占位文字。",
+    "jobDescription": "格式演示用的岗位占位文字。",
+    "question": "请读出演示用的文字标记。",
+    "answer": "这是一段专供格式校验使用的占位文字用于检测连续长片段是否意外出现在产品的示例卡片当中。",
+    "context": []
+  }
+}
