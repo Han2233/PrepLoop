@@ -1,10 +1,11 @@
 import { BookOpen, ChevronRight, ListChecks } from 'lucide-react';
 import Link from 'next/link';
+import { RefreshWhilePending } from '@/components/common/refresh-while-pending';
 import { JobProgress } from '@/components/common/job-progress';
 import { ChecklistEvidence } from '@/components/projects/checklist-evidence';
 import { EvidenceDisclosure } from '@/components/projects/evidence-disclosure';
 import { AnswerQuote } from '@/components/skills/answer-quote';
-import { PreparationButton, RefreshPreparation } from '@/components/projects/preparation-controls';
+import { PreparationButton } from '@/components/projects/preparation-controls';
 import { SkillStatusBadge } from '@/components/skills/skill-status-badge';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
@@ -184,7 +185,7 @@ export function PrepChecklistPanel({
             status={active}
             step={active === 'queued' ? '等待生成准备清单' : '正在提取技能并核对引文'}
           />
-          <RefreshPreparation />
+          <RefreshWhilePending />
         </>
       )}
       {job?.status === 'failed' && (

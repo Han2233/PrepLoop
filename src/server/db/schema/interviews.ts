@@ -1,0 +1,133 @@
+import {
+  foreignKey,
+  index,
+  integer,
+  jsonb,
+  pgTable,
+  text,
+  timestamp,
+  unique,
+  uuid,
+  type PgTableExtraConfigValue,
+} from 'drizzle-orm/pg-core';
+import type { InterviewState, InterviewStatus } from '../../domain/interview-state';
+import { idColumn } from './columns';
+import { projects } from './projects';
+import { projectDocuments } from './project-documents';
+import { ownerIdColumn } from './users';
+
+export const interviews = pgTable(
+  'interviews',
+  {
+    id: idColumn(),
+    ownerId: ownerIdColumn(),
+    projectId: uuid().notNull(),
+    source: text().notNull(),
+    status: text().$type<InterviewStatus>().notNull(),
+    state: jsonb().$type<InterviewState>().notNull(),
+    version: integer().notNull().default(1),
+    resumeId: uuid(),
+    jdId: uuid(),
+    startedAt: timestamp({ withTimezone: true }).defaultNow().notNull(),
+    endedAt: timestamp({ withTimezone: true }),
+  },
+  (t) => [
+    unique('interviews_owner_id').on(t.ownerId, t.id),
+    index('interviews_project_time').on(t.ownerId, t.projectId, t.startedAt),
+    foreignKey({
+      columns: [t.ownerId, t.projectId],
+      foreignColumns: [projects.ownerId, projects.id],
+    }),
+    ...[t.resumeId, t.jdId].map((col) =>
+      foreignKey({
+        name: 'interviews_' + col.name + '_document',
+        columns: [t.ownerId, t.projectId, col],
+        foreignColumns: [projectDocuments.ownerId, projectDocuments.projectId, projectDocuments.id],
+      }),
+    ),
+  ],
+);
+
+export const transcriptRevisions = pgTable(
+  'transcript_revisions',
+  {
+    id: idColumn(),
+    ownerId: ownerIdColumn(),
+    interviewId: uuid().notNull(),
+    revisionNo: integer().notNull(),
+    kind: text().notNull(),
+    confirmedForReviewAt: timestamp({ withTimezone: true }),
+    createdAt: timestamp({ withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [
+    foreignKey({
+      columns: [t.ownerId, t.interviewId],
+      foreignColumns: [interviews.ownerId, interviews.id],
+    }),
+    unique('transcript_revisions_number').on(t.interviewId, t.revisionNo),
+    unique('transcript_revisions_owner_interview_id').on(t.ownerId, t.interviewId, t.id),
+  ],
+);
+
+export const utterances = pgTable(
+  'utterances',
+  {
+    id: idColumn(),
+    ownerId: ownerIdColumn(),
+    interviewId: uuid().notNull(),
+    revisionId: uuid().notNull(),
+    seq: integer().notNull(),
+    speakerRole: text().notNull(),
+    text: text().notNull(),
+    timingPrecision: text().notNull(),
+    startMs: integer(),
+    endMs: integer(),
+  },
+  (t) => [
+    unique('utterances_sequence').on(t.revisionId, t.seq),
+    foreignKey({
+      name: 'utterances_revision',
+      columns: [t.ownerId, t.interviewId, t.revisionId],
+      foreignColumns: [
+        transcriptRevisions.ownerId,
+        transcriptRevisions.interviewId,
+        transcriptRevisions.id,
+      ],
+    }),
+  ],
+);
+
+export const qaItems = pgTable(
+  'qa_items',
+  {
+    id: idColumn(),
+    ownerId: ownerIdColumn(),
+    interviewId: uuid().notNull(),
+    revisionId: uuid().notNull(),
+    seq: integer().notNull(),
+    parentQaItemId: uuid(),
+    followUpIndex: integer().notNull(),
+    skillIds: text().array().notNull(),
+    questionTemplateId: text(),
+    questionUtteranceIds: uuid().array().notNull(),
+    answerUtteranceIds: uuid().array().notNull(),
+  },
+  (t): PgTableExtraConfigValue[] => [
+    unique('qa_items_sequence').on(t.revisionId, t.seq),
+    unique('qa_items_revision_id').on(t.revisionId, t.id),
+    foreignKey({
+      name: 'qa_items_revision',
+      columns: [t.ownerId, t.interviewId, t.revisionId],
+      foreignColumns: [
+        transcriptRevisions.ownerId,
+        transcriptRevisions.interviewId,
+        transcriptRevisions.id,
+      ],
+    }),
+    foreignKey({
+      name: 'qa_items_parent',
+      columns: [t.revisionId, t.parentQaItemId],
+      foreignColumns: [t.revisionId, t.id],
+    }),
+  ],
+);

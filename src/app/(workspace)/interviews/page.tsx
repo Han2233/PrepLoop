@@ -1,24 +1,63 @@
-import { History } from 'lucide-react';
+import { ChevronRight, History } from 'lucide-react';
 import Link from 'next/link';
 import { EmptyState } from '@/components/common/page-state';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
+import { interviewPath } from '@/lib/interviews';
+import { requireOwner } from '@/server/next/auth';
+import { listInterviews } from '@/server/services/interviews';
 
-export default function InterviewsPage() {
+const date = new Intl.DateTimeFormat('zh-CN', {
+  dateStyle: 'medium',
+  timeStyle: 'short',
+  timeZone: 'Asia/Hong_Kong',
+});
+export default async function InterviewsPage() {
+  const rows = await listInterviews(await requireOwner());
   return (
     <>
       <h1 className="text-heading font-semibold">面试记录</h1>
       <Card>
-        <EmptyState
-          icon={History}
-          title="模拟面试与录音复盘"
-          description="面试功能开放后，练习记录和复盘报告会在这里汇总。"
-          action={
-            <Button asChild variant="soft">
-              <Link href="/projects">查看准备项目</Link>
-            </Button>
-          }
-        />
+        {!rows.length ? (
+          <EmptyState
+            icon={History}
+            title="还没有面试记录"
+            description="从准备项目开始一次文字模拟面试。"
+            action={
+              <Button asChild variant="soft">
+                <Link href="/projects">查看准备项目</Link>
+              </Button>
+            }
+          />
+        ) : (
+          <ul className="divide-border-subtle divide-y">
+            {rows.map((row) => {
+              const ended = row.status === 'completed' || row.status === 'abandoned';
+              return (
+                <li key={row.id}>
+                  <Link
+                    className="hover:bg-muted flex flex-wrap items-center justify-between gap-3 rounded-lg px-2 py-3"
+                    href={interviewPath(row.projectId, row.id)}
+                  >
+                    <span className="grid gap-1">
+                      <span className="text-body font-semibold">{row.projectTitle}</span>
+                      <time
+                        className="text-caption text-muted-foreground"
+                        dateTime={row.startedAt.toISOString()}
+                      >
+                        {date.format(row.startedAt)} · 文字面试
+                      </time>
+                    </span>
+                    <span className="text-meta text-primary-soft-foreground flex items-center gap-1">
+                      {ended ? '查看问答' : '继续面试'}
+                      <ChevronRight aria-hidden className="size-4" />
+                    </span>
+                  </Link>
+                </li>
+              );
+            })}
+          </ul>
+        )}
       </Card>
     </>
   );

@@ -6,7 +6,11 @@ import { logEvent } from '../src/server/logger';
 import { prepJobType } from '../src/server/services/prep-checklists';
 import { createPrepHandler } from '../src/server/services/prepare-checklist-job';
 
+import { createInterviewHandler } from '../src/server/services/interview-job';
+import { interviewJobType } from '../src/server/services/interviews';
+
 const handlers = registerJobHandlers([
+  [interviewJobType, createInterviewHandler()],
   [prepJobType, createPrepHandler()],
   // TODO(M3-02): Register the review handler when its pipeline and persistence are available.
 ]);

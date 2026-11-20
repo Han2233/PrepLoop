@@ -27,6 +27,7 @@ export interface InterviewTurn extends MainQuestion {
   followUpIndex: number;
   call: InterviewCall;
   answer: string | null;
+  answeredAt?: string;
   decision: DecisionRecord | null;
 }
 export interface InterviewState {
@@ -68,7 +69,7 @@ export function createInterviewState(
 type InterviewEvent =
   | { type: 'start' | 'abandon' | 'present_follow_up' | 'apply_limit' }
   | { type: 'present_main'; draft: MainQuestion; call: InterviewCall }
-  | { type: 'answer'; text: string }
+  | { type: 'answer'; text: string; answeredAt?: string }
   | { type: 'decision'; proposal: InterviewDecision; call: InterviewCall };
 
 /** Pure transitions. Only the program assigns question order, parentage and final actions. */
@@ -128,7 +129,10 @@ export function advanceInterview(state: InterviewState, event: InterviewEvent): 
       return {
         ...state,
         status: 'deciding',
-        turns: [...state.turns.slice(0, -1), { ...latest, answer: event.text }],
+        turns: [
+          ...state.turns.slice(0, -1),
+          { ...latest, answer: event.text, answeredAt: event.answeredAt },
+        ],
       };
     case 'apply_limit':
     case 'decision': {

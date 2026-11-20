@@ -1,0 +1,81 @@
+'use server';
+import { revalidatePath } from 'next/cache';
+import { notFound, redirect } from 'next/navigation';
+import { z } from 'zod';
+import { interviewAnswer, interviewIds, interviewPath, interviewSeq } from '@/lib/interviews';
+import { publicError } from '@/server/errors';
+import { requireOwner } from '@/server/next/auth';
+import {
+  startInterview,
+  submitInterviewAnswer,
+  finishInterview,
+  retryInterview,
+} from '@/server/services/interviews';
+
+function checkIds(projectId: string, interviewId: string) {
+  if (!interviewIds.safeParse({ projectId, interviewId }).success) notFound();
+}
+function throwActionError(error: unknown): never {
+  if (publicError(error).status === 404) notFound();
+  throw error;
+}
+function answerError(error: unknown) {
+  const { status, message } = publicError(error);
+  if (status === 404) notFound();
+  if (status >= 500) throw error;
+  return message;
+}
+export async function begin(projectId: string, id: string) {
+  const ctx = await requireOwner();
+  checkIds(projectId, id);
+  try {
+    await startInterview(ctx, projectId, id);
+  } catch (error) {
+    throwActionError(error);
+  }
+  revalidatePath('/projects/' + projectId);
+  revalidatePath('/interviews');
+  redirect(interviewPath(projectId, id));
+}
+export async function answer(
+  projectId: string,
+  id: string,
+  seq: number,
+  _previous: string,
+  form: FormData,
+) {
+  const ctx = await requireOwner();
+  checkIds(projectId, id);
+  const text = interviewAnswer.safeParse(form.get('answer'));
+  if (!text.success || !interviewSeq.safeParse(seq).success) return '请输入 1 到 8000 字的回答。';
+  try {
+    await submitInterviewAnswer(ctx, projectId, id, seq, text.data);
+  } catch (error) {
+    return answerError(error);
+  }
+  revalidatePath(interviewPath(projectId, id));
+  return '';
+}
+export async function end(projectId: string, id: string) {
+  const ctx = await requireOwner();
+  checkIds(projectId, id);
+  try {
+    await finishInterview(ctx, projectId, id);
+  } catch (error) {
+    throwActionError(error);
+  }
+  revalidatePath(interviewPath(projectId, id));
+  revalidatePath('/projects/' + projectId);
+  revalidatePath('/interviews');
+}
+export async function retry(projectId: string, id: string, version: number) {
+  const ctx = await requireOwner();
+  checkIds(projectId, id);
+  if (!z.int().positive().safeParse(version).success) notFound();
+  try {
+    await retryInterview(ctx, projectId, id, version);
+  } catch (error) {
+    throwActionError(error);
+  }
+  revalidatePath(interviewPath(projectId, id));
+}

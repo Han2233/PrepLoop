@@ -1,3 +1,8 @@
+import { randomUUID } from 'node:crypto';
+import { begin } from '@/app/(workspace)/interviews/actions';
+import { SubmitButton } from '@/components/common/submit-button';
+import { interviewPath } from '@/lib/interviews';
+import { listInterviews } from '@/server/services/interviews';
 import { BriefcaseBusiness, FileText, Plus } from 'lucide-react';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
@@ -18,7 +23,11 @@ export default async function ProjectPage({ params }: PageProps<'/projects/[proj
   if (!overview) notFound();
   const { project, documents } = overview;
   const role = roles.find((entry) => entry.id === project.roleId);
-  const preparation = await preparationView(ctx, project, role?.version);
+  const [preparation, sessions] = await Promise.all([
+    preparationView(ctx, project, role?.version),
+    listInterviews(ctx, project.id),
+  ]);
+  const active = sessions.find((row) => row.status !== 'completed' && row.status !== 'abandoned');
   return (
     <>
       <header className="grid gap-1">
@@ -29,6 +38,32 @@ export default async function ProjectPage({ params }: PageProps<'/projects/[proj
           {project.roleConfigVersion}
         </p>
       </header>
+      <Card className="flex flex-wrap items-center justify-between gap-3">
+        <div className="grid gap-1">
+          <h2 className="text-title font-semibold">文字模拟面试</h2>
+          <p className="text-meta text-muted-foreground">
+            {active
+              ? '上一场面试还在进行，可以从上次停下的地方继续。'
+              : '按岗位方向练习，面试官会根据你的回答决定是否追问。'}
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          {active && (
+            <Button asChild size="sm">
+              <Link href={interviewPath(project.id, active.id)}>继续面试</Link>
+            </Button>
+          )}
+          <form action={begin.bind(null, project.id, randomUUID())}>
+            <SubmitButton
+              size="sm"
+              variant={active ? 'secondary' : 'primary'}
+              pendingLabel="正在开始…"
+            >
+              {active ? '另开一场' : '开始面试'}
+            </SubmitButton>
+          </form>
+        </div>
+      </Card>
       <div className="grid items-stretch gap-4 lg:grid-cols-2">
         {documentKinds.map((kind) => {
           const document = documents.find((d) => d.kind === kind);

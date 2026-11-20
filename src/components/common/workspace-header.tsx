@@ -32,6 +32,7 @@ export function WorkspaceHeader() {
     });
     if (resource === 'documents' && documentKind.success)
       crumbs.push({ label: documentLabels[documentKind.data], href: path });
+    if (resource === 'interviews') crumbs.push({ label: '文字模拟面试', href: path });
     if (resource === 'skills') crumbs.push({ label: '技能学习', href: path });
   }
   return (

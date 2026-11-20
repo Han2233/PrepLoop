@@ -1,7 +1,6 @@
 'use client';
 
-import { useRouter } from 'next/navigation';
-import { useActionState, useEffect } from 'react';
+import { useActionState } from 'react';
 import type { ProjectFormState } from '@/lib/project-documents';
 import { Button } from '../ui/button';
 
@@ -25,20 +24,4 @@ export function PreparationButton({
       )}
     </form>
   );
-}
-
-export function RefreshPreparation() {
-  const router = useRouter();
-  useEffect(() => {
-    const refresh = () => {
-      if (document.visibilityState === 'visible') router.refresh();
-    };
-    const timer = window.setInterval(refresh, 2500);
-    document.addEventListener('visibilitychange', refresh);
-    return () => {
-      window.clearInterval(timer);
-      document.removeEventListener('visibilitychange', refresh);
-    };
-  }, [router]);
-  return null;
 }
