@@ -42,6 +42,8 @@
 
   --status-unverified: #52525b;
   --status-unverified-soft: #f4f4f5;
+  --status-demonstrated: #0f766e;
+  --status-demonstrated-soft: #ccfbf1;
   --status-gap: #9a3412;
   --status-gap-soft: #ffedd5;
   --status-studied: #1e40af;
@@ -104,6 +106,8 @@
 
   --status-unverified: #c4c4cc;
   --status-unverified-soft: #26262e;
+  --status-demonstrated: #5eead4;
+  --status-demonstrated-soft: #0b2b28;
   --status-gap: #fdba74;
   --status-gap-soft: #3b1d0b;
   --status-studied: #93c5fd;
@@ -171,6 +175,8 @@
 
   --color-status-unverified: var(--status-unverified);
   --color-status-unverified-soft: var(--status-unverified-soft);
+  --color-status-demonstrated: var(--status-demonstrated);
+  --color-status-demonstrated-soft: var(--status-demonstrated-soft);
   --color-status-gap: var(--status-gap);
   --color-status-gap-soft: var(--status-gap-soft);
   --color-status-studied: var(--status-studied);

@@ -43,6 +43,7 @@
 | 变量 | 浅色 文字 / 底 | 深色 文字 / 底 |
 | --- | --- | --- |
 | `--status-unverified` | `#52525B` / `#F4F4F5` | `#C4C4CC` / `#26262E` |
+| `--status-demonstrated` | `#0F766E` / `#CCFBF1` | `#5EEAD4` / `#0B2B28` |
 | `--status-gap` | `#9A3412` / `#FFEDD5` | `#FDBA74` / `#3B1D0B` |
 | `--status-studied` | `#1E40AF` / `#DBEAFE` | `#93C5FD` / `#172036` |
 | `--status-retested` | `#166534` / `#DCFCE7` | `#86EFAC` / `#0F2A1A` |
@@ -101,6 +102,7 @@
 | 状态 | 文案 | 颜色 | 图标（lucide） |
 | --- | --- | --- | --- |
 | `unverified` | 待验证 | `status-unverified` | `CircleDashed` |
+| `demonstrated` | 已展现 | `status-demonstrated` | `MessageCircleCheck`，在清单里附上该次回答原话 |
 | `gap_found` | 发现缺口 | `status-gap` | `CircleAlert` |
 | `studied` | 已学习 | `status-studied` | `BookOpen` |
 | `reassessed` | 已复测 | `status-retested` | `CircleCheck` |

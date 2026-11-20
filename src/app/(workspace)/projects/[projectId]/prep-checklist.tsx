@@ -1,12 +1,13 @@
-import { BookOpen, ListChecks } from 'lucide-react';
+import { BookOpen, ChevronRight, ListChecks } from 'lucide-react';
 import Link from 'next/link';
 import { JobProgress } from '@/components/common/job-progress';
+import { ChecklistEvidence } from '@/components/projects/checklist-evidence';
+import { AnswerQuote } from '@/components/skills/answer-quote';
 import { PreparationButton, RefreshPreparation } from '@/components/projects/preparation-controls';
 import { SkillStatusBadge } from '@/components/skills/skill-status-badge';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { prepPriorityLabels } from '@/lib/prep-checklist';
-import { documentLabels } from '@/lib/project-documents';
 import type { preparationView } from '@/server/services/prep-checklists';
 import { generatePreparation } from '../actions';
 
@@ -36,46 +37,48 @@ function ChecklistItems({
   return (
     <ol className="divide-border-subtle grid divide-y">
       {checklist.items.map((item) => (
-        <li key={item.skillId} className="grid min-w-0 gap-2 py-4 first:pt-0 last:pb-0">
+        <li
+          key={item.skillId}
+          id={'skill-' + item.skillId}
+          className="grid min-w-0 scroll-mt-4 gap-2 py-4 first:pt-0 last:pb-0"
+        >
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-            <h3 className="text-title font-semibold">{item.skillTitle}</h3>
+            <h3 className="text-title font-semibold">
+              <Link
+                className="text-primary-soft-foreground inline-flex min-h-6 items-center gap-1 underline-offset-4 hover:underline"
+                href={
+                  '/projects/' +
+                  projectId +
+                  '/skills/' +
+                  encodeURIComponent(item.skillId) +
+                  '?checklist=' +
+                  checklist.id
+                }
+              >
+                {item.skillTitle}
+                <span className="sr-only">，进入技能学习</span>
+                <ChevronRight aria-hidden className="size-4 shrink-0" />
+              </Link>
+            </h3>
             <span className="text-caption text-primary font-medium">
               {prepPriorityLabels[item.priority]}
             </span>
-            <SkillStatusBadge status="unverified" />
+            <SkillStatusBadge status={item.progress.status} />
           </div>
           <p className="text-body wrap-anywhere">{item.reason}</p>
+          {item.progress.status === 'demonstrated' && (
+            <AnswerQuote quote={item.progress.answer.quote} />
+          )}
           <details className="text-meta text-muted-foreground">
             <summary className="hover:text-foreground min-h-6 w-fit cursor-pointer">
               查看依据（{item.evidence.length}）
             </summary>
             <div className="mt-2 grid gap-2">
-              {item.evidence.map(({ source, quote, charStart, charEnd }) => {
-                const resume = source === 'resume';
-                const path =
-                  '/projects/' +
-                  projectId +
-                  '/documents/' +
-                  source +
-                  '?version=' +
-                  (resume ? checklist.resumeId : checklist.jdId) +
-                  '&start=' +
-                  charStart +
-                  '&end=' +
-                  charEnd +
-                  '#source-excerpt';
-                return (
-                  <blockquote key={source} className="border-border border-l-2 pl-3">
-                    <p className="text-body text-foreground wrap-anywhere whitespace-pre-wrap">
-                      {quote}
-                    </p>
-                    <Link className={linkStyle} href={path}>
-                      {documentLabels[source]} V
-                      {resume ? checklist.resumeVersion : checklist.jdVersion} · 查看原文
-                    </Link>
-                  </blockquote>
-                );
-              })}
+              <ChecklistEvidence
+                projectId={projectId}
+                versions={checklist}
+                evidence={item.evidence}
+              />
             </div>
           </details>
           {item.reference && (

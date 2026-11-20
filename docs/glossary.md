@@ -92,12 +92,13 @@
 
 | `SkillStatus` | 中文 | 进入条件 |
 | --- | --- | --- |
-| `unverified` | 待验证 | 简历或岗位要求中出现，但还没有回答证据 |
+| `unverified` | 待验证 | 目前只有资料依据，或回答尚缺可核验的技能证据 |
+| `demonstrated` | 已展现 | 一次回答给出了明确支持该技能的经核验原话，且尚无已核验的缺口。清单同时展示回答引文 |
 | `gap_found` | 发现缺口 | 已核验的 finding 指出该技能的问题 |
 | `studied` | 已学习 | 发现缺口后完成了相关学习（**不代表已掌握**） |
 | `reassessed` | 已复测 | 学习后有新的回答证据并完成复盘 |
 
-> “首次回答就表现良好的技能”应显示什么状态，原文未定义，见 [open-questions.md](open-questions.md) Q6。
+首次回答符合「已展现」的条件时即可进入该状态。详见 [ADR-0008](decisions/0008-demonstrated-skill-status.md)。
 
 ## 4 Agent 与系统组件
 
@@ -123,7 +124,7 @@
 | 模型调用状态 | `succeeded`、`failed`、`cancelled` | `llm_calls.status` |
 | 计费时段 | `peak`、`off_peak` | `llm_calls.pricing_period` |
 | 模型调用用途 | `planner.prepare`、`interview.question`、`interview.follow_up`、`review.generate`、`review.verify`、`review.direct_baseline`、`lesson.generate`、`tutor.chat`、`smoke.json` | `llm_calls.purpose` 与生成参数配置 |
-| `SkillObservationKind` | `resume_claim`、`jd_requirement`、`finding`、`lesson_completed`、`retake_reviewed` | `skill_observations.kind` |
+| `SkillObservationKind` | `resume_claim`、`jd_requirement`、`answer_evidence`（经核验的正向回答证据）、`finding`、`lesson_completed`、`retake_reviewed` | `skill_observations.kind` |
 | `MediaAssetKind` | `recording`（外部录音）、`answer_clip`（模拟面试回答音频）、`tts`（合成语音）、`document`（资料原文件） | `media_assets.kind` |
 | `JobStatus` | `queued`、`running`、`awaiting_user`、`succeeded`、`failed`、`cancelled` | `jobs.status` |
 | `FindingStage` | `draft`、`verified` | `findings.stage` |

@@ -8,9 +8,15 @@ import { readPrepChecklist } from '../db/repositories/prep-checklists';
 import { readProject } from '../db/repositories/projects';
 import { jobs, llmCalls, prepChecklists, skillObservations, users } from '../db/schema';
 import { databaseTest } from '../db/testing/database-test';
+import { buildDemonstratedObservation } from '../domain/skill-status';
 import { registerJobHandlers, runNextJob } from '../jobs/worker';
 import { enqueueJob, getJobStatus } from './jobs';
-import { preparationView, prepJobType, requestPreparation } from './prep-checklists';
+import {
+  preparationView,
+  prepJobType,
+  requestPreparation,
+  skillLearningView,
+} from './prep-checklists';
 import { createPrepHandler } from './prepare-checklist-job';
 import { saveProjectDocument } from './project-documents';
 import { createProject } from './projects';
@@ -61,6 +67,89 @@ function workerWith(...outputs: unknown[]) {
   );
   return registerJobHandlers([[prepJobType, createPrepHandler(adapter.generateStructured)]]);
 }
+
+databaseTest(
+  'derives live status on a pinned checklist and isolates the skill, project, owner and quote',
+  async ({ db }) => {
+    const { ctx, other, id, project, expected, save } = await setup(db);
+    await save();
+    const list = await requestPreparation(ctx, id, expected);
+    await runNextJob(db, 'worker', workerWith(valid));
+    const skill = resumeItem.skillId;
+    const view = () => skillLearningView(ctx, id, list, skill);
+    expect(await view()).toMatchObject({ progress: { status: 'unverified' }, activity: [] });
+    const otherProject = (
+      await createProject(ctx, randomUUID(), { title: '另一岗位项目', roleId: 'backend' })
+    ).id;
+    expect(await skillLearningView(other, id, list, skill)).toBeNull();
+    expect(await skillLearningView(ctx, otherProject, list, skill)).toBeNull();
+    expect(await skillLearningView(ctx, id, randomUUID(), skill)).toBeNull();
+    expect(await skillLearningView(ctx, id, '', skill)).toBeNull();
+    expect(await skillLearningView(ctx, id, list, 'ai_app.rag.chunking')).toBeNull();
+    const turn = {
+      id: randomUUID(),
+      revisionId: randomUUID(),
+      speakerRole: 'candidate',
+      text: '我先看查询计划，再调整索引顺序。',
+    };
+    const quote = '先看查询计划';
+    const evidence = {
+      utteranceId: turn.id,
+      revisionId: turn.revisionId,
+      charStart: 1,
+      charEnd: 1 + quote.length,
+      quote,
+    };
+    const record = buildDemonstratedObservation(turn, {
+      skillId: skill,
+      verdict: 'keep',
+      summary: '用查询计划解释索引调整。',
+      evidence,
+    })!;
+    await db
+      .insert(skillObservations)
+      .values({ ...record, ownerId: ctx.ownerId, projectId: otherProject });
+    expect((await view())?.progress.status).toBe('unverified');
+    await db.insert(skillObservations).values({ ...record, ownerId: ctx.ownerId, projectId: id });
+    expect(await view()).toMatchObject({
+      progress: { status: 'demonstrated', answer: evidence },
+      activity: [{ quote }],
+    });
+    const live = await preparationView(ctx, await project(), expected.roleConfigVersion);
+    expect(live.checklist?.items.find((item) => item.skillId === skill)?.progress).toEqual({
+      status: 'demonstrated',
+      answer: evidence,
+    });
+    expect(
+      live.checklist?.items.find((item) => item.skillId === jdItem.skillId)?.progress.status,
+    ).toBe('unverified');
+    await db.insert(skillObservations).values({
+      ...record,
+      ownerId: ctx.ownerId,
+      projectId: id,
+      kind: 'finding',
+      sourceType: 'finding',
+      sourceId: randomUUID(),
+      issueType: 'knowledge_gap',
+      verdict: 'withdraw',
+      summary: 'withdrawn detail',
+    });
+    expect((await view())?.activity).toHaveLength(1);
+    const next = { ...expected, jdId: randomUUID() };
+    await saveProjectDocument(ctx, id, 'job_description', next.jdId, {
+      mode: 'text',
+      text: '第二版岗位。',
+    });
+    await requestPreparation(ctx, id, next);
+    await runNextJob(db, 'worker', workerWith({ items: [] }));
+    expect(await view()).toMatchObject({
+      versions: { jdId: expected.jdId, jdVersion: 1 },
+      progress: { status: 'demonstrated' },
+    });
+    const stored = await readPrepChecklist(ctx, id, { id: list });
+    expect(stored?.items[0]).not.toHaveProperty('progress');
+  },
+);
 
 databaseTest(
   'isolates projects of the same owner and plans an AI role from its own catalog',

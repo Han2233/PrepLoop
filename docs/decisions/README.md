@@ -27,3 +27,4 @@
 | [0005](0005-development-registration.md) | 开发阶段使用邮箱与密码自助注册 | 已接受 |
 | [0006](0006-interview-question-generation.md) | 岗位题库辅助面试官自主出题 | 已接受 |
 | [0007](0007-project-document-text.md) | 在本地提取项目资料的文字并保留原文件 | 已接受 |
+| [0008](0008-demonstrated-skill-status.md) | 首次回答提供正向证据时显示「已展现」 | 已接受 |

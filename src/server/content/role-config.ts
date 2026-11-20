@@ -4,7 +4,7 @@ import { roleIdSchema } from '../../lib/role-id';
 const text = z.string().trim().min(1);
 const slug = '[a-z][a-z0-9]*(?:[-_][a-z0-9]+)*';
 const areaId = z.string().regex(new RegExp('^' + slug + '$'), '无效的领域 ID');
-const skillId = z
+export const skillIdSchema = z
   .string()
   .regex(
     new RegExp('^' + [slug, slug, slug].join('\\.') + '$'),
@@ -87,7 +87,7 @@ const roleDocument = z.strictObject({
       z.strictObject({
         areaId,
         title: text,
-        topics: z.array(z.strictObject({ skillId, title: text, deprecated })).min(1),
+        topics: z.array(z.strictObject({ skillId: skillIdSchema, title: text, deprecated })).min(1),
       }),
     )
     .min(1),
@@ -106,7 +106,7 @@ const questionsDocument = z.strictObject({
         questionTemplateId,
         prompt: text,
         inspirationIds: references(sourceId).optional(),
-        skillIds: references(skillId),
+        skillIds: references(skillIdSchema),
         criterionIds: references(criterionId),
         deprecated,
       }),
@@ -120,7 +120,7 @@ const rubricDocument = z.strictObject({
     .array(
       z.strictObject({
         criterionId,
-        skillId,
+        skillId: skillIdSchema,
         description: text,
         referenceIds: references(sourceId).optional(),
         deprecated,

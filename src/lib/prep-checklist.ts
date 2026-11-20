@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { documentKindSchema } from './project-documents';
 
+export const checklistIdSchema = z.uuid().toLowerCase();
 export const prepPrioritySchema = z.enum(['high', 'medium', 'low']);
 export const prepPriorityLabels = {
   high: '优先准备',

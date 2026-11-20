@@ -10,7 +10,7 @@ import { IssueTypeBadge } from './issue-type-badge';
 import { VerdictLabel } from './verdict-label';
 
 it('identifies every skill state with text and an icon and names standalone icons', () => {
-  const names = ['待验证', '发现缺口', '已学习', '已复测'];
+  const names = ['待验证', '已展现', '发现缺口', '已学习', '已复测'];
   for (const [i, status] of skillStatusSchema.options.entries()) {
     const html = render(<SkillStatusBadge status={status} />);
     expect(html).toContain(names[i]);

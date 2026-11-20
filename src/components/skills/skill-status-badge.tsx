@@ -1,4 +1,4 @@
-import { BookOpen, CircleAlert, CircleCheck, CircleDashed } from 'lucide-react';
+import { BookOpen, CircleAlert, CircleCheck, CircleDashed, MessageCircleCheck } from 'lucide-react';
 import type { SkillStatus } from '@/lib/review-status';
 import { cn } from '@/lib/utils';
 import { Badge } from '../ui/badge';
@@ -9,6 +9,12 @@ const statuses = {
     icon: CircleDashed,
     color: 'text-status-unverified',
     background: 'bg-status-unverified-soft',
+  },
+  demonstrated: {
+    label: '已展现',
+    icon: MessageCircleCheck,
+    color: 'text-status-demonstrated',
+    background: 'bg-status-demonstrated-soft',
   },
   gap_found: {
     label: '发现缺口',

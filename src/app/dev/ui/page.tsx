@@ -17,6 +17,7 @@ import { ReviewPreview } from '@/components/dev/review-preview';
 import { StatePreview } from '@/components/dev/state-preview';
 import { Button } from '@/components/ui/button';
 import { getEnv } from '@/server/env';
+import { SkillEvidencePreview } from './skill-evidence-preview';
 
 export const metadata: Metadata = {
   title: '组件展示 · PrepLoop',
@@ -24,6 +25,12 @@ export const metadata: Metadata = {
 };
 
 const sections = [
+  {
+    id: 'skill-evidence',
+    title: '技能状态与回答证据',
+    icon: TextQuote,
+    content: <SkillEvidencePreview />,
+  },
   { id: 'feedback', title: '复盘反馈', icon: TextQuote, content: <ReviewPreview /> },
   { id: 'controls', title: '基础控件', icon: SlidersHorizontal, content: <ControlsPreview /> },
   { id: 'states', title: '页面状态', icon: PanelsTopLeft, content: <StatePreview /> },

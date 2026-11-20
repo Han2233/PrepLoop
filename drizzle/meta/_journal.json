@@ -57,6 +57,13 @@
       "when": 1795193413012,
       "tag": "0007_prep_checklists",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1795195619963,
+      "tag": "0008_skill_observation_evidence",
+      "breakpoints": true
     }
   ]
 }

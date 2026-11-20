@@ -9,6 +9,12 @@ import {
   uuid,
 } from 'drizzle-orm/pg-core';
 import type { PrepItem } from '../../../lib/prep-checklist';
+import type {
+  AnswerEvidence,
+  IssueType,
+  SkillObservationKind,
+  VerificationVerdict,
+} from '../../../lib/review-status';
 import { idColumn } from './columns';
 import { llmCalls } from './llm-calls';
 import { projectDocuments } from './project-documents';
@@ -61,12 +67,14 @@ export const skillObservations = pgTable(
     ownerId: ownerIdColumn(),
     projectId: uuid().notNull(),
     skillId: text().notNull(),
-    kind: text({
-      enum: ['resume_claim', 'jd_requirement', 'finding', 'lesson_completed', 'retake_reviewed'],
-    }).notNull(),
+    kind: text().$type<SkillObservationKind>().notNull(),
     sourceType: text().notNull(),
     sourceId: uuid().notNull(),
     summary: text().notNull(),
+    verdict: text().$type<VerificationVerdict>(),
+    issueType: text().$type<IssueType>(),
+    answeredAt: timestamp({ withTimezone: true }),
+    answerEvidence: jsonb().$type<AnswerEvidence>(),
     createdAt: timestamp({ withTimezone: true }).defaultNow().notNull(),
   },
   (t) => [

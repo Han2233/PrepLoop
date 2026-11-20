@@ -36,11 +36,22 @@
 | 表 | 关键字段 | 说明 |
 | --- | --- | --- |
 | `prep_checklists` | `owner_id`, `project_id`, `resume_id`, `jd_id`, `role_config_version`, `prompt_version`, `items jsonb`, `llm_call_id` | 每份清单固定两份资料、岗位配置和提示词版本，关联实际通过校验的调用及其 PromptRef |
-| `skill_observations` | `owner_id`, `project_id`, `skill_id`, `kind`, `source_type`, `source_id`, `summary` | `kind`：`resume_claim`、`jd_requirement`、`finding`、`lesson_completed`、`retake_reviewed` 等；技能状态由此推导 |
+| `skill_observations` | `owner_id`, `project_id`, `skill_id`, `kind`, `source_type`, `source_id`, `summary`, `verdict?`, `issue_type?`, `answered_at?`, `answer_evidence jsonb?`, `created_at` | 项目内某个技能的一次观察，状态随观察记录推导 |
 
 每个项目对同一对资料版本、岗位配置版本和提示词版本只生成一份清单。清单 ID 与生成任务 ID 一致。每项保存技能 ID 与标题、优先级、准备理由、资料引文及其在正文中的 UTF-16 左闭右开区间。引文必须与对应版本的连续原文一致。若检索到延伸阅读，另存卡片 ID、版本、段落 ID、标题和来源链接。
 
 清单与资料观察在同一事务内写入。每份资料版本对同一技能、同一种观察只记一次。简历引文写作 `resume_claim`，岗位引文写作 `jd_requirement`，两者的 `source_type` 都是 `project_document`，`source_id` 指向被引用的版本。单凭这些观察，技能状态为“待验证”。
+
+回答引文 `answer_evidence` 保存 `revisionId`、`utteranceId`、`charStart`、`charEnd` 和 `quote`。复盘写入方从同一用户、项目和转写版本取得候选人发言，逐字核对原文和 UTF-16 左闭右开区间。旧资料观察的新增字段可为空。
+
+| 观察 | 来源 | 推导时使用的依据 |
+| --- | --- | --- |
+| `answer_evidence` | `utterance`，ID 等于引文的发言 ID | 一次明确的正向核验（`keep` 或 `revise`）及其回答原话 |
+| `finding` | `finding`，已核验的反馈 ID | `keep` 或 `revise`、具体问题类型及引文。上下文不足的记录仅供澄清 |
+| `lesson_completed` | `lesson`，课程 ID | 最近一次已核验缺口之后完成相关学习 |
+| `retake_reviewed` | `review`，已完成的复测报告 ID | 新发言的引文与实际作答时间 `answered_at`。作答须晚于该轮学习，且已完成复盘 |
+
+推导按业务事件发生时间 `created_at` 处理，回放事件时沿用原时间。相同时刻的记录不足以证明先后。新的已核验缺口开启新一轮学习。清单和学习页按所属用户、项目和技能读取观察，打开旧清单时仍可看到该项目中技能的当前状态。
 
 ### 2.3 面试、录音与问答
 

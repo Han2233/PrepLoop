@@ -258,6 +258,7 @@ LessonStep = { id, title, body /* Markdown */, diagram?: { kind: 'mermaid', code
 | 学习空间入口、面试记录入口 | `/learning`、`/interviews` |
 | 账户页 | `/account` |
 | 项目主页（资料、技能地图、准备清单、历次面试） | `/projects/[projectId]` |
+| 从准备清单进入技能学习，保留该版本的建议和引文 | `/projects/[projectId]/skills/[skillId]?checklist=<checklistId>` |
 | 学习空间 | `/projects/[projectId]/lessons/[lessonId]` |
 | 模拟面试 | `/projects/[projectId]/interviews/[interviewId]` |
 | 录音整理 | `/projects/[projectId]/recordings/[interviewId]` |

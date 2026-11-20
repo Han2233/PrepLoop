@@ -19,7 +19,7 @@ export function WorkspaceHeader() {
     (item) => path === item.href || path.startsWith(item.href + '/'),
   );
   const account = path === '/account';
-  const [, , projectId, , kind] = path.split('/');
+  const [, , projectId, resource, kind] = path.split('/');
   const documentKind = documentKindSchema.safeParse(kind);
   const crumbs = [
     { label: '工作区', href: '/projects' },
@@ -30,7 +30,9 @@ export function WorkspaceHeader() {
       label: projectId === 'new' ? '新建项目' : '项目主页',
       href: '/projects/' + projectId,
     });
-    if (documentKind.success) crumbs.push({ label: documentLabels[documentKind.data], href: path });
+    if (resource === 'documents' && documentKind.success)
+      crumbs.push({ label: documentLabels[documentKind.data], href: path });
+    if (resource === 'skills') crumbs.push({ label: '技能学习', href: path });
   }
   return (
     <header className="border-border bg-card border-b">

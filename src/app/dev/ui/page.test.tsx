@@ -9,13 +9,17 @@ it.each(['test', 'production'] as const)('returns a 404 for the gallery in %s', 
   vi.spyOn(environment, 'getEnv').mockReturnValue(environment.parseEnv({ NODE_ENV: mode }));
   expect(() => UiGalleryPage()).toThrow('NEXT_HTTP_ERROR_FALLBACK;404');
 });
-it('renders the three component groups with independent light and dark previews in development', () => {
+it('renders the gallery groups in both themes and labels the fictional first answer in development', () => {
   vi.spyOn(environment, 'getEnv').mockReturnValue(
     environment.parseEnv({ NODE_ENV: 'development' }),
   );
   const html = renderToStaticMarkup(UiGalleryPage());
-  expect(html.match(/data-preview-theme="light"/g)).toHaveLength(3);
-  expect(html.match(/data-preview-theme="dark"/g)).toHaveLength(3);
+  for (const group of ['技能状态与回答证据', '复盘反馈', '基础控件', '页面状态']) {
+    expect(html).toContain('aria-label="' + group + ' · 浅色"');
+    expect(html).toContain('aria-label="' + group + ' · 深色"');
+  }
+  expect(html.match(/虚构示例 · 首次回答/g)).toHaveLength(2);
+  expect(html).toContain('我把预约记录和名额更新放在同一个事务里');
   for (const name of ['技能状态', '问题类型', '练习备注', '选择页面状态'])
     expect(html).toContain(name);
 });

@@ -1,6 +1,6 @@
 import { and, desc, eq } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
-import { prepItemsSchema, type PrepItem } from '../../../lib/prep-checklist';
+import { checklistIdSchema, prepItemsSchema, type PrepItem } from '../../../lib/prep-checklist';
 import type { ServiceContext } from '../../services/context';
 import { llmCalls, prepChecklists as lists, projectDocuments, skillObservations } from '../schema';
 
@@ -12,8 +12,9 @@ export type ChecklistBasis = Pick<
 export async function readPrepChecklist(
   { db, ownerId }: ServiceContext,
   projectId: string,
-  current?: ChecklistBasis,
+  { current, id }: { current?: ChecklistBasis; id?: string } = {},
 ) {
+  if (id !== undefined && !checklistIdSchema.safeParse(id).success) return null;
   const resume = alias(projectDocuments, 'resume');
   const jd = alias(projectDocuments, 'jd');
   const sameInputs = current
@@ -59,7 +60,13 @@ export async function readPrepChecklist(
       ),
     )
     .innerJoin(llmCalls, and(eq(llmCalls.id, lists.llmCallId), eq(llmCalls.ownerId, ownerId)))
-    .where(and(eq(lists.ownerId, ownerId), eq(lists.projectId, projectId)))
+    .where(
+      and(
+        eq(lists.ownerId, ownerId),
+        eq(lists.projectId, projectId),
+        id !== undefined ? eq(lists.id, id) : undefined,
+      ),
+    )
     .orderBy(...(sameInputs ? [desc(sameInputs)] : []), desc(lists.createdAt), desc(lists.id))
     .limit(1);
   return row ? { ...row, items: prepItemsSchema.parse(row.items) } : null;
