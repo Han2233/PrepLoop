@@ -22,6 +22,15 @@ function audioRange(u: SourceUtterance) {
 export function validateFinding(context: ReviewContext, proposal: ReviewProposal) {
   const { qa, materials, utterances, retrieval } = context;
   const errors: string[] = [];
+  const { questionQuote } = proposal;
+  const questionSources = questionQuote
+    ? qa.questionUtteranceIds.filter((id) => {
+        const source = utterances.get(id);
+        return source?.speakerRole === 'interviewer' && source.text.includes(questionQuote);
+      })
+    : [];
+  if ((qa.followUpIndex > 0 || questionQuote !== undefined) && questionSources.length !== 1)
+    errors.push('question_quote_not_in_target');
   const criterion = materials.criteria.find((c) => c.criterionId === proposal.criterionId);
   if (!criterion) errors.push('criterion_not_in_rubric_scope');
   else if (criterion.skillId !== proposal.skillId) errors.push('criterion_skill_mismatch');
@@ -51,6 +60,19 @@ export function validateFinding(context: ReviewContext, proposal: ReviewProposal
   });
   if (!evidence.some((span) => qa.answerUtteranceIds.includes(span.utteranceId)))
     errors.push('missing_target_answer_evidence');
+  const { mistakenQuote } = proposal;
+  if (
+    proposal.issueType === 'knowledge_gap' &&
+    (qa.followUpIndex > 0 || mistakenQuote !== undefined)
+  ) {
+    const citesStatement =
+      mistakenQuote &&
+      evidence.some(
+        (span) =>
+          qa.answerUtteranceIds.includes(span.utteranceId) && span.quote.includes(mistakenQuote),
+      );
+    if (!citesStatement) errors.push('missing_cited_incorrect_statement');
+  }
   const references = proposal.passageIds.flatMap((passageId, index) => {
     const hit = retrieval.hits.find((h) => h.passageId === passageId);
     if (!hit) {
@@ -71,6 +93,8 @@ export function validateFinding(context: ReviewContext, proposal: ReviewProposal
         criterionId: proposal.criterionId,
         issueType: proposal.issueType,
         claim: proposal.claim,
+        ...(questionQuote ? { questionQuote, questionUtteranceId: questionSources[0]! } : {}),
+        ...(proposal.issueType === 'knowledge_gap' && mistakenQuote ? { mistakenQuote } : {}),
         evidence,
         references,
         suggestion: proposal.suggestion,

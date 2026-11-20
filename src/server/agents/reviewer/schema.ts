@@ -9,6 +9,8 @@ export const proposalSchema = z.strictObject({
   criterionId: text,
   issueType: issueTypeSchema.nullable(),
   claim: text,
+  questionQuote: quote.optional(),
+  mistakenQuote: quote.optional(),
   evidence: z.array(z.strictObject({ utteranceId: text, quote })),
   passageIds: z.array(text),
   suggestion: text.nullable(),
@@ -28,6 +30,7 @@ export const verificationSchema = z.strictObject({
 
 export interface ReviewerMaterials {
   roleName: string;
+  followUpIndex: number;
   documents: { resume: string | null; jobDescription: string | null };
   questionUtteranceIds: string[];
   answerUtteranceIds: string[];

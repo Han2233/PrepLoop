@@ -27,6 +27,7 @@ export const reviewInputSchema = z.strictObject({
   resume: document,
   jobDescription: document,
   skillIds: ids,
+  followUpIndex: z.int().nonnegative().default(0),
   questionUtteranceIds: ids.nonempty(),
   answerUtteranceIds: ids,
   utterances: z.array(utterance),
@@ -67,9 +68,12 @@ export function prepareReview(
     ...qa.questionUtteranceIds.map((id) => utterances.get(id)!.text),
     ...candidates.map((u) => u.text),
   ].join('\n');
-  const retrieval = searchKnowledgeCards(role.roleId, cards, { query, skillIds: qa.skillIds });
+  // The archived skills describe the main topic. A follow-up may assess another skill in this role.
+  const scopedSkills = qa.followUpIndex > 0 ? [] : qa.skillIds;
+  const retrieval = searchKnowledgeCards(role.roleId, cards, { query, skillIds: scopedSkills });
   const materials: ReviewerMaterials = {
     roleName: role.name,
+    followUpIndex: qa.followUpIndex,
     documents: { resume: qa.resume?.text ?? null, jobDescription: qa.jobDescription?.text ?? null },
     questionUtteranceIds: qa.questionUtteranceIds,
     answerUtteranceIds: qa.answerUtteranceIds,
@@ -79,7 +83,7 @@ export function prepareReview(
       text,
     })),
     criteria: role.criteria
-      .filter((c) => !c.deprecated && (!qa.skillIds.length || qa.skillIds.includes(c.skillId)))
+      .filter((c) => !c.deprecated && (!scopedSkills.length || scopedSkills.includes(c.skillId)))
       .map(({ criterionId, skillId, description }) => ({ criterionId, skillId, description })),
     passages: retrieval.hits.map(({ passageId, title, sourceTitle, text }) => ({
       passageId,

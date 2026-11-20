@@ -210,6 +210,7 @@ export function createReviewHandler(generate?: typeof generateStructured): JobHa
         resume: resume ? { id: resume.id, text: resume.text } : null,
         jobDescription: jd ? { id: jd.id, text: jd.text } : null,
         skillIds: item.skillIds,
+        followUpIndex: item.followUpIndex,
         questionUtteranceIds: item.questionUtteranceIds,
         answerUtteranceIds: item.answerUtteranceIds,
         utterances: relatedSpeech(archive, item),

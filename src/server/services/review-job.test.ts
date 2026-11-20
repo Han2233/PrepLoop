@@ -177,6 +177,8 @@ databaseTest(
       documents: { resume: '合成简历初版' },
       dialogue: [{ utteranceId: first.questionUtteranceIds[0] }, { text: answers[0] }],
     });
+    expect(JSON.parse(drafts[0]!).followUpIndex).toBe(0);
+    expect(JSON.parse(drafts[1]!).followUpIndex).toBe(1);
     expect(
       JSON.parse(drafts[1]!).dialogue.map((u: { utteranceId: string }) => u.utteranceId),
     ).toEqual([

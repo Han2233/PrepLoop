@@ -259,3 +259,89 @@ it('skips an unanswered question or unconfirmed speaker without generating judgm
     expect(complete).not.toHaveBeenCalled();
   }
 });
+
+it('grounds follow-up feedback in the new question and permits a different skill from the main topic', async () => {
+  const nextQuestion = '请求超时后怎样让客户端取回先前的处理结果？';
+  const nextAnswer = '我会用原请求标识再查一次。';
+  const followUp = {
+    ...input,
+    followUpIndex: 1,
+    utterances: [
+      { revisionId, utteranceId: 'prior-q', speakerRole: 'interviewer' as const, text: question },
+      { revisionId, utteranceId: 'prior-a', speakerRole: 'candidate' as const, text },
+      { revisionId, utteranceId: 'q', speakerRole: 'interviewer' as const, text: nextQuestion },
+      { revisionId, utteranceId: 'a', speakerRole: 'candidate' as const, text: nextAnswer },
+    ],
+  };
+  const newSkill = 'backend.api.idempotency';
+  const finding = {
+    ...proposal,
+    skillId: newSkill,
+    criterionId: newSkill + '.result',
+    questionQuote: '怎样让客户端取回先前的处理结果',
+    claim: '回答说明可用原请求标识查询同一操作的结果。',
+    issueType: null,
+    evidence: [{ utteranceId: 'a', quote: nextAnswer }],
+    passageIds: [],
+    suggestion: null,
+  };
+  const inherited = { ...proposal, evidence: finding.evidence, questionQuote: question };
+  const { result, complete } = exercise(
+    [finding, inherited],
+    [keep, { ...keep, draftId: 2 }],
+    followUp,
+  );
+  const report = await result;
+  expect(report.verified[0]).toMatchObject({
+    verdict: 'keep',
+    finding: { skillId: newSkill, questionQuote: finding.questionQuote, questionUtteranceId: 'q' },
+  });
+  expect(report.verified[1]).toMatchObject({
+    verdict: 'insufficient_evidence',
+    finding: null,
+    nextAction: null,
+    validationErrors: expect.arrayContaining(['question_quote_not_in_target']),
+  });
+  expect(report.retrieval.skillIds).toEqual([]);
+  expect(JSON.parse(complete.mock.calls[0]![0].messages[0]!.content)).toMatchObject({
+    followUpIndex: 1,
+  });
+  expect(JSON.parse(complete.mock.calls[1]![0].messages[0]!.content).materials).toMatchObject({
+    followUpIndex: 1,
+  });
+  const missing = { ...finding, questionQuote: undefined };
+  const invalidRevision = await exercise(
+    [finding],
+    [{ ...keep, verdict: 'revise', replacement: missing }],
+    followUp,
+  ).result;
+  expect(invalidRevision.verified[0]).toMatchObject({
+    finding: null,
+    nextAction: null,
+    validationErrors: ['question_quote_not_in_target'],
+  });
+});
+
+it('requires a cited incorrect assertion from the current answer for a follow-up knowledge error', async () => {
+  const followUp = { ...input, followUpIndex: 1 };
+  const anchored = { ...proposal, questionQuote: question };
+  const documented = { ...anchored, mistakenQuote: quote };
+  const unsupported = { ...anchored, mistakenQuote: '无依据的说法' };
+  const report = await exercise(
+    [anchored, unsupported, documented],
+    [keep, { ...keep, draftId: 2 }, { ...keep, draftId: 3 }],
+    followUp,
+  ).result;
+  expect(report.verified.slice(0, 2).map((item) => item.validationErrors)).toEqual([
+    ['missing_cited_incorrect_statement'],
+    ['missing_cited_incorrect_statement'],
+  ]);
+  expect(report.verified.slice(0, 2).map((item) => item.nextAction)).toEqual([null, null]);
+  expect(report.verified[2]).toMatchObject({
+    verdict: 'keep',
+    finding: { mistakenQuote: quote },
+    nextAction: { type: 'learn' },
+  });
+  const main = await exercise([{ ...proposal, mistakenQuote: '没有引用的说法' }], [keep]).result;
+  expect(main.verified[0]?.validationErrors).toContain('missing_cited_incorrect_statement');
+});
