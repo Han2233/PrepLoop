@@ -57,9 +57,44 @@ content/
 - 变更题目时，同时提升 `questions.yaml.version`，加载后可从 `questionsVersion` 读取。变更评价要点时，同时提升 `rubric.yaml.rubricVersion`。三种版本均用非空字符串，如 `'0.1.0'`。
 - 修改卡片正文时提升卡片 `version`。
 
+## 首批知识卡片
+
+岗位配置 `0.3.0` 列有 47 项技能。本批覆盖六个优先领域的全部 27 项，每项至少有一张能作为复盘依据的卡片。卡片版本均为 `1`，正文按段落独立检索。题库提供练习场景，卡片提供可追溯的技术依据。[岗位参考题及评价要点](role-coverage.md)
+
+| 岗位和领域 | 覆盖技能 | 卡片 | 可核对的内容 |
+| --- | ---: | ---: | --- |
+| 后端 · [数据库](knowledge-cards/backend/database/) | 6 | 7 | 联合索引与执行计划、事务原子性与快照、死锁恢复、副本可见性、分片键 |
+| 后端 · [缓存](knowledge-cards/backend/cache/) | 2 | 3 | 并发更新时旧值怎样回到缓存、冷缓存并发回源、过期副本的重新验证 |
+| 后端 · [API 设计](knowledge-cards/backend/api/) | 2 | 3 | 写接口的幂等键、分页需要的唯一排序、对象游标 |
+| AI 应用 · [RAG](knowledge-cards/ai_app/rag/) | 10 | 10 | 证据缺失定位、切块、向量表示与迁移、混合检索与重排、改写、上下文预算、版本与权限过滤 |
+| AI 应用 · [工具调用](knowledge-cards/ai_app/tools/) | 3 | 3 | 缺失参数的澄清、写操作超时后的核对、循环停止条件 |
+| AI 应用 · [效果评估](knowledge-cards/ai_app/evaluation/) | 4 | 5 | 版本回归、前 K 条的精确率与召回率、切题与证据支持、评委顺序偏好 |
+
+### 用面试问题试搜
+
+在仓库根目录运行下面两条命令，可从当前岗位的全部卡片检索。返回的 JSON 含实际段落、卡片版本、来源链接和资料版本。命令末尾追加技能 ID 可缩小检索范围。
+
+```bash
+pnpm --silent content:search backend "先删缓存再写数据库，为什么旧价格会被重新放进缓存？"
+pnpm --silent content:search ai_app "产品编号要精确匹配，同义问法又要找到，关键词和向量的两份排名怎么合并？"
+```
+
+- **旧价格回填**的首条结果是 `card.backend.cache-aside-writes#p2`。更新者删了缓存，另一个读请求在写库之前取到旧价格并放回缓存。用户仍可能在写库完成后读到旧价格。[卡片全文](knowledge-cards/backend/cache/cache-aside-writes.md) · [微软原文中的更新顺序](https://learn.microsoft.com/en-us/azure/architecture/patterns/cache-aside#example)
+- **两路检索**的首条结果是 `card.ai_app.hybrid-ranking#p2`。同一文档在关键词排名和向量排名中各有一次贡献，倒数排名融合把它们累加到这个文档上。[卡片全文](knowledge-cards/ai_app/rag/hybrid-ranking.md) · [微软混合检索说明](https://learn.microsoft.com/en-us/azure/search/hybrid-search-overview#how-does-hybrid-search-work) · [RRF 计分原文](https://learn.microsoft.com/en-us/azure/search/hybrid-search-ranking)
+
+### 原有参考题的检索结果
+
+2026-11-20，取上述 27 项技能原有的 27 道练习题，每题按原文运行一次 `bm25-v1`。带题目已知技能标签时，27 道都有可引用段落。仅限定岗位时，21 道首条即为同技能段落，另有 5 道在第二或第三条找到。这里按段落所属技能计数。新问题的检索质量和回答评分质量仍需另外验证。
+
+余下的一道问耳机配对与“旧版”的指代。仅给岗位时，前三段均属其他技能。用下列原题复查，末尾追加 `ai_app.rag.query-rewrite` 可对照查询改写卡片。[原题及评价要点](role-coverage.md#ai_app-q-missing-subject)
+
+```bash
+pnpm --silent content:search ai_app "用户先问“A7 耳机怎样配对”，接着问“那旧版也能用吗”。搜第二句话召回了大量无关产品。你会怎样得到检索用的问题，又怎样检查改写有没有改变用户原意？"
+```
+
 ## 知识卡片的编写与检索
 
-正式卡片放在 `content/knowledge-cards/<roleId>/<areaId>/*.md`。每个文件以两行 `---` 包住 YAML 元数据，正文用空行分段。以下演示卡位于单独的示例目录，用同一套加载器和检索算法。首批正式卡片由 M1-05 整理并审核。[查看完整示例卡](examples/knowledge-cards/backend/database/transaction-snapshots.md)
+正式卡片放在 `content/knowledge-cards/<roleId>/<areaId>/*.md`。每个文件以两行 `---` 包住 YAML 元数据，正文用空行分段。下面的格式示例保存在单独目录，沿用相同的加载器和检索算法。[查看完整示例卡](examples/knowledge-cards/backend/database/transaction-snapshots.md)
 
 | 字段 | 编写要求 |
 | --- | --- |
