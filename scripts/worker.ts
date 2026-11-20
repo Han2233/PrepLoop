@@ -2,6 +2,7 @@ import { loadEnvConfig } from '@next/env';
 import { getDb } from '../src/server/db/client';
 import { jobs } from '../src/server/db/schema';
 import { registerJobHandlers, runWorker } from '../src/server/jobs/worker';
+import { logEvent } from '../src/server/logger';
 
 const handlers = registerJobHandlers([
   // TODO(M3-02): Register the review handler when its pipeline and persistence are available.
@@ -16,9 +17,7 @@ async function main() {
   process.once('SIGTERM', stop);
   try {
     await db.select({ id: jobs.id }).from(jobs).limit(0);
-    console.info(
-      'Job worker ready. Registered types: ' + (Array.from(handlers.keys()).join(', ') || '(none)'),
-    );
+    logEvent({ event: 'worker.ready', registeredTypes: [...handlers.keys()] });
     await runWorker(db, handlers, shutdown.signal);
   } finally {
     process.off('SIGINT', stop);
@@ -28,6 +27,6 @@ async function main() {
 }
 
 main().catch(() => {
-  console.error('Job worker could not start. Check the database configuration and migrations.');
+  logEvent({ event: 'worker.start_failed' });
   process.exitCode = 1;
 });

@@ -1,52 +1,29 @@
 import { z } from 'zod';
 import { parseByteRange } from '../domain/byte-range';
+import { AppError } from '../errors';
 import { getMediaDownload, uploadRecording } from '../services/media';
-import { UploadError } from '../storage/file-storage';
+import { privateHeaders } from './api-errors';
 import { getOwnerContext } from './auth';
 
 const id = z.uuid().toLowerCase();
-const privateHeaders = {
-  'Cache-Control': 'private, no-store, no-transform',
-  'X-Content-Type-Options': 'nosniff',
-};
-const uploadErrors = {
-  consent_required: [400, '请先确认有权上传这段录音。'],
-  empty: [400, '录音文件不能为空。'],
-  invalid_length: [400, '文件大小与请求不符。'],
-  too_large: [413, '录音超过单文件大小上限。'],
-  unsupported_type: [415, '不支持该录音格式，或文件内容与声明格式不符。'],
-} as const;
-
-function errorResponse(request: Request, status: number, message: string) {
-  const init = { status, headers: privateHeaders };
-  return request.method === 'HEAD'
-    ? new Response(null, init)
-    : Response.json({ error: message }, init);
-}
 
 export async function uploadMedia(request: Request, projectId: string) {
   const ctx = await getOwnerContext(request.headers);
-  if (!ctx) return errorResponse(request, 401, '请先登录。');
+  if (!ctx) throw new AppError('unauthenticated');
   const project = id.safeParse(projectId);
-  if (!project.success) return errorResponse(request, 404, '项目不存在。');
-  try {
-    const asset = await uploadRecording(ctx, {
-      projectId: project.data,
-      body: request.body,
-      contentType: request.headers.get('content-type'),
-      contentLength: request.headers.get('content-length'),
-      consentConfirmed: request.headers.get('x-recording-consent') === 'true',
-    });
-    if (!asset) return errorResponse(request, 404, '项目不存在。');
-    return Response.json(asset, {
-      status: 201,
-      headers: { ...privateHeaders, Location: '/api/media/' + asset.id },
-    });
-  } catch (error) {
-    if (!(error instanceof UploadError)) throw error;
-    const [status, message] = uploadErrors[error.code];
-    return errorResponse(request, status, message);
-  }
+  if (!project.success) throw new AppError('project_not_found');
+  const asset = await uploadRecording(ctx, {
+    projectId: project.data,
+    body: request.body,
+    contentType: request.headers.get('content-type'),
+    contentLength: request.headers.get('content-length'),
+    consentConfirmed: request.headers.get('x-recording-consent') === 'true',
+  });
+  if (!asset) throw new AppError('project_not_found');
+  return Response.json(asset, {
+    status: 201,
+    headers: { ...privateHeaders, Location: '/api/media/' + asset.id },
+  });
 }
 
 function matchesEtag(value: string, etag: string, weak: boolean) {
@@ -61,10 +38,10 @@ function matchesEtag(value: string, etag: string, weak: boolean) {
 
 export async function downloadMedia(request: Request, assetId: string) {
   const ctx = await getOwnerContext(request.headers);
-  if (!ctx) return errorResponse(request, 401, '请先登录。');
+  if (!ctx) throw new AppError('unauthenticated');
   const parsed = id.safeParse(assetId);
   const asset = parsed.success ? await getMediaDownload(ctx, parsed.data) : null;
-  if (!asset) return errorResponse(request, 404, '媒体文件不存在。');
+  if (!asset) throw new AppError('media_not_found');
 
   const etag = '"' + asset.sha256 + '"';
   const headers = new Headers({
@@ -95,6 +72,6 @@ export async function downloadMedia(request: Request, assetId: string) {
     headers.set('Content-Range', 'bytes ' + range.start + '-' + range.end + '/' + asset.sizeBytes);
   if (request.method === 'HEAD') return new Response(null, { headers });
   const body = await asset.read(partial ? range : undefined);
-  if (!body) return errorResponse(request, 404, '媒体文件不存在。');
+  if (!body) throw new AppError('media_not_found');
   return new Response(body, { status: partial ? 206 : 200, headers });
 }

@@ -103,6 +103,7 @@
 | 复盘 Agent | reviewer | `src/server/agents/reviewer/` | 检索、生成结构化反馈、核验 |
 | 教学 Agent | tutor | `src/server/agents/tutor/` | 生成短课、回答课堂问题、组织练习 |
 | 后台任务 | job | `jobs` | 认领、心跳、重试、恢复 |
+| 业务错误码 | application error code | `AppErrorCode` | 用于在接口和表单边界匹配 HTTP 状态与中文提示，未知异常统一为 `internal_error` |
 | 幂等键 | idempotency key | `idempotencyKey` | 业务服务提供稳定标识。任务入队时按会话用户和任务类型隔离，重复请求共用任务。 |
 | 认领令牌 | claim token | `claimToken` | 每次认领生成的 UUID，用于拒绝过期进程写回。任务等待用户时作为这次确认的 `waitToken`。 |
 | 步骤检查点 | checkpoint | `step`、`state` | 一起持久化的下一步及其恢复数据，例如已经提交的转写任务 ID。 |

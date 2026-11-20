@@ -3,7 +3,9 @@
 import Link from 'next/link';
 import { useActionState } from 'react';
 import type { AuthFormState } from '@/lib/auth-form';
+import { Brand } from '../common/brand';
 import { Button } from '../ui/button';
+import { Card } from '../ui/card';
 import { Input } from '../ui/input';
 
 type Props = {
@@ -21,10 +23,10 @@ export function AuthForm({ mode, action, allowSignUp }: Props) {
 
   return (
     <main className="mx-auto flex w-full max-w-md flex-1 flex-col justify-center gap-4 px-6 py-12">
-      <Link className="text-meta text-muted-foreground self-start font-semibold" href="/">
-        PrepLoop 面试练习室
-      </Link>
-      <section className="rounded-card border-border bg-card border p-5">
+      <div className="self-start">
+        <Brand />
+      </div>
+      <Card>
         <h1 className="text-heading mb-6 font-semibold">{title}</h1>
         <form action={submit} className="flex flex-col gap-4">
           <div className="grid gap-1.5">
@@ -42,7 +44,7 @@ export function AuthForm({ mode, action, allowSignUp }: Props) {
               aria-describedby={emailError ? 'email-error' : undefined}
             />
             {emailError && (
-              <p id="email-error" role="alert" className="text-meta text-destructive">
+              <p id="email-error" role="alert" className="text-meta text-error-foreground">
                 {emailError}
               </p>
             )}
@@ -65,7 +67,7 @@ export function AuthForm({ mode, action, allowSignUp }: Props) {
               }
             />
             {passwordError ? (
-              <p id="password-error" role="alert" className="text-meta text-destructive">
+              <p id="password-error" role="alert" className="text-meta text-error-foreground">
                 {passwordError}
               </p>
             ) : (
@@ -77,11 +79,11 @@ export function AuthForm({ mode, action, allowSignUp }: Props) {
             )}
           </div>
           {state.message && (
-            <p role="alert" className="text-meta text-destructive">
+            <p role="alert" className="text-meta text-error-foreground">
               {state.message}
             </p>
           )}
-          <Button type="submit" disabled={pending}>
+          <Button type="submit" disabled={pending} aria-busy={pending}>
             {pending ? '提交中…' : title}
           </Button>
         </form>
@@ -89,14 +91,14 @@ export function AuthForm({ mode, action, allowSignUp }: Props) {
           <p className="text-meta text-muted-foreground mt-5">
             {registering ? '已有账户？' : '还没有账户？'}{' '}
             <Link
-              className="text-primary-soft-foreground underline underline-offset-4"
+              className="text-primary-soft-foreground inline-flex min-h-6 min-w-6 items-center underline underline-offset-4"
               href={registering ? '/login' : '/register'}
             >
               {registering ? '登录' : '注册账户'}
             </Link>
           </p>
         )}
-      </section>
+      </Card>
     </main>
   );
 }

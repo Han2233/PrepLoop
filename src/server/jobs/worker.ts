@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import type { AppDatabase } from '../db/client';
+import { logEvent } from '../logger';
 import type { ServiceContext } from '../services/context';
 import {
   claimNextJob,
@@ -110,7 +111,7 @@ export async function runWorker(db: AppDatabase, handlers: JobHandlers, signal: 
     try {
       if (await runNextJob(db, workerId, handlers)) continue;
     } catch {
-      console.warn('Job queue unavailable. Retrying.');
+      logEvent({ event: 'worker.unavailable' });
     }
     try {
       await delay(1000, undefined, { signal });

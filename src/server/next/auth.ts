@@ -2,9 +2,11 @@ import { parseSetCookieHeader, toCookieOptions } from 'better-auth/cookies';
 import { nextCookies } from 'better-auth/next-js';
 import { cookies, headers } from 'next/headers';
 import { redirect } from 'next/navigation';
+import { cache } from 'react';
 import { createAuth } from '../auth/create-auth';
 import { getDb } from '../db/client';
 import { requireAuthSettings } from '../env';
+import { AppError } from '../errors';
 import type { ServiceContext } from '../services/context';
 
 export { isSignUpOpen } from '../env';
@@ -32,7 +34,7 @@ export async function postAuthForm(
       body: JSON.stringify(body),
     }),
   );
-  if (response.status >= 500) throw new Error('Authentication service unavailable.');
+  if (response.status >= 500) throw new AppError('provider_error');
   const jar = await cookies();
   for (const header of response.headers.getSetCookie()) {
     for (const [name, attributes] of parseSetCookieHeader(header)) {
@@ -47,8 +49,8 @@ export async function getOwnerContext(requestHeaders: Headers): Promise<ServiceC
   return session ? { ownerId: session.user.id, db: getDb() } : null;
 }
 
-export async function requireOwner(): Promise<ServiceContext> {
+export const requireOwner = cache(async (): Promise<ServiceContext> => {
   const ctx = await getOwnerContext(await headers());
   if (!ctx) redirect('/login');
   return ctx;
-}
+});

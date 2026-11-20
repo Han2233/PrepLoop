@@ -250,6 +250,8 @@ LessonStep = { id, title, body /* Markdown */, diagram?: { kind: 'mermaid', code
 | 页面 | 路由 |
 | --- | --- |
 | 项目列表 | `/projects` |
+| 学习空间入口、面试记录入口 | `/learning`、`/interviews` |
+| 账户页 | `/account` |
 | 项目主页（资料、技能地图、准备清单、历次面试） | `/projects/[projectId]` |
 | 学习空间 | `/projects/[projectId]/lessons/[lessonId]` |
 | 模拟面试 | `/projects/[projectId]/interviews/[interviewId]` |
@@ -265,6 +267,8 @@ LessonStep = { id, title, body /* Markdown */, diagram?: { kind: 'mermaid', code
 
 - 业务错误使用带 `code` 的错误类（`not_found`、`forbidden`、`validation`、`conflict`、`provider_error`、`rate_limited`），在 route handler / server action 边界统一转换为 HTTP 状态和中文提示。
 - 服务端日志通过统一的 logger（结构化 JSON），不要在业务代码中散落 `console.log`；日志中不得输出 API key、完整简历或录音文字等敏感内容。
+
+应用自有的账户和媒体接口在边界将 `AppError` 转成 HTTP 状态、稳定的 `code` 和中文 `error`。未知异常返回通用服务错误。HEAD 保留状态和私有缓存头，响应体为空。账户表单复用同一套中文提示。结构化日志按事件选择字段，记录级别和时间，以及适用的操作名、错误码或已注册任务类型。
 
 ## 14 测试策略
 

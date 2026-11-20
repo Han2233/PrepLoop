@@ -8,7 +8,8 @@
  * never raw colors and never `dark:` color classes.
  */
 
-:root {
+:root,
+[data-preview-theme='light'] {
   color-scheme: light;
 
   --background: #fafafa;
@@ -36,6 +37,7 @@
   --selection-ring: #e0e7ff;
   --destructive: #dc2626;
   --destructive-foreground: #ffffff;
+  --error-foreground: #b91c1c;
   --success: #15803d;
 
   --status-unverified: #52525b;
@@ -69,64 +71,73 @@
   --radius: 0.75rem;
 }
 
+@utility dark-palette {
+  color-scheme: dark;
+
+  --background: #0b0b0f;
+  --foreground: #ededf0;
+  --card: #141419;
+  --card-foreground: #ededf0;
+  --popover: #141419;
+  --popover-foreground: #ededf0;
+  --muted: #1e1e25;
+  --muted-foreground: #b4b4bd;
+  --subtle-foreground: #8e8e99;
+  --border: #26262e;
+  --border-subtle: #1e1e25;
+  --input: #2e2e37;
+
+  --primary: #7c3aed;
+  --primary-foreground: #ffffff;
+  --primary-soft: #1a1726;
+  --primary-soft-foreground: #ddd6fe;
+  --secondary: #1e1e25;
+  --secondary-foreground: #ededf0;
+  --accent: #1e1e25;
+  --accent-foreground: #ededf0;
+  --ring: #a78bfa;
+  --selection-ring: #4c1d95;
+  --destructive: #dc2626;
+  --destructive-foreground: #ffffff;
+  --error-foreground: #fca5a5;
+  --success: #86efac;
+
+  --status-unverified: #c4c4cc;
+  --status-unverified-soft: #26262e;
+  --status-gap: #fdba74;
+  --status-gap-soft: #3b1d0b;
+  --status-studied: #93c5fd;
+  --status-studied-soft: #172036;
+  --status-retested: #86efac;
+  --status-retested-soft: #0f2a1a;
+
+  --issue-knowledge: #fdba74;
+  --issue-knowledge-soft: #3b1d0b;
+  --issue-expression: #93c5fd;
+  --issue-expression-soft: #172036;
+  --issue-detail: #5eead4;
+  --issue-detail-soft: #0b2b28;
+  --issue-context: #c4c4cc;
+  --issue-context-soft: #26262e;
+
+  --highlight: #2e2a17;
+  --highlight-active: #6b5a12;
+  --highlight-neutral: #23232a;
+  --highlight-neutral-active: #3a3a44;
+  --highlight-ring: #a78bfa;
+  --speaker-interviewer: #6b6b76;
+  --speaker-candidate: #8b5cf6;
+  --marker: #f59e0b;
+}
+
 @media (prefers-color-scheme: dark) {
   :root {
-    color-scheme: dark;
-
-    --background: #0b0b0f;
-    --foreground: #ededf0;
-    --card: #141419;
-    --card-foreground: #ededf0;
-    --popover: #141419;
-    --popover-foreground: #ededf0;
-    --muted: #1e1e25;
-    --muted-foreground: #b4b4bd;
-    --subtle-foreground: #8e8e99;
-    --border: #26262e;
-    --border-subtle: #1e1e25;
-    --input: #2e2e37;
-
-    --primary: #7c3aed;
-    --primary-foreground: #ffffff;
-    --primary-soft: #1a1726;
-    --primary-soft-foreground: #ddd6fe;
-    --secondary: #1e1e25;
-    --secondary-foreground: #ededf0;
-    --accent: #1e1e25;
-    --accent-foreground: #ededf0;
-    --ring: #a78bfa;
-    --selection-ring: #4c1d95;
-    --destructive: #dc2626;
-    --destructive-foreground: #ffffff;
-    --success: #86efac;
-
-    --status-unverified: #c4c4cc;
-    --status-unverified-soft: #26262e;
-    --status-gap: #fdba74;
-    --status-gap-soft: #3b1d0b;
-    --status-studied: #93c5fd;
-    --status-studied-soft: #172036;
-    --status-retested: #86efac;
-    --status-retested-soft: #0f2a1a;
-
-    --issue-knowledge: #fdba74;
-    --issue-knowledge-soft: #3b1d0b;
-    --issue-expression: #93c5fd;
-    --issue-expression-soft: #172036;
-    --issue-detail: #5eead4;
-    --issue-detail-soft: #0b2b28;
-    --issue-context: #c4c4cc;
-    --issue-context-soft: #26262e;
-
-    --highlight: #2e2a17;
-    --highlight-active: #6b5a12;
-    --highlight-neutral: #23232a;
-    --highlight-neutral-active: #3a3a44;
-    --highlight-ring: #a78bfa;
-    --speaker-interviewer: #6b6b76;
-    --speaker-candidate: #8b5cf6;
-    --marker: #f59e0b;
+    @apply dark-palette;
   }
+}
+
+[data-preview-theme='dark'] {
+  @apply dark-palette;
 }
 
 @theme inline {
@@ -155,6 +166,7 @@
   --color-selection-ring: var(--selection-ring);
   --color-destructive: var(--destructive);
   --color-destructive-foreground: var(--destructive-foreground);
+  --color-error-foreground: var(--error-foreground);
   --color-success: var(--success);
 
   --color-status-unverified: var(--status-unverified);

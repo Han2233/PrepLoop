@@ -1,4 +1,5 @@
 import { sql } from 'drizzle-orm';
+import { jobStatuses } from '../../../lib/job-status';
 import {
   check,
   index,
@@ -15,14 +16,7 @@ import type { JobData } from '../../jobs/types';
 import { idColumn, timestampColumns } from './columns';
 import { ownerIdColumn } from './users';
 
-export const jobStatus = pgEnum('job_status', [
-  'queued',
-  'running',
-  'awaiting_user',
-  'succeeded',
-  'failed',
-  'cancelled',
-]);
+export const jobStatus = pgEnum('job_status', jobStatuses);
 
 export const jobs = pgTable(
   'jobs',

@@ -1,20 +1,16 @@
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import type { ByteRange } from '../domain/byte-range';
+import { AppError } from '../errors';
 
 const uuid = '[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}';
 export const storageKeySchema = z
   .string()
   .regex(new RegExp('^' + uuid + '/' + uuid + '/' + uuid + '\\.[a-z0-9]{1,8}$'));
 
-export class UploadError extends Error {
-  constructor(
-    readonly code:
-      'too_large' | 'empty' | 'invalid_length' | 'unsupported_type' | 'consent_required',
-  ) {
-    super(code);
-  }
-}
+export class UploadError extends AppError<
+  'too_large' | 'empty' | 'invalid_length' | 'unsupported_type' | 'consent_required'
+> {}
 
 export interface PutOptions {
   maxBytes: number;

@@ -35,6 +35,7 @@
 | `--ring` | `ring-ring` | `#4F46E5` | `#A78BFA` | 键盘焦点环 |
 | `--selection-ring` | `ring-selection-ring` | `#E0E7FF` | `#4C1D95` | 选中卡片外圈 |
 | `--destructive` | `bg-destructive` | `#DC2626` | `#DC2626` | 删除等危险操作 |
+| `--error-foreground` | `text-error-foreground` | `#B91C1C` | `#FCA5A5` | 字段错误、失败原因与无效输入边框 |
 | `--success` | `text-success` | `#15803D` | `#86EFAC` | “已核验”等确认状态 |
 
 业务语义色（第 3 节使用），每组都有文字色和浅底色（`-soft`）：
@@ -189,6 +190,8 @@
 - 跟随系统设置（`prefers-color-scheme`），所有颜色通过变量自动切换。
 - 组件中**不要写 `dark:` 颜色类**；需要深浅色不同的地方，新增变量。
 - 首版不做手动切换；需要时改为 class 策略并新增切换按钮。
+
+开发时访问 `/dev/ui` 可以并排比较相同组件的两套主题，窄屏会纵向排列。示例区域用 `data-preview-theme` 复用全站变量。页面包含可切换的核验结果、原话定位、备注编辑、页面状态与后台任务状态。
 
 ## 9 可访问性与响应式
 
