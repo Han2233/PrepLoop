@@ -163,6 +163,9 @@ not_started ─► asking ─► awaiting_answer ─► deciding ─┬─► as
 
 - 学习规划 Agent 根据岗位配置、简历和 JD 规划考察方向与顺序（`interviews` 保存所用版本）。面试官可参考模板，也可根据岗位通用职责、JD 或当前回答直接提出新主问题。简历未提及的内容可作假设场景，询问个人经历时以候选人实际提供的信息为依据。详见 [出题约定](decisions/0006-interview-question-generation.md)。
 - `deciding` 时面试官 Agent 返回 `{ decision: 'follow_up' | 'next_question', question?, targetCriterionIds, rationale }`。程序检查：追问次数已达上限（默认 2）或问题已用完时强制换题/结束。
+- `createInterviewState(role, plan)` 接收顺序已定的考察方向，每项包含 `focus` 和可为空的 `skillIds`。计划长度决定主问题数。会话固定岗位、模板和评价规则版本。每次主问题只传入该方向对应的要点及最多 3 个参考模板。逐字复用已提供的模板才关联其 ID；原创问题和新话题允许没有模板或要点。
+- 调用方用 `advanceInterview` 开始、提交回答或放弃，用 `runInterviewStep` 执行待出题或待判断的一步。每步返回新的可序列化状态，保存后再发起下一步。模型失败时可从原状态重试。已接受的追问直接使用决策中保存的题面。每次模型调用可按 `invocationId`、`attempt` 和 `promptRef` 回溯。
+- 个人经历题的 `basis` 引文须来自简历或既有回答；追问的 `answerQuote` 须能在最近一次回答中逐字找到。面试页面只展示题面。到达上限时直接换题或结束，省去一次判断调用。决定记录区分程序动作与模型建议，并保留已有的内部理由及超限原因。最后一个方向也可追问，决定换题且计划已耗尽时才正常结束。用户放弃时保留已有问答。
 - 回答方式：文字，或录音（点击“回答完毕”后上传，转写后作为回答文本）。题目可用 TTS 播报。
 - 面试中不展示评价；面试结束后创建复盘任务。
 - 模拟面试同样产出 `transcript_revisions(kind='mock')` + `utterances` + `qa_items`，与外部录音共用后续流程。

@@ -1,0 +1,167 @@
+import { z } from 'zod';
+import type { InterviewDecision, MainQuestion } from '../agents/interviewer/schema';
+import type { RoleConfig } from '../content/role-config';
+
+const topicSchema = z.strictObject({
+  focus: z.string().trim().min(1),
+  skillIds: z.array(z.string()),
+});
+export type InterviewTopic = z.infer<typeof topicSchema>;
+export type InterviewStatus =
+  'not_started' | 'asking' | 'awaiting_answer' | 'deciding' | 'completed' | 'abandoned';
+export interface InterviewCall {
+  invocationId: string;
+  attempt: number;
+  promptRef: string;
+}
+interface DecisionRecord {
+  proposal: InterviewDecision | null;
+  call: InterviewCall | null;
+  applied: 'follow_up' | 'next_question' | 'completed';
+  override: 'follow_up_limit' | null;
+}
+export interface InterviewTurn extends MainQuestion {
+  seq: number;
+  parentSeq: number | null;
+  mainIndex: number;
+  followUpIndex: number;
+  call: InterviewCall;
+  answer: string | null;
+  decision: DecisionRecord | null;
+}
+export interface InterviewState {
+  status: InterviewStatus;
+  plan: InterviewTopic[];
+  roleId: string;
+  roleVersion: string;
+  questionsVersion: string;
+  rubricVersion: string;
+  maxFollowUps: number;
+  mainIndex: number;
+  followUpIndex: number;
+  turns: InterviewTurn[];
+}
+export function createInterviewState(
+  role: RoleConfig,
+  topics: readonly InterviewTopic[],
+): InterviewState {
+  const plan = z.array(topicSchema).parse(topics);
+  const skills = new Set(
+    role.skills.flatMap((area) => area.topics.filter((t) => !t.deprecated).map((t) => t.skillId)),
+  );
+  if (plan.some((topic) => topic.skillIds.some((id) => !skills.has(id))))
+    throw new Error('Unknown interview plan skill.');
+  return {
+    status: 'not_started',
+    plan,
+    roleId: role.roleId,
+    roleVersion: role.version,
+    questionsVersion: role.questionsVersion,
+    rubricVersion: role.rubricVersion,
+    maxFollowUps: Math.min(2, role.followUpPolicy.maxFollowUps),
+    mainIndex: 0,
+    followUpIndex: 0,
+    turns: [],
+  };
+}
+
+type InterviewEvent =
+  | { type: 'start' | 'abandon' | 'present_follow_up' | 'apply_limit' }
+  | { type: 'present_main'; draft: MainQuestion; call: InterviewCall }
+  | { type: 'answer'; text: string }
+  | { type: 'decision'; proposal: InterviewDecision; call: InterviewCall };
+
+/** Pure transitions. Only the program assigns question order, parentage and final actions. */
+export function advanceInterview(state: InterviewState, event: InterviewEvent): InterviewState {
+  const latest = state.turns.at(-1);
+  switch (event.type) {
+    case 'start':
+      if (state.status !== 'not_started') break;
+      return { ...state, status: state.plan.length ? 'asking' : 'completed' };
+    case 'abandon':
+      if (state.status === 'completed' || state.status === 'abandoned') return state;
+      return { ...state, status: 'abandoned' };
+    case 'present_main':
+    case 'present_follow_up': {
+      if (state.status !== 'asking') break;
+      let draft: MainQuestion;
+      let call: InterviewCall;
+      if (event.type === 'present_main') {
+        if (state.followUpIndex !== 0) break;
+        draft = event.draft;
+        call = event.call;
+      } else {
+        const recorded = latest?.decision;
+        if (
+          !state.followUpIndex ||
+          recorded?.applied !== 'follow_up' ||
+          recorded.proposal?.decision !== 'follow_up' ||
+          !recorded.call
+        )
+          break;
+        const { question, targetCriterionIds, answerQuote } = recorded.proposal;
+        draft = {
+          question,
+          targetCriterionIds,
+          questionTemplateId: null,
+          basis: { source: 'answer', quote: answerQuote },
+        };
+        call = recorded.call;
+      }
+      const seq = state.turns.length + 1;
+      const turn: InterviewTurn = {
+        ...draft,
+        call,
+        seq,
+        parentSeq: state.followUpIndex ? seq - state.followUpIndex : null,
+        mainIndex: state.mainIndex,
+        followUpIndex: state.followUpIndex,
+        answer: null,
+        decision: null,
+      };
+      return { ...state, status: 'awaiting_answer', turns: [...state.turns, turn] };
+    }
+    case 'answer':
+      if (state.status !== 'awaiting_answer' || !latest) break;
+      if (!event.text.trim() || event.text.includes('\0'))
+        throw new Error('Expected a nonempty answer.');
+      return {
+        ...state,
+        status: 'deciding',
+        turns: [...state.turns.slice(0, -1), { ...latest, answer: event.text }],
+      };
+    case 'apply_limit':
+    case 'decision': {
+      if (state.status !== 'deciding' || !latest) break;
+      const atLimit = state.followUpIndex >= state.maxFollowUps;
+      if (event.type === 'apply_limit' && !atLimit) break;
+      const proposal = event.type === 'decision' ? event.proposal : null;
+      const followUp = proposal?.decision === 'follow_up' && !atLimit;
+      const lastTopic = state.mainIndex + 1 === state.plan.length;
+      const whenMovingOn = lastTopic ? 'completed' : 'next_question';
+      const applied = followUp ? 'follow_up' : whenMovingOn;
+      const decision: DecisionRecord = {
+        proposal,
+        call: event.type === 'decision' ? event.call : null,
+        applied,
+        override: atLimit && proposal?.decision !== 'next_question' ? 'follow_up_limit' : null,
+      };
+      const turns = [...state.turns.slice(0, -1), { ...latest, decision }];
+      switch (applied) {
+        case 'follow_up':
+          return { ...state, turns, status: 'asking', followUpIndex: state.followUpIndex + 1 };
+        case 'next_question':
+          return {
+            ...state,
+            turns,
+            status: 'asking',
+            mainIndex: state.mainIndex + 1,
+            followUpIndex: 0,
+          };
+        case 'completed':
+          return { ...state, turns, status: 'completed' };
+      }
+    }
+  }
+  throw new Error('Invalid interview transition: ' + state.status + ' / ' + event.type);
+}

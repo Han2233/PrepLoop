@@ -1,0 +1,175 @@
+import { expect, it, vi } from 'vitest';
+import { FakeLLM, type FakeScripts } from '../ai/fake';
+import { createModelAdapter } from '../ai/model';
+import { loadRoleConfig } from '../content/load-role-config';
+import {
+  advanceInterview,
+  createInterviewState,
+  type InterviewState,
+} from '../domain/interview-state';
+import { runInterviewStep } from './interview-step';
+
+const role = await loadRoleConfig('backend');
+const documents = { resume: '我维护排班表。', job_description: '参与服务可靠性建设。' };
+const plan = [
+  { focus: '重复通知', skillIds: ['backend.api.idempotency'] },
+  { focus: '服务可观测性', skillIds: [] },
+];
+const start = () => advanceInterview(createInterviewState(role, plan), { type: 'start' });
+const main = {
+  question: '假设一条通知发了两次，收件服务怎样处理？',
+  questionTemplateId: null,
+  basis: null,
+  targetCriterionIds: [],
+};
+const second = { ...main, question: '假设大量请求突然变慢，你会先观察什么？' };
+const next = { decision: 'next_question', targetCriterionIds: [], rationale: '转向下一题。' };
+const follow = (question: string) => ({
+  decision: 'follow_up',
+  question,
+  answerQuote: '请求标识',
+  targetCriterionIds: [],
+  rationale: '核实请求标识的使用方式。',
+});
+const reply = (output: unknown) => ({ content: JSON.stringify(output) });
+function harness(scripts: FakeScripts = {}) {
+  const llm = new FakeLLM(scripts);
+  const calls = vi.spyOn(llm, 'complete');
+  const ctx = { evalRunId: 'unit', recordCall: vi.fn() };
+  const generate = createModelAdapter(llm, 'fake').generateStructured;
+  const step = (state: InterviewState) =>
+    runInterviewStep(state, role, documents, ctx, undefined, generate);
+  return { step, calls, ctx, generate };
+}
+it('runs a novel question outside the resume, two grounded follow-ups, a forced switch and a final answer', async () => {
+  const { step, calls } = harness({
+    'interview.question': [reply(main), reply(second)],
+    'interview.follow_up': [
+      reply(follow('这个标识由谁生成？')),
+      reply(follow('重试时怎样使用同一个标识？')),
+      reply(next),
+    ],
+  });
+  let state = await step(start());
+  for (let i = 0; i < 3; i++) {
+    state = advanceInterview(state, { type: 'answer', text: '我会使用请求标识。' });
+    state = await step(state);
+    state = await step(state);
+  }
+  expect(state.turns.map((t) => t.question)).toEqual([
+    main.question,
+    '这个标识由谁生成？',
+    '重试时怎样使用同一个标识？',
+    second.question,
+  ]);
+  expect(state.turns[2]?.decision).toMatchObject({
+    proposal: null,
+    call: null,
+    applied: 'next_question',
+    override: 'follow_up_limit',
+  });
+  expect(state.turns.at(-1)).toMatchObject({
+    parentSeq: null,
+    questionTemplateId: null,
+    followUpIndex: 0,
+  });
+  state = await step(advanceInterview(state, { type: 'answer', text: '看耗时分布。' }));
+  expect(state.status).toBe('completed');
+  expect(calls.mock.calls.map(([r]) => r.purpose)).toEqual([
+    'interview.question',
+    'interview.follow_up',
+    'interview.follow_up',
+    'interview.question',
+    'interview.follow_up',
+  ]);
+  const [lastRequest] = calls.mock.calls[3]!;
+  const input = JSON.parse(lastRequest.messages[0]!.content);
+  expect(input.templates).toEqual([]);
+  expect(input.history).toHaveLength(3);
+  expect(input.history[2].answer).toBe('我会使用请求标识。');
+});
+it('retries a failed main question from the saved switch without re-asking or re-judging the previous turn', async () => {
+  const { step, calls } = harness({
+    'interview.question': [reply(main), { fail: true }, reply(second)],
+    'interview.follow_up': [reply(next)],
+  });
+  const first = await step(start());
+  const checkpoint = await step(advanceInterview(first, { type: 'answer', text: '用请求标识。' }));
+  await expect(step(checkpoint)).rejects.toMatchObject({ code: 'provider_error' });
+  const resumed = await step(checkpoint);
+  expect(resumed.turns).toHaveLength(2);
+  expect(calls.mock.calls.filter(([r]) => r.purpose === 'interview.follow_up')).toHaveLength(1);
+});
+it.each(['backend', 'ai_app'] as const)(
+  'runs the offline path using role-specific references for %s',
+  async (roleId) => {
+    const config = await loadRoleConfig(roleId);
+    const template = config.questionTemplates[0]!;
+    const { ctx, generate, calls } = harness();
+    const state = advanceInterview(
+      createInterviewState(config, [{ focus: '按岗位练习', skillIds: template.skillIds }]),
+      { type: 'start' },
+    );
+    const asking = await runInterviewStep(state, config, documents, ctx, undefined, generate);
+    expect(asking.turns[0]?.questionTemplateId).toBe(template.questionTemplateId);
+    expect(asking.turns[0]?.question).toBe(template.prompt);
+    const inputs = JSON.parse(calls.mock.calls[0]![0].messages[0]!.content);
+    expect(inputs.rules).toEqual(config.followUpPolicy.rules);
+    expect(inputs.templates.length).toBeLessThan(config.questionTemplates.length);
+    expect(inputs.criteria).toEqual(
+      expect.arrayContaining([expect.objectContaining({ criterionId: template.criterionIds[0] })]),
+    );
+  },
+);
+it('does not call the model for a terminal state, a changed role snapshot, or a cancelled request', async () => {
+  const { ctx, generate, calls } = harness();
+  await expect(
+    runInterviewStep(
+      advanceInterview(start(), { type: 'abandon' }),
+      role,
+      documents,
+      ctx,
+      undefined,
+      generate,
+    ),
+  ).rejects.toThrow(/pending/);
+  await expect(
+    runInterviewStep(
+      start(),
+      { ...role, rubricVersion: 'changed' },
+      documents,
+      ctx,
+      undefined,
+      generate,
+    ),
+  ).rejects.toThrow(/original/);
+  await expect(
+    runInterviewStep(start(), role, documents, ctx, AbortSignal.abort(), generate),
+  ).rejects.toThrow();
+  expect(calls).not.toHaveBeenCalled();
+});
+
+it('finishes the final topic locally when the last permitted answer arrives', async () => {
+  const config = { ...role, followUpPolicy: { ...role.followUpPolicy, maxFollowUps: 0 } };
+  const { ctx, generate, calls } = harness({
+    'interview.question': [reply(main)],
+    'interview.follow_up': [{ fail: true }],
+  });
+  const state = advanceInterview(createInterviewState(config, [plan[0]!]), { type: 'start' });
+  const asked = await runInterviewStep(state, config, documents, ctx, undefined, generate);
+  const done = await runInterviewStep(
+    advanceInterview(asked, { type: 'answer', text: '用请求标识。' }),
+    config,
+    documents,
+    ctx,
+    undefined,
+    generate,
+  );
+  expect(done.status).toBe('completed');
+  expect(done.turns[0]?.decision).toMatchObject({
+    call: null,
+    proposal: null,
+    override: 'follow_up_limit',
+  });
+  expect(calls).toHaveBeenCalledTimes(1);
+});
