@@ -7,6 +7,7 @@
 ## 1 通用约定
 
 - 主键：`id uuid`，默认 `gen_random_uuid()`。内容类 ID（技能、评价要点、卡片、段落）用文本 slug，不建外键表。
+- 岗位配置的 `role.yaml.version` 对应 `role_config_version`，`rubric.yaml.rubricVersion` 对应 `rubric_version`。文件格式和版本更新约定见 [岗位配置说明](../content/README.md)。
 - 用户数据表用 `ownerIdColumn()` 定义 `owner_id uuid not null`（引用 `users.id`），并在表上建立以 `owner_id` 开头的索引。
 - 时间：`created_at` / `updated_at` 使用 `timestamptz`，默认取数据库当前时间。通过 Drizzle 更新记录时，`updated_at` 自动刷新。音频位置使用整数毫秒 `start_ms` / `end_ms`。
 - 枚举：用 `text` + 应用层 zod 校验（或 Postgres enum），取值必须与 [glossary.md](glossary.md) 一致。

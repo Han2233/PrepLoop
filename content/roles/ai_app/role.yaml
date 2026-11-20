@@ -1,0 +1,17 @@
+roleId: ai_app
+name: AI 应用开发
+version: '0.1.0'
+skills:
+  - areaId: rag
+    title: 检索增强生成
+    topics:
+      - skillId: ai_app.rag.retrieval
+        title: 检索结果诊断
+followUpPolicy:
+  maxFollowUps: 2
+  rules:
+    - when: 回答提出要调整模型，但还没有检查检索到的资料。
+      ask: 你会在这次请求的检索结果里找什么证据？
+lessonRequirements:
+  - 并排展示一个问题和两段检索结果，让学习者指出哪一段支持回答。
+  - 用同一个问题分别练习辨别证据缺失与证据未被采用。

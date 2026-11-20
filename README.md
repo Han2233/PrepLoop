@@ -60,7 +60,8 @@ pnpm dev                       # http://localhost:3000
 | `pnpm dev` | 本地开发 |
 | `pnpm worker` | 启动后台任务进程 |
 | `pnpm build` / `pnpm start` | 生产构建与运行 |
-| `pnpm check` | 格式检查、lint、类型检查和测试 |
+| `pnpm content:check` | 校验岗位配置中的技能、问题、评价要点及其引用，并打印各岗位摘要 |
+| `pnpm check` | 格式检查、lint、类型检查、岗位内容校验和测试 |
 | `pnpm test` | 运行测试 |
 | `pnpm test:jobs:postgres` | 在已迁移的 PostgreSQL 上用两个独立连接验证任务认领和恢复，结束时清理本次测试记录 |
 | `pnpm db:generate` / `pnpm db:migrate` | 生成与应用数据库迁移 |

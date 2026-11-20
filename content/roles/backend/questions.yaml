@@ -1,0 +1,9 @@
+version: '0.1.0'
+questionTemplates:
+  - questionTemplateId: backend.q.cache-invalidation
+    prompt: 商品资料存放在数据库中，查询时会使用缓存。更新商品资料时，你会怎样安排数据库写入和缓存失效？为什么？
+    skillIds:
+      - backend.cache.invalidation
+    criterionIds:
+      - backend.cache.invalidation.order
+      - backend.cache.invalidation.stale-read

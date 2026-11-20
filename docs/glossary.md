@@ -14,10 +14,10 @@
 | 服务上下文 | service context | `ServiceContext` | 服务端传给用例的 `ownerId` 与数据库连接 |
 | 准备项目 | project | `projects` | 用户为一个目标岗位建立的准备空间 |
 | 岗位方向 | role | `RoleId` | 首版：`backend`、`ai_app` |
-| 岗位配置 | role config | `RoleConfig` | `content/roles/<roleId>/`，带 `version` |
+| 岗位配置 | role config | `RoleConfig` | `content/roles/<roleId>/` 三份文件组成的配置，`version` 对应业务记录的 `roleConfigVersion` |
 | 技能 / 知识点 | skill | `skillId` | 例：`backend.cache.invalidation` |
 | 技能目录 | skill catalog | `RoleConfig.skills` | 岗位配置中的技能树 |
-| 问题模板 | question template | `questionTemplateId` | 岗位配置中的主问题模板 |
+| 问题模板 | question template | `questionTemplateId` | 主问题模板。整个模板集的版本为 `RoleConfig.questionsVersion` |
 | 追问规则 | follow-up policy | `FollowUpPolicy` | 默认每个主问题最多 2 次追问 |
 | 评价要点 | criterion | `criterionId` | 一条可判断的考察点，例：`backend.cache.invalidation.consistency` |
 | 评价规则 | rubric | `rubricVersion` | 一组评价要点及其版本 |

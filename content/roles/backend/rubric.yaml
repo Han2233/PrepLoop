@@ -1,0 +1,8 @@
+rubricVersion: '0.1.0'
+criteria:
+  - criterionId: backend.cache.invalidation.order
+    skillId: backend.cache.invalidation
+    description: 回答说明了数据库写入与缓存失效的先后顺序。
+  - criterionId: backend.cache.invalidation.stale-read
+    skillId: backend.cache.invalidation
+    description: 回答举出一种与所选顺序相符、会使请求读到旧值的时序。

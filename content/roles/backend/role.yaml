@@ -1,0 +1,17 @@
+roleId: backend
+name: 后端开发
+version: '0.1.0'
+skills:
+  - areaId: cache
+    title: 缓存
+    topics:
+      - skillId: backend.cache.invalidation
+        title: 缓存失效
+followUpPolicy:
+  maxFollowUps: 2
+  rules:
+    - when: 回答只给出了操作顺序，尚未解释理由。
+      ask: 在你选择的顺序下，并发读取可能看到哪一版商品资料？
+lessonRequirements:
+  - 用一张读写顺序图标出数据库、缓存和读取请求。
+  - 给出一种读写交错，让学习者判断请求读到了哪一版资料。

@@ -1,0 +1,9 @@
+version: '0.1.0'
+questionTemplates:
+  - questionTemplateId: ai_app.q.retrieval-diagnosis
+    prompt: 一个检索增强问答系统给出了错误答案。你会怎样用这次请求的检索结果判断下一步该排查哪里？
+    skillIds:
+      - ai_app.rag.retrieval
+    criterionIds:
+      - ai_app.rag.retrieval.support
+      - ai_app.rag.retrieval.attribution

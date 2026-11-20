@@ -1,0 +1,8 @@
+rubricVersion: '0.1.0'
+criteria:
+  - criterionId: ai_app.rag.retrieval.support
+    skillId: ai_app.rag.retrieval
+    description: 回答说明了如何检查召回片段是否包含回答该问题所需的信息。
+  - criterionId: ai_app.rag.retrieval.attribution
+    skillId: ai_app.rag.retrieval
+    description: 回答区分了未召回所需证据与已召回证据但生成答案未采用两种情况。
