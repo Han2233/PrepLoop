@@ -138,6 +138,8 @@
 | 项目场景 | project scenario | `projectScenario` | 两个案例使用相同场景时，与其相连的问题家族一同划分 |
 | 回答类别 | answer category | `answerCategory` | 可选的人工分类：`correct`、`partially_correct`、`factual_error`、`insufficient_context`，与模型输入分开存放 |
 | 标准标注 | gold annotation | `eval/data/annotations/` | 预期要点、回答证据、能否判断 |
+| 独立标注模板 | annotation worksheet | `sheetSchema` | 每位标注者各自领取一份；`points: null` 表示尚未填写，空数组表示已确认无要点 |
+| 标注一致性 | inter-annotator agreement | `agreement` / `kappa` | 比较同一要点的“能否判断”，同时列出单方要点、待对齐要点及证据分歧 |
 | 隐藏事实单 | hidden fact sheet | `eval/data/hidden-facts/` | 追问评测中候选人的真实经历 |
 | 实验条件 | condition | `EvalCondition` | `direct_llm`、`review_pipeline`；追问评测 `direct_interviewer`、`interview_pipeline` |
 | 冻结配置 | frozen config | `eval/frozen/` | 正式实验前固定的模型、参数、提示词、资料哈希 |

@@ -22,10 +22,18 @@ export interface Dataset {
   plan?: SplitPlan;
 }
 
-function checkEvidence(path: string, annotation: Annotation, dataset: Dataset) {
-  const entry = dataset.cases.get(annotation.caseId);
-  if (!entry) throw new Error(path + ' — 标注找不到对应案例 ' + annotation.caseId);
-  const { answer, context } = entry.data.input;
+export async function readCaseFile(filename: string, caseId: string) {
+  const data = await readJson(filename, evalCaseSchema);
+  if (data.caseId !== caseId) throw new Error(filename + ' — 文件名与案例 ID 不一致');
+  return data;
+}
+
+export function checkAnnotationEvidence(
+  path: string,
+  annotation: Annotation,
+  example: Pick<EvalCase, 'input'>,
+) {
+  const { answer, context } = example.input;
   const utterances = new Map(
     context.filter((u) => u.speakerRole === 'candidate').map((u) => [u.utteranceId, u.text]),
   );
@@ -61,8 +69,7 @@ export async function loadDataset(root: string, scratch = false): Promise<Datase
     const final = /^annotations\/final\/([^/]+)\.json$/.exec(path);
     const fact = /^hidden-facts\/([^/]+)\.json$/.exec(path);
     if (item) {
-      const data = await readJson(filename, evalCaseSchema);
-      if (data.caseId !== item[2]) throw new Error(path + ' — 文件名与案例 ID 不一致');
+      const data = await readCaseFile(filename, item[2]!);
       if (dataset.cases.has(data.caseId)) throw new Error(path + ' — 重复的案例 ID ' + data.caseId);
       dataset.cases.set(data.caseId, { data, split: item[1] === 'dev' ? 'dev' : 'test' });
     } else if (raw || final) {
@@ -114,7 +121,11 @@ export async function loadDataset(root: string, scratch = false): Promise<Datase
       }
     }
   }
-  for (const { path, data } of dataset.annotations) checkEvidence(path, data, dataset);
+  for (const { path, data } of dataset.annotations) {
+    const entry = dataset.cases.get(data.caseId);
+    if (!entry) throw new Error(path + ' — 标注找不到对应案例 ' + data.caseId);
+    checkAnnotationEvidence(path, data, entry.data);
+  }
   for (const fact of dataset.facts.values()) {
     if (!dataset.cases.has(fact.caseId))
       throw new Error('隐藏事实单 ' + fact.scenarioId + ' 找不到案例 ' + fact.caseId);

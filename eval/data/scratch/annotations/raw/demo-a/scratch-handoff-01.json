@@ -1,0 +1,58 @@
+{
+  "caseId": "scratch-handoff-01",
+  "annotatorId": "demo-a",
+  "points": [
+    {
+      "pointId": "batch",
+      "expectedPoint": "能否确定核对了批次号",
+      "judgeable": true,
+      "evidence": [
+        {
+          "utteranceId": "answer",
+          "charStart": 1,
+          "charEnd": 7,
+          "quote": "核对了批次号"
+        }
+      ]
+    },
+    {
+      "pointId": "rows",
+      "expectedPoint": "能否确定核对了行数",
+      "judgeable": true,
+      "evidence": [
+        {
+          "utteranceId": "answer",
+          "charStart": 8,
+          "charEnd": 10,
+          "quote": "行数"
+        }
+      ]
+    },
+    {
+      "pointId": "owner",
+      "expectedPoint": "能否确定具体复查人",
+      "judgeable": false,
+      "evidence": [
+        {
+          "utteranceId": "answer",
+          "charStart": 19,
+          "charEnd": 29,
+          "quote": "复查由谁负责还没确定"
+        }
+      ]
+    },
+    {
+      "pointId": "review",
+      "expectedPoint": "能否确定差异已被复查",
+      "judgeable": true,
+      "evidence": [
+        {
+          "utteranceId": "answer",
+          "charStart": 11,
+          "charEnd": 18,
+          "quote": "把差异记在表里"
+        }
+      ]
+    }
+  ]
+}

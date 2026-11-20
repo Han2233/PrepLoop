@@ -25,6 +25,7 @@
     "eval:validate": "tsx eval/cli.ts validate",
     "eval:split": "tsx eval/cli.ts split",
     "eval:leakage": "tsx eval/cli.ts leakage",
+    "eval:annotate": "tsx eval/annotations/cli.ts",
     "check": "pnpm format:check && pnpm lint && pnpm typecheck && pnpm content:check && pnpm eval:validate && pnpm test",
     "db:up": "docker compose up -d --wait postgres",
     "db:down": "docker compose stop postgres",

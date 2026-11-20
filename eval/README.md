@@ -19,6 +19,39 @@ eval/
   runs/          运行结果；只有 runs/formal/ 提交到 git
 ```
 
+## 在本地浏览器查看标注报告
+
+在项目根目录运行 `pnpm eval:annotate demo`，打开 [本机标注一致性报告](http://127.0.0.1:7616/)。端口被占用时可传 `--port 7617`。演示仅监听本机，读取 `scratch-handoff-01`，生成两份独立空白模板，再把两份已知的调试填写结果经真实导入和统计流程生成报告。可以展开一致要点、查看分歧两侧的原话，也可以下载各自的空白模板。关闭命令即可停止演示。
+
+该调试案例的 4 个共同可比要点中，双方有 3 个对“能否判断”意见一致，一致率为 75%，Cohen’s κ 为 0.500。另有 1 个要点只有一方列出。报告共列出 2 个待复核要点。[调试案例](data/scratch/cases/dev/scratch-handoff-01.json) · [调试填写甲](data/scratch/annotations/raw/demo-a/scratch-handoff-01.json) · [调试填写乙](data/scratch/annotations/raw/demo-b/scratch-handoff-01.json)
+
+### 导出、独立填写与导入
+
+下面用同一份调试案例演练。命令可在 Windows、macOS 和 Linux 的项目根目录运行。
+
+```bash
+pnpm eval:annotate export first .data/annotations/first.json --scratch --case scratch-handoff-01
+pnpm eval:annotate export second .data/annotations/second.json --scratch --case scratch-handoff-01
+```
+
+各人只领取自己的一份。模板含岗位、案例 ID、虚构简历、JD、问题、回答和上下文，初始 `points` 为 `null`。人工填写后，每个要点有 `pointId`、`expectedPoint`、布尔值 `judgeable` 和原话数组 `evidence`；评价规则 `criterionId` 与问题类型 `issueType` 可选。原话使用下文说明的 UTF-16 区间。暂未填写保留 `null`，确认本例无要点时填 `[]`。调试时可以把上面调试原件的 `points` 数组分别复制到两份模板中，保留各自的身份与原始材料。
+
+```bash
+pnpm eval:annotate import first .data/annotations/first.json --scratch --case scratch-handoff-01
+pnpm eval:annotate import second .data/annotations/second.json --scratch --case scratch-handoff-01
+pnpm --silent eval:annotate report first second --scratch --case scratch-handoff-01 --html .data/annotations/comparison.html
+```
+
+导入前核对整批案例的清单、源材料、标注人、要点 ID 和候选人原话。通过后，每个案例单独保存到所选数据目录的 `annotations/raw/<annotatorId>/<caseId>.json`。相同记录重复导入会跳过，与已有记录不同会报出文件位置并保留原件。导出文件和 HTML 报告使用新文件名，以保留先前填写或导出的版本。用浏览器直接打开生成的 `.data/annotations/comparison.html` 即可离线查看，命令的标准输出同时提供 JSON。
+
+省略 `--case` 处理整个所选集合，默认是 `--split dev`，可选择 `--split test`。省略 `--scratch` 时读取人工维护的正式数据，导入时使用与导出相同的范围。调试和正式模板的来源标记会在导入时核对。正式标注由人独立填写，最终裁决仍由人保存到 `annotations/final/`。
+
+### 一致性怎样计算
+
+- 先按案例 ID 找到双方均已提交的原始标注，再按同一案例内的 `pointId` 对照。两人可以事先约定中性的标识；工具不会根据行号或近似文字推断两个要点相同。当双方都给出了规则 ID，两者必须一致；缺少共同规则时，预期要点文字需一致才能自动配对。同名但对应关系不清的记录单列待复核。
+- 逐要点一致率的分母为可配对的要点数，分子为双方对 `judgeable` 给出同一布尔判断的数量。Cohen’s κ = (pₒ − pₑ) / (1 − pₑ)，pₒ 为上述一致率，pₑ 由两位标注者各自“可判断”和“不可判断”的占比计算。没有可比要点时两项均显示“不可计算”，pₑ = 1 时 κ 显示“不可计算”。[Cohen’s κ 的定义](https://scikit-learn.org/stable/modules/generated/sklearn.metrics.cohen_kappa_score.html)
+- 单方要点、缺交案例和无法确认对应关系的数量另外展示。即使双方判断相同，表述、规则引用、问题类型或证据片段不同也会进入复核清单。仅调换相同证据片段的排列顺序不构成分歧。两人均提交空数组的案例计为双人已提交，并贡献零个可比要点。
+
 ## 复现一次泄漏拦截
 
 在仓库根目录运行 `pnpm eval:validate`。这个只读命令先检查案例、标注、隐藏事实单、划分清单、冻结配置和运行记录，再扫描产品材料。CI 通过 `pnpm check` 执行同一命令。输出分别列出正式案例和 scratch 案例的数量。

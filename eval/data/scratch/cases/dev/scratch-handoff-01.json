@@ -1,0 +1,13 @@
+{
+  "caseId": "scratch-handoff-01",
+  "roleId": "backend",
+  "questionFamily": "scratch-annotation",
+  "projectScenario": "scratch-file-handoff",
+  "input": {
+    "resume": "标注工具的虚构交接练习。",
+    "jobDescription": "记录模拟文件的交接过程。",
+    "question": "交接文件时，你核对了什么？差异是如何记录和复查的？",
+    "answer": "我核对了批次号和行数，把差异记在表里。复查由谁负责还没确定。",
+    "context": []
+  }
+}
