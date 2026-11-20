@@ -2,6 +2,7 @@ import { BookOpen, ChevronRight, ListChecks } from 'lucide-react';
 import Link from 'next/link';
 import { JobProgress } from '@/components/common/job-progress';
 import { ChecklistEvidence } from '@/components/projects/checklist-evidence';
+import { EvidenceDisclosure } from '@/components/projects/evidence-disclosure';
 import { AnswerQuote } from '@/components/skills/answer-quote';
 import { PreparationButton, RefreshPreparation } from '@/components/projects/preparation-controls';
 import { SkillStatusBadge } from '@/components/skills/skill-status-badge';
@@ -69,18 +70,13 @@ function ChecklistItems({
           {item.progress.status === 'demonstrated' && (
             <AnswerQuote quote={item.progress.answer.quote} />
           )}
-          <details className="text-meta text-muted-foreground">
-            <summary className="hover:text-foreground min-h-6 w-fit cursor-pointer">
-              查看依据（{item.evidence.length}）
-            </summary>
-            <div className="mt-2 grid gap-2">
-              <ChecklistEvidence
-                projectId={projectId}
-                versions={checklist}
-                evidence={item.evidence}
-              />
-            </div>
-          </details>
+          <EvidenceDisclosure count={item.evidence.length} skillTitle={item.skillTitle}>
+            <ChecklistEvidence
+              projectId={projectId}
+              versions={checklist}
+              evidence={item.evidence}
+            />
+          </EvidenceDisclosure>
           {item.reference && (
             <a
               href={item.reference.sourceUrl}

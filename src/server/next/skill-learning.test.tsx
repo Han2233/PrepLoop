@@ -26,7 +26,10 @@ it('prints the supporting answer on the checklist and connects the learning entr
     skillTitle: '多步写入与回滚',
     priority: 'high' as const,
     reason: '说明两次写入的事务边界。',
-    evidence: [{ source: 'job_description' as const, quote: '事务', charStart: 0, charEnd: 2 }],
+    evidence: [
+      { source: 'job_description' as const, quote: '事务', charStart: 0, charEnd: 2 },
+      { source: 'resume' as const, quote: '预约', charStart: 2, charEnd: 4 },
+    ],
     reference: null,
   };
   const progress = { status: 'demonstrated' as const, answer };
@@ -54,6 +57,14 @@ it('prints the supporting answer on the checklist and connects the learning entr
   expect(list).toContain('已展现');
   expect(list).toContain('回答原话');
   expect(list).toContain(quote);
+  const panelId = list.match(/aria-expanded="false" aria-controls="([^"]+)"/)?.[1];
+  expect(panelId).toBeTruthy();
+  expect(list).toContain('id="' + panelId + '"');
+  expect(list).toContain('查看 2 条依据');
+  expect(list).toContain('aria-label="岗位描述 V1 · 查看原文"');
+  expect(list).toContain(
+    '/documents/resume?version=' + versions.resumeId + '&amp;start=2&amp;end=4#source-excerpt',
+  );
   vi.mocked(skillLearningView).mockResolvedValue({
     projectTitle: '测试项目',
     item,
