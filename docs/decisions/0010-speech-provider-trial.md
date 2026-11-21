@@ -1,12 +1,12 @@
 # ADR-0010 中文面试的录音转写与播题试验
 
-- 状态：Q2 已接受，Q3 待定
+- 状态：转写已确定（Q2），播题音色待挑（Q3）
 - 日期：2026-11-21
 - 相关：M4-01、[语音服务待决项](../open-questions.md)
 
 ## 决定
 
-负责人确认首版录音转写采用百炼北京区 Paraformer-v2。Qwen3-TTS-Flash 已生成 Cherry 播题样例，负责人希望再选音色，播题服务与默认音色保留为待决。三个异步任务都完成了，返回的 14 个转写片段都有起止时间。两段录音分出了两个人，一段把两人都标成了同一个人。站内录制的单题回答可以沿用面试流程已知的发言角色。外部录音的说话人编号需要用户核对，再把发言当作候选人的评价证据。
+负责人确认首版录音转写采用百炼北京区 Paraformer-v2。Qwen3-TTS-Flash 已用 Cherry 生成播题样例。其他候选一并记录，播题服务与默认音色留待后续确认。三个异步任务都完成了，返回的 14 个转写片段都有起止时间。两段录音分出了两个人，一段把两人都标成了同一个人。站内录制的单题回答可以沿用面试流程已知的发言角色。外部录音的说话人编号需要用户核对，再把发言当作候选人的评价证据。
 
 百炼在这批音频的英语术语命中率略低于两个本地候选。选用它转写是因为接口能完成异步转写与分段，按量价格低，首版也无需自行部署语音模型。网站正式接入在 M4-02、M4-03。
 
@@ -44,7 +44,18 @@
 
 用同一道中文题测试「如果 Redis 缓存失效，大量请求同时打到 MySQL，你会如何保护数据库？」。百炼 Qwen3-TTS-Flash（Cherry）实际返回 6.64 秒、24 kHz 的单声道 WAV。实测返回头带流式占位长度，下载后根据实际 PCM 字节数修正，保留原始音频采样。本地 SenseVoice 回听转写复原了中文句子，两个技术名词写成 readdis 和 mysqR；听感及英语读音留给负责人试听。macOS 普通话 Tingting 用同一句生成了 7.11 秒的本地对照，适合开发机试听。浏览器的系统音色随平台而异。
 
-下一轮先对比沉稳男声 Andre 与温和女声 Maia 的官方演示。官方示例使用厂商文案，选出偏好的音色后再用同一道技术题验证。 [Andre 试听](https://help-static-aliyun-doc.aliyuncs.com/file-manage-files/zh-CN/20251120/hhfogy/Andre.wav) · [Maia 试听](https://help-static-aliyun-doc.aliyuncs.com/file-manage-files/zh-CN/20251120/fewawx/Maia.wav) · [音色表](https://help.aliyun.com/zh/model-studio/qwen-tts-voice-list)
+### 播题音色候选（待挑）
+
+以下四种音色均可用普通话和英语播报。表内是百炼提供的示例录音，Cherry 另有上文记录的 PrepLoop 实测样例。[官方音色表](https://help.aliyun.com/zh/model-studio/qwen-tts-voice-list)
+
+| 音色 | 声音特点 | 官方试听 |
+| --- | --- | --- |
+| Cherry（芊悦） | 明快、亲切的女声 | [听 Cherry](https://help-static-aliyun-doc.aliyuncs.com/file-manage-files/zh-CN/20250211/tixcef/cherry.wav) |
+| Maia（四月） | 语气温和的女声 | [听 Maia](https://help-static-aliyun-doc.aliyuncs.com/file-manage-files/zh-CN/20251120/fewawx/Maia.wav) |
+| Andre（安德雷） | 自然、沉稳的男声 | [听 Andre](https://help-static-aliyun-doc.aliyuncs.com/file-manage-files/zh-CN/20251120/hhfogy/Andre.wav) |
+| Neil（阿闻） | 咬字清晰、带新闻播报感的男声 | [听 Neil](https://help-static-aliyun-doc.aliyuncs.com/file-manage-files/zh-CN/20251120/ucmfkt/Neil.wav) |
+
+### 试跑成本
 
 | 候选 | 试验情况 | 挂牌价格（2026-11-21） |
 | --- | --- | --- |
