@@ -1,10 +1,12 @@
 import { randomUUID } from 'node:crypto';
-import { and, eq, isNotNull } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNotNull, isNull } from 'drizzle-orm';
 import type { ReviewResult } from '../../pipelines/review';
 import type { ServiceContext } from '../../services/context';
 import {
   findings,
   interviews,
+  learningTasks,
+  projects,
   qaItems,
   reviewItems,
   reviews,
@@ -12,6 +14,49 @@ import {
   transcriptRevisions,
   utterances,
 } from '../schema';
+import { newestReport } from './interviews';
+
+export function listPendingReviewActions(ctx: ServiceContext) {
+  const { db, ownerId } = ctx;
+  return db
+    .select({
+      findingId: findings.id,
+      reviewId: findings.reviewId,
+      projectId: projects.id,
+      projectTitle: projects.title,
+      interviewedAt: interviews.startedAt,
+      activity: learningTasks.activity,
+      instruction: learningTasks.instruction,
+    })
+    .from(interviews)
+    .innerJoin(projects, and(eq(projects.id, interviews.projectId), eq(projects.ownerId, ownerId)))
+    .innerJoin(
+      findings,
+      and(
+        eq(findings.reviewId, newestReport(ctx, interviews.projectId, interviews.id)),
+        eq(findings.ownerId, ownerId),
+        eq(findings.stage, 'verified'),
+        inArray(findings.verdict, ['keep', 'revise']),
+      ),
+    )
+    .innerJoin(
+      learningTasks,
+      and(
+        eq(learningTasks.originFindingId, findings.id),
+        eq(learningTasks.ownerId, ownerId),
+        eq(learningTasks.projectId, projects.id),
+      ),
+    )
+    .where(
+      and(
+        eq(interviews.ownerId, ownerId),
+        isNull(projects.archivedAt),
+        eq(learningTasks.origin, 'finding'),
+        eq(learningTasks.status, 'pending'),
+      ),
+    )
+    .orderBy(desc(interviews.startedAt), learningTasks.createdAt, learningTasks.id);
+}
 
 export async function readReviewArchive(
   { db, ownerId }: ServiceContext,

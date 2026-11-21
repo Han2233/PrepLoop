@@ -32,7 +32,12 @@ import { enqueueJob } from './jobs';
 import { createProject } from './projects';
 import { saveProjectDocument } from './project-documents';
 import { createReviewHandler } from './review-job';
-import { queueReview, readCompletedReview, reviewJobType } from './reviews';
+import {
+  listPendingReviewActions,
+  queueReview,
+  readCompletedReview,
+  reviewJobType,
+} from './reviews';
 
 async function archive(db: AppDatabase) {
   const [owner, outsider] = await db
@@ -50,8 +55,9 @@ async function archive(db: AppDatabase) {
     title: '归档测试',
     roleId: 'backend',
   });
-  const resumeId = randomUUID(),
-    interviewId = randomUUID();
+  const resumeId = randomUUID();
+  // Seed the interview with the index-plan topic, which has a reference for the knowledge action.
+  const interviewId = '00000000-3590-465c-8394-a32bd309b726';
   await saveProjectDocument(ctx, projectId, 'resume', resumeId, {
     mode: 'text',
     text: '合成简历初版',
@@ -70,7 +76,10 @@ async function archive(db: AppDatabase) {
   ]);
   const step = () => runNextJob(db, 'interview', steps);
   await step();
-  const answers = ['我会先核对输入，再提交。', '我会比较两个样本的结果。'];
+  const answers = [
+    '我会先核对输入。我认为 EXPLAIN ANALYZE 不会实际执行查询。',
+    '我会比较两个样本的结果。',
+  ];
   for (const [i, answer] of answers.entries()) {
     await submitInterviewAnswer(ctx, projectId, interviewId, i + 1, answer);
     await step();
@@ -120,6 +129,23 @@ databaseTest(
       ...gap,
       evidence: [{ utteranceId: first.answerUtteranceIds[0], quote: '没有说过的片段' }],
     };
+    const knowledge = {
+      ...gap,
+      issueType: 'knowledge_gap',
+      claim: '回答把 EXPLAIN ANALYZE 当成了只估算的操作。',
+      passageIds: ['card.backend.measure-query-plan#p1'],
+      suggestion: '对照执行计划资料，说明何时会实际执行查询。',
+    };
+    const details = {
+      ...gap,
+      issueType: 'missing_project_detail',
+      suggestion: '补充你负责的步骤。',
+    };
+    const context = {
+      ...gap,
+      issueType: 'insufficient_context',
+      suggestion: '说明这里指哪一种输入。',
+    };
     await db
       .update(jobs)
       .set({
@@ -130,7 +156,11 @@ databaseTest(
       .where(eq(jobs.id, job.id));
     const fake = new FakeLLM({
       'review.generate': [
-        { content: JSON.stringify({ findings: [proposal, gap, invalid, gap] }) },
+        {
+          content: JSON.stringify({
+            findings: [proposal, knowledge, invalid, gap, knowledge, details, context],
+          }),
+        },
         { fail: true },
       ],
       'review.verify': [
@@ -141,6 +171,9 @@ databaseTest(
               { draftId: 2, verdict: 'revise', replacement: gap, reason: '收窄范围。' },
               { draftId: 3, verdict: 'keep', reason: '待程序核对。' },
               { draftId: 4, verdict: 'withdraw', reason: '与前项重复。' },
+              { draftId: 5, verdict: 'keep', reason: '实际执行行为与回答有出入。' },
+              { draftId: 6, verdict: 'keep', reason: '需补充个人分工。' },
+              { draftId: 7, verdict: 'keep', reason: '指代需澄清。' },
             ],
           }),
         },
@@ -175,6 +208,7 @@ databaseTest(
     expect(await readCompletedReview(ctx, source.projectId, reserved!.id)).toBeNull();
     expect(await reviewDetail(ctx, source.projectId, reserved!.id)).toBeNull();
     expect(await db.select().from(learningTasks)).toHaveLength(0);
+    expect(await listPendingReviewActions(ctx)).toEqual([]);
     expect(await db.select().from(skillObservations)).toHaveLength(0);
     expect(JSON.parse(drafts[0]!)).toMatchObject({
       documents: { resume: '合成简历初版' },
@@ -218,7 +252,7 @@ databaseTest(
         expect.objectContaining({ criterionId: criterion.criterionId }),
       ]),
     });
-    expect(completed?.findings).toHaveLength(8);
+    expect(completed?.findings).toHaveLength(14);
     const verified = completed!.findings.filter((f) => f.stage === 'verified');
     for (const row of verified)
       expect(completed?.findings.find((f) => f.id === row.draftFindingId)?.stage).toBe('draft');
@@ -229,7 +263,7 @@ databaseTest(
       validationErrors: expect.arrayContaining(['evidence[0]:quote_not_found']),
     });
     const effects = await db.select().from(skillObservations);
-    expect(effects).toHaveLength(2);
+    expect(effects).toHaveLength(5);
     expect(effects.find((o) => o.kind === 'answer_evidence')).toMatchObject({
       sourceId: first.answerUtteranceIds[0],
       answeredAt: expect.any(Date),
@@ -240,18 +274,30 @@ databaseTest(
         charEnd: answers[0]!.length,
       },
     });
-    expect(effects.find((o) => o.kind === 'finding')).toMatchObject({
+    expect(effects.find((o) => o.kind === 'finding' && o.verdict === 'revise')).toMatchObject({
       verdict: 'revise',
       sourceId: verified.find((f) => f.verdict === 'revise')!.id,
     });
-    expect(await db.select().from(learningTasks)).toMatchObject([
-      {
-        activity: 're_answer',
-        instruction: gap.suggestion,
-        status: 'pending',
-        originFindingId: verified.find((f) => f.verdict === 'revise')!.id,
-      },
-    ]);
+    const tasks = await listPendingReviewActions(ctx);
+    expect(tasks).toHaveLength(4);
+    for (const [draftId, activity, instruction] of [
+      [2, 're_answer', gap.suggestion],
+      [5, 'learn', knowledge.suggestion],
+      [6, 'supply_facts', details.suggestion],
+      [7, 'clarify', context.suggestion],
+    ] as const) {
+      const findingId = verified.find((f) => f.decision?.draftId === draftId)!.id;
+      expect(tasks).toContainEqual(
+        expect.objectContaining({
+          projectId: source.projectId,
+          reviewId: reserved!.id,
+          findingId,
+          activity,
+          instruction,
+        }),
+      );
+    }
+    expect(await listPendingReviewActions(other)).toEqual([]);
     const detail = await reviewDetail(ctx, source.projectId, reserved!.id);
     expect(detail?.questions.map((q) => [q.main, q.followUp, q.answered])).toEqual([
       [1, 0, true],
@@ -264,6 +310,9 @@ databaseTest(
       'revise',
       'insufficient_evidence',
       'withdraw',
+      'keep',
+      'keep',
+      'keep',
     ]);
     expect(feedback[0]!.criterion).toBe(criterion.description);
     expect(feedback[0]!.evidence[0]).toMatchObject({
@@ -294,13 +343,34 @@ databaseTest(
     await run(offline.generateStructured);
     expect(drafts).toHaveLength(3);
     expect(await db.select().from(reviews)).toHaveLength(1);
-    expect(await db.select().from(learningTasks)).toHaveLength(1);
-    expect(await db.select().from(skillObservations)).toHaveLength(2);
+    expect(await db.select().from(learningTasks)).toHaveLength(4);
+    expect(await db.select().from(skillObservations)).toHaveLength(5);
     expect(
       (await db.select().from(jobs).where(eq(jobs.type, reviewJobType))).map(
         (j) => j.state.reviewId,
       ),
     ).toEqual([reserved!.id, reserved!.id]);
+    // A replacement can complete without retaining any of the previous report's actions.
+    const replacementId = randomUUID();
+    await db.insert(reviews).values({
+      ...reserved!,
+      id: replacementId,
+      idempotencyKey: randomUUID(),
+      status: 'generating',
+      completedAt: null,
+    });
+    expect(await listPendingReviewActions(ctx)).toEqual(tasks);
+    await db
+      .update(reviews)
+      .set({
+        status: 'completed',
+        completedAt: new Date(completed!.report.completedAt!.getTime() + 1),
+      })
+      .where(eq(reviews.id, replacementId));
+    expect(await listPendingReviewActions(ctx)).toEqual([]);
+    expect((await readCompletedReview(ctx, source.projectId, reserved!.id))?.findings).toHaveLength(
+      14,
+    );
   },
 );
 

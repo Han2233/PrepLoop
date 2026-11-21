@@ -6,7 +6,7 @@ import { jobs } from '../db/schema';
 import type { ServiceContext } from './context';
 import { enqueueJob } from './jobs';
 
-export { readCompletedReview } from '../db/repositories/reviews';
+export { listPendingReviewActions, readCompletedReview } from '../db/repositories/reviews';
 
 export const reviewJobType = 'review.generate';
 export const reviewPayload = interviewIds.extend({

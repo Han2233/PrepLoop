@@ -26,7 +26,7 @@ export async function readInterview(
   return row;
 }
 
-function newestReport(
+export function newestReport(
   ctx: ServiceContext,
   projectId: string | typeof interviews.projectId,
   interviewId: string | typeof interviews.id,
