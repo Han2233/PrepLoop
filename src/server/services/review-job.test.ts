@@ -149,6 +149,7 @@ databaseTest(
     const knowledge = {
       ...gap,
       issueType: 'knowledge_gap',
+      mistakenQuote: 'EXPLAIN ANALYZE 不会实际执行查询',
       claim: '回答把 EXPLAIN ANALYZE 当成了只估算的操作。',
       passageIds: ['card.backend.measure-query-plan#p1'],
       suggestion: '对照执行计划资料，说明何时会实际执行查询。',

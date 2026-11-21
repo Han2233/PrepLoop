@@ -13,6 +13,7 @@ export interface ReportFinding {
   skill: string | null;
   criterion: string | null;
   criterionId?: string | null;
+  demonstration?: { premise: string; steps: string; result: string };
   evidence: AnswerEvidence[];
   sources: { id: string; title: string; url: string; text: string }[];
   reason: string | null;

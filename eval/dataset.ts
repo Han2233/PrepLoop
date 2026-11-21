@@ -15,6 +15,7 @@ import {
   type Split,
   type SplitPlan,
 } from './schemas/case';
+import { reviewSmokeSamples } from './schemas/review-smoke';
 import { checkAssignments, checkFormalTextPlan } from './split';
 
 export interface Dataset {
@@ -102,6 +103,8 @@ export async function loadDataset(root: string, scratch = false): Promise<Datase
       dataset.facts.set(data.scenarioId, data);
     } else if (path === 'splits.json') {
       dataset.plan = await readJson(filename, splitPlanSchema);
+    } else if (scratch && path === 'review-calibration.json') {
+      await readJson(filename, reviewSmokeSamples);
     } else if (scratch && path === 'split-index.json') {
       await readJson(filename, caseIndexSchema);
     } else {

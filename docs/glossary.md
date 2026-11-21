@@ -75,6 +75,7 @@
 | 回答证据 | evidence | `EvidenceSpan` | `utteranceId` + 字符区间 + 原话；可推导音频范围 |
 | 判断依据 | grounds | `finding.criterionId` + `references` | 评价要点 + 卡片段落 |
 | 核验 | verification | `VerificationVerdict` | `keep`、`revise`、`withdraw`、`insufficient_evidence` |
+| 用例推演 | demonstration | `finding.demonstration` | 特定题设下可以逐步核对的反例或计算。核验员独立复算，报告在评价依据中展示。 |
 | 问题类型 | issue type | `IssueType` | `knowledge_gap`、`unclear_expression`、`missing_project_detail`、`insufficient_context` |
 | 后续行动 | next action | `NextActionType` | `learn`、`re_answer`、`supply_facts`、`clarify` |
 | 学习任务 | learning task | `learning_tasks` | `origin`：`checklist`、`finding`。复盘生成的任务初始状态为 `pending`（待处理） |

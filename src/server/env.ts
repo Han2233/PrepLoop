@@ -26,7 +26,7 @@ const envSchema = z
     DEEPSEEK_API_KEY: z.string().optional(),
     DEEPSEEK_BASE_URL: z.url().default('https://api.deepseek.com'),
     DEEPSEEK_MODEL: z.string().min(1).default('deepseek-flash'),
-    DEEPSEEK_REVIEW_MAX_TOKENS: z.coerce.number().int().positive().default(4096),
+    DEEPSEEK_REVIEW_MAX_TOKENS: z.coerce.number().int().positive().default(16384),
 
     // The speech setting selects ASR; production TTS is still pending.
     DASHSCOPE_WORKSPACE_ID: z

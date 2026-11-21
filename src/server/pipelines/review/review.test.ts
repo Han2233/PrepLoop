@@ -44,13 +44,19 @@ const proposal: ReviewProposal = {
   skillId,
   criterionId: skillId + '.outcome',
   issueType: 'knowledge_gap',
+  mistakenQuote: quote,
   claim: '回答认为已提交的第一次写入也会回滚。',
   evidence: [{ utteranceId: 'a', quote }],
   passageIds: [passageId],
   suggestion: '分别列出两次提交的结果。',
 };
 const keep = { draftId: 1, verdict: 'keep', reason: '引文支持该判断。' };
-function exercise(findings: ReviewProposal[], decisions: unknown[], source = input) {
+function exercise(
+  findings: ReviewProposal[],
+  decisions: unknown[],
+  source = input,
+  sourceCards = cards,
+) {
   const fake = new FakeLLM({
     'review.generate': [{ content: JSON.stringify({ findings }) }],
     'review.verify': [{ content: JSON.stringify({ decisions }) }],
@@ -60,7 +66,7 @@ function exercise(findings: ReviewProposal[], decisions: unknown[], source = inp
   const result = runReview(
     source,
     role,
-    cards,
+    sourceCards,
     { evalRunId: 'unit', recordCall },
     undefined,
     createModelAdapter(fake, 'fake').generateStructured,
@@ -327,7 +333,7 @@ it('grounds follow-up feedback in the new question and permits a different skill
 
 it('requires a cited incorrect assertion from the current answer for a follow-up knowledge error', async () => {
   const followUp = { ...input, followUpIndex: 1 };
-  const anchored = { ...proposal, questionQuote: question };
+  const anchored = { ...proposal, questionQuote: question, mistakenQuote: undefined };
   const documented = { ...anchored, mistakenQuote: quote };
   const unsupported = { ...anchored, mistakenQuote: '无依据的说法' };
   const report = await exercise(
@@ -347,4 +353,70 @@ it('requires a cited incorrect assertion from the current answer for a follow-up
   });
   const main = await exercise([{ ...proposal, mistakenQuote: '没有引用的说法' }], [keep]).result;
   expect(main.verified[0]?.validationErrors).toContain('missing_cited_incorrect_statement');
+});
+
+const demonstration = {
+  premise: '两次独立提交，初始余额各为十。',
+  steps: '第一笔扣一并提交，余额为九；第二笔加一后单独回滚。',
+  result: '前一笔保持九，后一笔恢复十，故两边没有同时恢复。',
+};
+const derived = { ...proposal, passageIds: [], questionQuote: question, demonstration };
+const replay = '重算两笔的归属：第一次提交后为九和十，回滚第二笔只撤销加一。';
+
+it('accepts a self-contained demonstration only after independent replay and archives its origin', async () => {
+  for (const decision of [
+    { ...keep, replay },
+    { ...keep, verdict: 'revise', replacement: derived, replay },
+  ]) {
+    const report = await exercise([derived], [decision], input, []).result;
+    expect(report.verified[0]).toMatchObject({
+      finding: { demonstration, mistakenQuote: quote, references: [] },
+      decision: { replay },
+      nextAction: { type: 'learn' },
+    });
+  }
+});
+it('withholds unsupported or unconfirmed demonstrations even when the verifier votes keep', async () => {
+  for (const [candidate, decision, error] of [
+    [derived, keep, 'missing_independent_replay'],
+    [{ ...derived, demonstration: undefined }, { ...keep, replay }, 'missing_knowledge_reference'],
+    [
+      { ...derived, questionQuote: 'other question' },
+      { ...keep, replay },
+      'question_quote_not_in_target',
+    ],
+    [
+      { ...derived, mistakenQuote: undefined },
+      { ...keep, replay },
+      'missing_cited_incorrect_statement',
+    ],
+    [{ ...derived, passageIds: ['invented'] }, { ...keep, replay }, 'passageIds[0]:not_retrieved'],
+    [
+      { ...derived, issueType: 'unclear_expression' as const },
+      keep,
+      'demonstration_issue_mismatch',
+    ],
+  ] as const) {
+    const report = await exercise(
+      [{ ...candidate, passageIds: [...candidate.passageIds] }],
+      [decision],
+      input,
+      [],
+    ).result;
+    expect(report.verified[0]).toMatchObject({
+      verdict: 'insufficient_evidence',
+      finding: null,
+      nextAction: null,
+      validationErrors: expect.arrayContaining([error]),
+    });
+  }
+});
+it('does not inherit a replay when a replacement introduces a new demonstration', async () => {
+  const report = await exercise([proposal], [{ ...keep, verdict: 'revise', replacement: derived }])
+    .result;
+  expect(report.verified[0]).toMatchObject({
+    verdict: 'insufficient_evidence',
+    finding: null,
+    validationErrors: ['missing_independent_replay'],
+  });
 });

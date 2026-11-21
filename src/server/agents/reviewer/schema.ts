@@ -11,6 +11,7 @@ export const proposalSchema = z.strictObject({
   claim: text,
   questionQuote: quote.optional(),
   mistakenQuote: quote.optional(),
+  demonstration: z.strictObject({ premise: text, steps: text, result: text }).optional(),
   evidence: z.array(z.strictObject({ utteranceId: text, quote })),
   passageIds: z.array(text),
   suggestion: text.nullable(),
@@ -30,8 +31,13 @@ const decision = z.strictObject({ draftId: z.int().positive(), reason: text });
 export const verificationSchema = z.strictObject({
   decisions: z.array(
     z.discriminatedUnion('verdict', [
-      decision.extend({ verdict: z.enum(['keep', 'withdraw', 'insufficient_evidence']) }),
-      decision.extend({ verdict: z.literal('revise'), replacement: proposalSchema }),
+      decision.extend({ verdict: z.literal('keep'), replay: text.optional() }),
+      decision.extend({ verdict: z.enum(['withdraw', 'insufficient_evidence']) }),
+      decision.extend({
+        verdict: z.literal('revise'),
+        replacement: proposalSchema,
+        replay: text.optional(),
+      }),
     ]),
   ),
 });

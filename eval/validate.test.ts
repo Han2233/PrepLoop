@@ -187,3 +187,24 @@ disk(
   },
   15000,
 );
+
+disk(
+  'validates product smoke inputs only in scratch and excludes them from experiment counts',
+  async ({ root }) => {
+    const filename = 'review-calibration.json';
+    const row = {
+      id: 'demo',
+      role: '测试岗位',
+      topic: '边界',
+      criterion: '能说明边界',
+      question: '边界在哪？',
+      answer: '这里。',
+      prior: null,
+    };
+    await put(root, filename, [row]);
+    expect((await loadDataset(root, true)).cases.size).toBe(0);
+    await expect(loadDataset(root)).rejects.toThrow('未识别的位置');
+    await put(root, filename, [row, row]);
+    await expect(loadDataset(root, true)).rejects.toThrow('重复');
+  },
+);

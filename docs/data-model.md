@@ -80,7 +80,7 @@
 | `review_items` | `owner_id`, `review_id`, `revision_id`, `qa_item_id`, `status`, `criteria`, `retrieval_snapshot`, `calls` | 同一问答在一份报告中只保存一次。归档本题评价要点原文、检索结果，以及生成和核验各自实际使用的模型、参数、PromptRef、调用标识和用量。没有候选人回答时调用列表为空。 |
 | `findings` | `owner_id`, `review_id`, `qa_item_id`, `stage`, `draft_finding_id?`, `proposal?`, `decision?`, `finding?`, `validation_errors`, `verdict?`, `verdict_reason?`, `next_action?` | 草稿保留模型原始提案，核验行关联本题的草稿并保留原始裁决。通过引用校验的判断存入 `finding`，含技能、评价要点、原话字符区间、段落版本和建议。撤回、证据不足的核验行没有有效判断。 |
 
-追问的有效判断自复盘提示词第 4 版起还记录 `questionQuote` 与 `questionUtteranceId`，对应本轮面试官题干。第 5 版起，追问的知识错误还要求 `mistakenQuote` 对应本轮回答证据中的具体错误说法。旧报告按生成时的字段读取。
+追问的有效判断自复盘提示词第 4 版起还记录 `questionQuote` 与 `questionUtteranceId`，对应本轮面试官题干。第 5 版起，追问的知识错误还要求 `mistakenQuote` 对应本轮回答证据中的具体错误说法。第 7 版起主问题的知识错误也要记录本轮错误原话。可独立推导的知识错误可以在 finding JSON 保存 `demonstration`（题设、步骤、结果），并记录本轮题干引文；核验 decision 里的 `replay` 保存独立复算。此时外部段落引用可为空。旧报告按生成时的字段读取。
 
 每题的两阶段判断与检查点一起提交。最后一题完成后，报告状态、学习任务与技能观察在同一事务发布。业务查询只返回 `completed` 报告。正向观察使用本题候选人的发言 ID，问题观察和后续任务使用核验条目 ID，二者都保留可回查的来源。
 

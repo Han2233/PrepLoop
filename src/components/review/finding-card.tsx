@@ -108,6 +108,16 @@ export function FindingCard({
                 <p className="text-meta mt-1">{entry.criterion}</p>
               </div>
             )}
+            {entry.demonstration && (
+              <div className="rounded-item bg-muted grid gap-2 p-3">
+                <h5 className="text-caption text-muted-foreground font-medium">
+                  用例推演 · AI 核验
+                </h5>
+                <p className="text-meta wrap-anywhere">{entry.demonstration.premise}</p>
+                <p className="text-meta wrap-anywhere">{entry.demonstration.steps}</p>
+                <p className="text-meta font-medium wrap-anywhere">{entry.demonstration.result}</p>
+              </div>
+            )}
             {entry.sources.map((s) => (
               <blockquote key={s.id} className="rounded-item bg-muted grid gap-2 p-3">
                 <p className="text-meta wrap-anywhere">{s.text}</p>

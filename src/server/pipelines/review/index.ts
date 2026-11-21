@@ -65,16 +65,24 @@ export async function runReview(
     const checked =
       decision.verdict === 'revise' ? validateFinding(context, decision.replacement) : original;
     const accepted = decision.verdict === 'keep' || decision.verdict === 'revise';
-    const verdict = accepted && !checked.finding ? 'insufficient_evidence' : decision.verdict;
-    const finding = accepted ? checked.finding : null;
+    const missingReplay = accepted && checked.finding?.demonstration && !decision.replay;
+    const validationErrors = missingReplay
+      ? [...checked.validationErrors, 'missing_independent_replay']
+      : checked.validationErrors;
+    const finding = accepted && !validationErrors.length ? checked.finding : null;
+    const verdict = accepted && !finding ? 'insufficient_evidence' : decision.verdict;
     const type = reviewAction(verdict, finding?.issueType ?? null);
     return {
       draftId: original.draftId,
       decision,
       verdict,
-      reason: accepted && !finding ? '引用校验未通过，无法确认这条判断。' : decision.reason,
+      reason: missingReplay
+        ? '缺少反例的独立复算，无法确认这条判断。'
+        : accepted && !finding
+          ? '引用校验未通过，无法确认这条判断。'
+          : decision.reason,
       finding,
-      validationErrors: checked.validationErrors,
+      validationErrors,
       nextAction: type && finding ? { type, instruction: finding.suggestion! } : null,
     };
   });
