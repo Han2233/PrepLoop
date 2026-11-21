@@ -1,0 +1,204 @@
+'use client';
+
+import { MessageCircle, Send } from 'lucide-react';
+import { useRouter } from 'next/navigation';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
+import {
+  classroomCitationNumbers,
+  chatEvent,
+  type ChatEvent,
+  type ClassroomMessage,
+  type CourseTarget,
+} from '@/lib/classroom';
+import { lessonPath } from '@/lib/lesson';
+import { Button } from '../ui/button';
+import { Card } from '../ui/card';
+
+async function consumeReply(response: Response, receive: (event: ChatEvent) => void) {
+  if (!response.ok || !response.body) throw new Error('unavailable');
+  const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+  let buffer = '',
+    saved = false;
+  try {
+    for (;;) {
+      const chunk = await reader.read();
+      if (chunk.done) break;
+      buffer += chunk.value;
+      const frames = buffer.split('\n');
+      buffer = frames.pop() ?? '';
+      for (const frame of frames) {
+        const event = chatEvent.parse(JSON.parse(frame));
+        receive(event);
+        saved ||= event.kind === 'saved';
+      }
+    }
+    if (!saved || buffer) throw new Error('incomplete');
+  } finally {
+    reader.releaseLock();
+  }
+}
+
+export function ClassroomChat({
+  target,
+  stepId,
+  chapters,
+  initial,
+  sources,
+}: {
+  target: CourseTarget;
+  stepId: string;
+  chapters: { id: string; title: string }[];
+  initial: ClassroomMessage[];
+  sources: { passageId: string; number: number }[];
+}) {
+  const router = useRouter();
+  const [local, setLocal] = useState<ClassroomMessage[]>([]);
+  const [draft, setDraft] = useState('');
+  const [streaming, setStreaming] = useState<string | null>(null);
+  const [error, setError] = useState('');
+  const request = useRef<AbortController | null>(null);
+  const retry = useRef<{ question: string; turnId: string } | null>(null);
+  useEffect(() => () => request.current?.abort(), []);
+  const stored = new Set(initial.map((m) => m.turnId));
+  const history = [...initial, ...local.filter((m) => !stored.has(m.turnId))];
+
+  async function send(e: FormEvent) {
+    e.preventDefault();
+    const question = draft.trim();
+    if (!question || request.current) return;
+    const turnId =
+      retry.current?.question === question ? retry.current.turnId : crypto.randomUUID();
+    retry.current = { question, turnId };
+    const control = new AbortController();
+    request.current = control;
+    setStreaming('');
+    setError('');
+    try {
+      const response = await fetch(
+        '/api' + lessonPath(target.projectId, target.lessonId) + '/chat',
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ stepId, turnId, question }),
+          signal: control.signal,
+        },
+      );
+      await consumeReply(response, (event) => {
+        if (event.kind === 'delta') {
+          setStreaming((text) => (text ?? '') + event.text);
+          return;
+        }
+        setLocal((old) => [
+          ...old.filter((m) => m.turnId !== turnId),
+          { turnId, stepId, role: 'user', content: question, citedPassageIds: [] },
+          {
+            turnId,
+            stepId,
+            role: 'assistant',
+            content: event.text,
+            citedPassageIds: event.citedPassageIds,
+          },
+        ]);
+      });
+      setDraft('');
+      retry.current = null;
+      router.refresh();
+    } catch {
+      if (!control.signal.aborted) setError('这次答疑未能确认保存，可以重新发送。');
+    } finally {
+      request.current = null;
+      setStreaming(null);
+    }
+  }
+
+  return (
+    <Card id="classroom" className="grid scroll-mt-4 gap-4">
+      <h2 className="text-title flex items-center gap-2 font-semibold">
+        <MessageCircle aria-hidden className="text-primary-soft-foreground size-5" />
+        课堂问答
+      </h2>
+      {history.length > 0 && (
+        <ol aria-label="问答记录" className="grid gap-3">
+          {history.map((m) => (
+            <li
+              key={m.turnId + m.role}
+              className={
+                m.role === 'user' ? 'bg-muted rounded-item grid gap-1 p-3' : 'grid gap-1 px-3 pb-2'
+              }
+            >
+              <p className="text-caption text-muted-foreground">
+                {m.role === 'user'
+                  ? '你 · ' + (chapters.find((s) => s.id === m.stepId)?.title ?? '本课')
+                  : '课堂助教'}
+              </p>
+              <p className="text-body leading-relaxed wrap-anywhere whitespace-pre-line">
+                {m.content}
+              </p>
+              {m.role === 'assistant' && <MessageSources message={m} sources={sources} />}
+            </li>
+          ))}
+        </ol>
+      )}
+      <form onSubmit={send} className="grid gap-2">
+        <label htmlFor="classroom-question" className="text-meta font-medium">
+          问问这一课
+        </label>
+        <textarea
+          id="classroom-question"
+          rows={2}
+          maxLength={1600}
+          disabled={streaming !== null}
+          value={draft}
+          onChange={(e) => setDraft(e.target.value)}
+          placeholder="哪个步骤还想再听一个例子？"
+          className="border-input bg-background text-body w-full resize-y rounded-lg border px-3 py-2"
+        />
+        <Button
+          type="submit"
+          size="sm"
+          className="justify-self-end"
+          disabled={streaming !== null || !draft.trim()}
+        >
+          <Send aria-hidden />
+          {streaming !== null ? '正在回答…' : '发送问题'}
+        </Button>
+      </form>
+      {streaming !== null && (
+        <div className="bg-muted rounded-item grid gap-1 p-3">
+          <p role="status" className="text-caption text-muted-foreground">
+            助教正在回答
+          </p>
+          <p className="text-body wrap-anywhere whitespace-pre-line">{streaming}</p>
+        </div>
+      )}
+      {error && (
+        <p role="alert" className="text-meta text-error-foreground">
+          {error}
+        </p>
+      )}
+    </Card>
+  );
+}
+
+function MessageSources({
+  message,
+  sources,
+}: {
+  message: ClassroomMessage;
+  sources: { passageId: string; number: number }[];
+}) {
+  const numbers = new Set(classroomCitationNumbers(message.content));
+  const used = sources.filter(
+    (s) => message.citedPassageIds.includes(s.passageId) || numbers.has(String(s.number)),
+  );
+  if (!used.length) return null;
+  return (
+    <div className="text-caption text-primary-soft-foreground flex flex-wrap gap-3">
+      {used.map((s) => (
+        <a key={s.passageId} href={'#source-' + s.number} className="underline underline-offset-2">
+          查看资料 {s.number}
+        </a>
+      ))}
+    </div>
+  );
+}

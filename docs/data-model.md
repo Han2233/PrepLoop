@@ -91,9 +91,8 @@
 | `learning_tasks` | `owner_id`, `project_id`, `skill_id`, `origin`(`checklist`/`finding`), `origin_finding_id?`, `activity`(`learn`/`re_answer`/`supply_facts`/`clarify`), `status`, `retake_interview_id?` | 复盘发布时每条有后续行动的反馈生成一个 `pending` 任务，保存 `instruction`。短课通过 `lessons.learning_task_id` 回查这项任务。 |
 | `lessons` | `owner_id`, `project_id`, `skill_id`, `learning_task_id?`, `source`, `role_config_version`, `content`, `retrieval`, `prompt_ref`, `model`, `idempotency_key` | 完成时写入，ID 与后台任务相同。任务状态由 `jobs` 保存。来源为技能或复盘反馈，来源任务的复合外键核对账户与项目。JSON 正文包含每步和整课引用的段落 ID、随堂题和课后练习，`retrieval` 保存当时的检索快照。账户内幂等键唯一。 |
 | `lesson_step_answers` | `owner_id`, `lesson_id`, `step_id`, `response` | 每位学员在每个有随堂题的步骤保留最近一次提交。复合外键限制课程归属，重复提交更新同一行。选择题须匹配原有选项，简答题须有正文。 |
-| `lesson_messages` | `owner_id`, `lesson_id`, `role`(`user`/`assistant`), `content`, `cited_passage_ids text[]` | 课堂问答 |
-| `practice_items` | `lesson_id`, `kind`, `prompt`, `options jsonb?`, `answer jsonb?`, `explanation` | |
-| `practice_attempts` | `owner_id`, `practice_item_id`, `response`, `is_correct?`, `feedback` | |
+| `lesson_messages` | `owner_id`, `lesson_id`, `turn_id`, `step_id`, `role`, `content`, `cited_passage_ids text[]`, `created_at` | 一轮问答共享 turn ID，用户问题与助教完整回答一次写入。引用按课程快照校验。以账户、课程、轮次和角色为主键。 |
+| `practice_attempts` | `owner_id`, `lesson_id`, `attempt_id`, `item_index`, `response`, `is_correct?`, `feedback`, `created_at` | 题目按不可变课程正文中 `practice` 的数组下标定位。每次新提交追加一行，同次请求重试复用结果。单选按选项判定，简答仅保存文字反馈。 |
 | `fact_supplements` | `owner_id`, `project_id`, `finding_id?`, `skill_id?`, `text` | “补充事实”行动中用户提供的真实经历 |
 
 ### 2.6 系统

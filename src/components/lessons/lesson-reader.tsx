@@ -17,12 +17,14 @@ export function LessonReader({
   firstDiagram,
   panel,
   sources,
+  chat,
 }: {
   chapters: Chapter[];
   at: number;
   firstDiagram?: string;
   panel: ReactNode;
   sources: ReactNode;
+  chat?: ReactNode;
 }) {
   useEffect(() => {
     // Keep the diagram and practice bookmarks from the original single-page reader.
@@ -101,6 +103,7 @@ export function LessonReader({
             )}
           </nav>
         </Card>
+        {chat}
         {sources}
       </div>
       <Card className="hidden gap-3 lg:sticky lg:top-4 lg:grid">

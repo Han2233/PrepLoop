@@ -3,19 +3,24 @@ import { lessonResponse, type LessonStepTarget } from '../../lib/lesson';
 import { readProject } from '../db/repositories/projects';
 import { jobs, lessonStepAnswers } from '../db/schema';
 import { AppError } from '../errors';
+import { classroomRecords } from './classroom';
 import type { ServiceContext } from './context';
 import { lessonJobPayload, lessonJobType, readLesson } from './lessons';
 
 export async function lessonWorkspace(ctx: ServiceContext, projectId: string, lessonId: string) {
   const course = await readLesson(ctx, projectId, lessonId);
   if (course) {
-    const rows = await ctx.db
-      .select({ stepId: lessonStepAnswers.stepId, response: lessonStepAnswers.response })
-      .from(lessonStepAnswers)
-      .where(
-        and(eq(lessonStepAnswers.ownerId, ctx.ownerId), eq(lessonStepAnswers.lessonId, lessonId)),
-      );
+    const [records, rows] = await Promise.all([
+      classroomRecords(ctx, course),
+      ctx.db
+        .select({ stepId: lessonStepAnswers.stepId, response: lessonStepAnswers.response })
+        .from(lessonStepAnswers)
+        .where(
+          and(eq(lessonStepAnswers.ownerId, ctx.ownerId), eq(lessonStepAnswers.lessonId, lessonId)),
+        ),
+    ]);
     return {
+      ...records,
       kind: 'ready' as const,
       course,
       answers: Object.fromEntries(rows.map((row) => [row.stepId, row.response])),

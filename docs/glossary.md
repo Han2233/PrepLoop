@@ -83,9 +83,9 @@
 | 短课来源 | lesson source | `LessonSource` | `skill` 记录面试前选定的岗位技能，`finding` 记录有已核验回答证据的复盘反馈。 |
 | 短课 | lesson | `lessons` | 分步讲解 + 图示 + 语音 + 互动题 |
 | 课程步骤 | lesson step | `LessonStep` | |
-| 课堂问答 | lesson chat | `lesson_messages` | 用户与教学 Agent 的对话 |
-| 练习题 | practice item | `practice_items` | |
-| 练习作答 | practice attempt | `practice_attempts` | |
+| 课堂问答 | lesson chat | `lesson_messages` | 同一短课内保存的提问与助教回答，按轮次成对记录 |
+| 练习题 | practice item | `Lesson.practice` | |
+| 练习作答 | practice attempt | `practice_attempts` | 一次课后作答及其反馈，可按题回看历次提交。 |
 | 回答对比 | answer comparison | — | 原问答与 retake 问答并排，标明规则/题目是否一致 |
 
 问题类型与后续行动的默认对应（实现方案第 5 节）：

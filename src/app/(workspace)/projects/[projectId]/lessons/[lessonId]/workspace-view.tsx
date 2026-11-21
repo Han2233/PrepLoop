@@ -5,7 +5,8 @@ import { ArrowLeft, BookOpen, ChevronDown, ExternalLink } from 'lucide-react';
 import { JobProgress } from '@/components/common/job-progress';
 import { RefreshWhilePending } from '@/components/common/refresh-while-pending';
 import { LessonReader } from '@/components/lessons/lesson-reader';
-import { PracticePreview } from '@/components/lessons/practice-preview';
+import { CompleteCourse, CoursePractice } from '@/components/lessons/course-practice';
+import { ClassroomChat } from '@/components/lessons/classroom-chat';
 import { StepQuestion } from '@/components/lessons/step-question';
 import { StepNarration } from '@/components/lessons/step-narration';
 import { StartLesson } from '@/components/lessons/start-lesson';
@@ -14,7 +15,7 @@ import { reviewPath } from '@/lib/review-detail';
 import { type LessonSource } from '@/lib/lesson';
 import { lessonDiagramRenderer } from '@/server/domain/lesson-diagram';
 import type { lessonWorkspace } from '@/server/services/lesson-workspace';
-import { submitLessonAnswer } from './actions';
+import { completeAction, practiceAction, submitLessonAnswer } from './actions';
 
 type Workspace = NonNullable<Awaited<ReturnType<typeof lessonWorkspace>>>;
 type ViewProps = { projectId: string; lessonId: string };
@@ -89,6 +90,7 @@ export async function LessonContent({
   const at = selected === undefined ? 0 : chapters.findIndex((chapter) => chapter.id === selected);
   if (at < 0) notFound();
   const step = content.steps[at];
+  const courseTarget = { projectId, lessonId };
   let panel;
   if (step) {
     const target = { projectId, lessonId, stepId: step.id };
@@ -152,8 +154,18 @@ export async function LessonContent({
     panel = (
       <div id="practice" className="grid gap-3">
         {content.practice.map((q, i) => (
-          <PracticePreview key={i} question={q} />
+          <CoursePractice
+            key={i}
+            question={q}
+            itemIndex={i}
+            attempts={view.attempts.filter((a) => a.itemIndex === i)}
+            submit={practiceAction.bind(null, courseTarget)}
+          />
         ))}
+        <CompleteCourse
+          completed={view.completed}
+          submit={completeAction.bind(null, courseTarget)}
+        />
       </div>
     );
   }
@@ -182,6 +194,16 @@ export async function LessonContent({
         chapters={chapters}
         at={at}
         panel={panel}
+        chat={
+          <ClassroomChat
+            key={lessonId + chapters[at]!.id}
+            target={courseTarget}
+            stepId={chapters[at]!.id}
+            chapters={chapters}
+            initial={view.chat}
+            sources={sources.map(({ passageId, number }) => ({ passageId, number }))}
+          />
+        }
         firstDiagram={content.steps.find((s) => s.diagram)?.id}
         sources={
           sources.length > 0 && (

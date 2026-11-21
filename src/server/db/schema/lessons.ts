@@ -1,5 +1,7 @@
 import {
+  boolean,
   foreignKey,
+  integer,
   jsonb,
   pgTable,
   primaryKey,
@@ -60,6 +62,50 @@ export const lessonStepAnswers = pgTable(
     primaryKey({ columns: [t.ownerId, t.lessonId, t.stepId] }),
     foreignKey({
       name: 'lesson_step_answers_lesson_fk',
+      columns: [t.ownerId, t.lessonId],
+      foreignColumns: [lessons.ownerId, lessons.id],
+    }),
+  ],
+);
+
+export const lessonMessages = pgTable(
+  'lesson_messages',
+  {
+    ownerId: ownerIdColumn(),
+    lessonId: uuid().notNull(),
+    turnId: uuid().notNull(),
+    stepId: text().notNull(),
+    role: text().$type<'user' | 'assistant'>().notNull(),
+    content: text().notNull(),
+    citedPassageIds: text().array().notNull(),
+    createdAt: timestamp({ withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.ownerId, t.lessonId, t.turnId, t.role] }),
+    foreignKey({
+      name: 'lesson_messages_lesson_fk',
+      columns: [t.ownerId, t.lessonId],
+      foreignColumns: [lessons.ownerId, lessons.id],
+    }),
+  ],
+);
+
+export const practiceAttempts = pgTable(
+  'practice_attempts',
+  {
+    ownerId: ownerIdColumn(),
+    lessonId: uuid().notNull(),
+    attemptId: uuid().notNull(),
+    itemIndex: integer().notNull(),
+    response: text().notNull(),
+    isCorrect: boolean(),
+    feedback: text().notNull(),
+    createdAt: timestamp({ withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.ownerId, t.lessonId, t.attemptId] }),
+    foreignKey({
+      name: 'practice_attempts_lesson_fk',
       columns: [t.ownerId, t.lessonId],
       foreignColumns: [lessons.ownerId, lessons.id],
     }),

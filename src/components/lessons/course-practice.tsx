@@ -1,0 +1,181 @@
+'use client';
+
+import { Check, ChevronDown } from 'lucide-react';
+import { useActionState, useId, useRef, useState } from 'react';
+import type { PracticeItem } from '@/lib/lesson';
+import type { PracticeAttempt, PracticeSubmission } from '@/lib/classroom';
+import { Button } from '../ui/button';
+
+type Result = { error?: string; saved?: boolean };
+export function CoursePractice({
+  question,
+  itemIndex,
+  attempts,
+  submit,
+}: {
+  question: PracticeItem;
+  itemIndex: number;
+  attempts: PracticeAttempt[];
+  submit: (input: PracticeSubmission) => Promise<Result>;
+}) {
+  const id = useId();
+  const [draft, setDraft] = useState('');
+  const retry = useRef<PracticeSubmission | null>(null);
+  const [result, action, pending] = useActionState(async () => {
+    const response = draft.trim();
+    const input =
+      retry.current?.response === response
+        ? retry.current
+        : { attemptId: crypto.randomUUID(), itemIndex, response };
+    retry.current = input;
+    try {
+      const saved = await submit(input);
+      if (saved.saved) {
+        retry.current = null;
+        setDraft('');
+      }
+      return saved;
+    } catch {
+      return { error: '未能确认保存，可以再次提交。' };
+    }
+  }, {} as Result);
+  const [latest, ...earlier] = attempts;
+  return (
+    <section className="border-border-subtle grid gap-3 border-t pt-4">
+      <form action={action} className="grid gap-3">
+        <fieldset disabled={pending} className="grid gap-2">
+          <legend className="text-body mb-2 font-medium">
+            {itemIndex + 1}. {question.prompt}
+          </legend>
+          {question.kind === 'single_choice' ? (
+            question.options.map((option) => (
+              <label
+                key={option}
+                className="border-border has-checked:border-primary has-checked:bg-primary-soft text-body flex cursor-pointer items-start gap-2 rounded-lg border px-3 py-2"
+              >
+                <input
+                  type="radio"
+                  name={id}
+                  value={option}
+                  checked={draft === option}
+                  onChange={() => setDraft(option)}
+                  className="accent-primary mt-1"
+                />
+                {option}
+              </label>
+            ))
+          ) : (
+            <>
+              <label className="sr-only" htmlFor={id}>
+                第 {itemIndex + 1} 题回答
+              </label>
+              <textarea
+                id={id}
+                value={draft}
+                rows={3}
+                maxLength={4000}
+                onChange={(e) => setDraft(e.target.value)}
+                placeholder="写下你的答案和判断依据…"
+                className="border-input bg-background text-body w-full resize-y rounded-lg border px-3 py-2"
+              />
+            </>
+          )}
+        </fieldset>
+        <Button
+          size="sm"
+          type="submit"
+          className="justify-self-start"
+          disabled={pending || !draft.trim()}
+        >
+          {pending ? '正在生成反馈…' : latest ? '再次提交' : '提交练习'}
+        </Button>
+      </form>
+      {result.error && (
+        <p className="text-meta text-error-foreground" role="alert">
+          {result.error}
+        </p>
+      )}
+      {latest && (
+        <div role="status">
+          <AttemptView attempt={latest} />
+        </div>
+      )}
+      {earlier.length > 0 && (
+        <details className="group">
+          <summary className="text-meta text-primary-soft-foreground flex w-fit cursor-pointer list-none items-center gap-1">
+            之前的作答（{earlier.length}）
+            <ChevronDown aria-hidden className="size-4 group-open:rotate-180" />
+          </summary>
+          <div className="mt-2 grid gap-2">
+            {earlier.map((attempt) => (
+              <AttemptView key={attempt.attemptId} attempt={attempt} />
+            ))}
+          </div>
+        </details>
+      )}
+      <details className="group text-meta">
+        <summary className="text-primary-soft-foreground flex w-fit cursor-pointer list-none items-center gap-1 py-1 font-medium">
+          查看参考答案与解析
+          <ChevronDown aria-hidden className="size-4 group-open:rotate-180" />
+        </summary>
+        <p className="mt-2 whitespace-pre-line">{question.answer}</p>
+        <p className="text-muted-foreground mt-2 whitespace-pre-line">{question.explanation}</p>
+      </details>
+    </section>
+  );
+}
+function AttemptView({ attempt }: { attempt: PracticeAttempt }) {
+  return (
+    <div className="bg-muted rounded-item grid gap-2 p-4">
+      <p className="text-caption text-muted-foreground">我的作答</p>
+      <p className="text-body wrap-anywhere whitespace-pre-line">{attempt.response}</p>
+      <p className="text-meta font-semibold">
+        {attempt.isCorrect === null
+          ? '练习反馈'
+          : attempt.isCorrect
+            ? '选择正确'
+            : '再看看这个条件'}
+      </p>
+      <p className="text-body wrap-anywhere whitespace-pre-line">{attempt.feedback}</p>
+    </div>
+  );
+}
+export function CompleteCourse({
+  completed,
+  submit,
+}: {
+  completed: boolean;
+  submit: () => Promise<Result>;
+}) {
+  const [state, action, pending] = useActionState(async () => {
+    try {
+      return await submit();
+    } catch {
+      return { error: '未能确认完成状态，请重试。' };
+    }
+  }, {} as Result);
+  return (
+    <form
+      action={action}
+      className="border-border-subtle grid justify-items-start gap-2 border-t pt-4"
+    >
+      <Button
+        type="submit"
+        variant="secondary"
+        size="sm"
+        disabled={pending || completed || state.saved}
+      >
+        <Check aria-hidden />
+        {completed || state.saved ? '已完成本课' : pending ? '正在保存…' : '完成学习'}
+      </Button>
+      <p className="text-caption text-muted-foreground">
+        完成情况会记入项目。技能复测需要另一次面试回答。
+      </p>
+      {state.error && (
+        <p role="alert" className="text-meta text-error-foreground">
+          {state.error}
+        </p>
+      )}
+    </form>
+  );
+}

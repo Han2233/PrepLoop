@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { begin } from '@/app/(workspace)/interviews/actions';
 import { SubmitButton } from '@/components/common/submit-button';
+import { lessonPath } from '@/lib/lesson';
+import { projectLessons } from '@/server/services/classroom';
 import { reviewPath } from '@/lib/review-detail';
 import { recordingPath } from '@/lib/recordings';
 import { interviewPath } from '@/lib/interviews';
@@ -25,9 +27,10 @@ export default async function ProjectPage({ params }: PageProps<'/projects/[proj
   if (!overview) notFound();
   const { project, documents } = overview;
   const role = roles.find((entry) => entry.id === project.roleId);
-  const [preparation, sessions] = await Promise.all([
+  const [preparation, sessions, courses] = await Promise.all([
     preparationView(ctx, project, role?.version),
     listInterviews(ctx, project.id),
+    projectLessons(ctx, project.id),
   ]);
   const recording = sessions.find((row) => row.source === 'upload');
   const latestReview = sessions.find((s) => s.reviewId)?.reviewId;
@@ -146,6 +149,33 @@ export default async function ProjectPage({ params }: PageProps<'/projects/[proj
           );
         })}
       </div>
+      {courses.length > 0 && (
+        <Card id="learning-records" className="grid gap-3">
+          <h2 className="text-title font-semibold">短课与学习记录</h2>
+          <ul className="divide-border-subtle grid divide-y">
+            {courses.map((course) => {
+              const path = lessonPath(project.id, course.id);
+              return (
+                <li
+                  key={course.id}
+                  className="flex flex-wrap items-center justify-between gap-2 py-2"
+                >
+                  <Link
+                    className="text-body hover:text-primary-soft-foreground font-medium"
+                    href={path}
+                  >
+                    {course.title}
+                  </Link>
+                  <div className="text-meta text-primary-soft-foreground flex gap-3">
+                    <Link href={path + '#classroom'}>问答（{course.questions}）</Link>
+                    <Link href={path + '?step=practice#practice'}>练习（{course.attempts}）</Link>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        </Card>
+      )}
       <PrepChecklistPanel
         view={preparation}
         projectId={project.id}

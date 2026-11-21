@@ -16,6 +16,7 @@ export const generationConfig = {
   'review.direct_baseline': reviewParams,
   'lesson.generate': { reasoningEffort: 'high', maxTokens: 24576 },
   'tutor.chat': { reasoningEffort: 'high', maxTokens: 2048 },
+  'tutor.practice': { reasoningEffort: 'low', maxTokens: 2048 },
   'smoke.json': { reasoningEffort: 'low', maxTokens: 512 },
 } as const;
 export type LlmPurpose = keyof typeof generationConfig;

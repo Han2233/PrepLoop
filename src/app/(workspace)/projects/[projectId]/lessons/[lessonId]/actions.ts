@@ -1,5 +1,12 @@
 'use server';
 
+import {
+  courseTarget,
+  practiceSubmission,
+  type CourseTarget,
+  type PracticeSubmission,
+} from '@/lib/classroom';
+import { savePractice, completeLesson } from '@/server/services/classroom';
 import { revalidatePath } from 'next/cache';
 import {
   lessonPath,
@@ -26,6 +33,35 @@ export async function submitLessonAnswer(
     const saved = await saveStepAnswer(ctx, ids.data, answer.data);
     revalidatePath(lessonPath(target.projectId, target.lessonId));
     return { saved };
+  } catch (error) {
+    return { error: publicError(error).message };
+  }
+}
+
+export async function practiceAction(target: CourseTarget, submission: PracticeSubmission) {
+  const ctx = await requireOwner();
+  const ids = courseTarget.safeParse(target);
+  const input = practiceSubmission.safeParse(submission);
+  if (!ids.success || !input.success) return { error: '请检查题目和回答。' };
+  try {
+    await savePractice(ctx, ids.data, input.data);
+    revalidatePath(lessonPath(ids.data.projectId, ids.data.lessonId));
+    revalidatePath('/projects/' + ids.data.projectId);
+    return { saved: true };
+  } catch (error) {
+    return { error: publicError(error).message };
+  }
+}
+
+export async function completeAction(target: CourseTarget) {
+  const ctx = await requireOwner();
+  const ids = courseTarget.safeParse(target);
+  if (!ids.success) return { error: '课程不存在。' };
+  try {
+    await completeLesson(ctx, ids.data);
+    revalidatePath(lessonPath(ids.data.projectId, ids.data.lessonId));
+    revalidatePath('/projects/' + ids.data.projectId);
+    return { saved: true };
   } catch (error) {
     return { error: publicError(error).message };
   }
