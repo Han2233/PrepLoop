@@ -27,7 +27,17 @@ const envSchema = z
     DEEPSEEK_MODEL: z.string().min(1).default('deepseek-flash'),
     DEEPSEEK_REVIEW_MAX_TOKENS: z.coerce.number().int().positive().default(4096),
 
-    // Speech provider is still undecided (docs/open-questions.md Q2/Q3).
+    // Bailian ASR was selected. TTS and the production adapters are pending.
+    DASHSCOPE_WORKSPACE_ID: z
+      .string()
+      .regex(/^[a-z0-9][a-z0-9-]*$/)
+      .optional(),
+    DASHSCOPE_API_KEY: z.string().min(1).optional(),
+    AZURE_SPEECH_KEY: z.string().min(1).optional(),
+    AZURE_SPEECH_REGION: z
+      .string()
+      .regex(/^[a-z][a-z0-9]*$/)
+      .optional(),
     SPEECH_PROVIDER: z.enum(['fake']).default('fake'),
   })
   .superRefine((env, ctx) => {

@@ -17,6 +17,7 @@
     "test": "vitest run",
     "test:jobs:postgres": "tsx scripts/smoke/jobs.ts",
     "test:watch": "vitest",
+    "smoke:speech": "tsx scripts/smoke/speech.ts",
     "smoke:deepseek": "tsx scripts/smoke/deepseek.ts",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
