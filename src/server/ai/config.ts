@@ -14,7 +14,7 @@ export const generationConfig = {
   'review.generate': reviewParams,
   'review.verify': reviewParams,
   'review.direct_baseline': reviewParams,
-  'lesson.generate': { reasoningEffort: 'high', maxTokens: 8192 },
+  'lesson.generate': { reasoningEffort: 'high', maxTokens: 24576 },
   'tutor.chat': { reasoningEffort: 'high', maxTokens: 2048 },
   'smoke.json': { reasoningEffort: 'low', maxTokens: 512 },
 } as const;

@@ -13,7 +13,11 @@ import { reviewJobType } from '../src/server/services/reviews';
 import { createTranscriptionHandler } from '../src/server/services/transcription-job';
 import { transcriptionJobType } from '../src/server/services/recordings';
 
+import { createLessonHandler } from '../src/server/services/lesson-job';
+import { lessonJobType } from '../src/server/services/lessons';
+
 const handlers = registerJobHandlers([
+  [lessonJobType, createLessonHandler()],
   [transcriptionJobType, createTranscriptionHandler()],
   [interviewJobType, createInterviewHandler()],
   [prepJobType, createPrepHandler()],

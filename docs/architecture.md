@@ -253,20 +253,13 @@ pnpm smoke:speech asr-short answer-demo
 
 ### 9.5 学习空间与短课（`src/server/pipelines/lesson/`）
 
-课程内容是经过 zod 校验的 JSON，前端按结构渲染：
+教学 Agent 为一个项目中的一个技能生成短课。面试前传技能 ID。面试后传复盘和 finding 的 ID，服务从本账户的已发布报告读取题干、已核验的知识缺口、回答原话和学习任务。两条路径都检索当前技能的知识卡片，并从岗位配置中选取与目标技能相关的教学要求。
 
-```ts
-Lesson    = { skillId, title, objectives: string[], steps: LessonStep[], practice: PracticeItem[], sourcePassageIds: string[] }
-LessonStep = { id, title, body /* Markdown */, diagram?: { kind: 'mermaid', code, caption, annotations? },
-               narration? /* TTS 文本 */, check?: { kind: 'single_choice' | 'short_answer', prompt, options?, answer?, explanation } }
-```
-
-- 生成输入：目标技能、知识卡片段落、岗位配置中的课程要求；面试后场景再加回答证据（原话和 finding）。
-- 图示默认用 Mermaid（模型生成稳定、前端渲染成本低），生成后在服务端做语法校验，失败则重试或去掉该图。
-- 讲解语音按需调用 TTS 生成并缓存为 `media_assets`。
-- 课堂问答通过流式 route handler 实现，上下文为当前课程和其引用的段落，记录写入 `lesson_messages`。
-- 完成课程只写学习记录，不把技能标记为“已掌握”；是否解决缺口要看后续回答（retake）的复盘。
-- 课程生成带幂等键，重试不重复创建课程。
+- 已登录的调用方向 `POST /api/projects/[projectId]/lessons` 提交 `{kind: "skill", skillId}` 或 `{kind: "finding", reviewId, findingId}`。返回 202 和 `jobId`、`lessonId`、`path`。完成后可在返回的项目内地址阅读。
+- Worker 用 `lesson.generate` 生成分步正文、讲解词、Mermaid 图、随堂题和课后练习。每份课至少含一幅可渲染的图和一道随堂题。单选题的答案必须与唯一正确选项的文字一致，简答题保存参考答案和解析。模型按编号引用检索材料，服务端核对编号后写入对应段落 ID。
+- 项目、来源、岗位和评价版本、提示词版本、生成参数及材料快照共同决定幂等键。相同输入共用任务。Worker 重新核对输入，在同一事务内发布课程与检查点。实际模型和 PromptRef 随课归档。
+- 阅读页展示正文、图注、可展开的讲解词和题目解析，并能回查引用的资料段落。图由服务端校验后渲染成 SVG。[图示与提示词设计](decisions/0013-lesson-generation.md)
+- 后续学习空间会支持按步骤播放讲解、嵌入题作答、课堂问答和学习记录。掌握情况由后续复测回答的证据决定。
 
 ### 9.6 重新回答与对比
 

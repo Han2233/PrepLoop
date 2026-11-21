@@ -32,3 +32,4 @@
 | [0010](0010-speech-provider-trial.md) | 中文面试的录音转写与播题试验 | 模型选型已被 ADR-0011 替代 |
 | [0011](0011-bailian-qwen-audio.md) | 百炼北京区录音转写与面试播题模型 | 已接受 |
 | [0012](0012-interview-narration-settings.md) | 按账号保存面试官朗读偏好 | 已接受 |
+| [0013](0013-lesson-generation.md) | 可追溯的短课生成与服务端图示 | 已接受 |

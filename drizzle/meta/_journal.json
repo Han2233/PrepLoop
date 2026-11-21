@@ -113,6 +113,13 @@
       "when": 1795258810064,
       "tag": "0015_narration_preferences",
       "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "7",
+      "when": 1795261017078,
+      "tag": "0016_lesson_generation",
+      "breakpoints": true
     }
   ]
 }

@@ -2,6 +2,7 @@ import type { AppErrorCode } from './errors';
 
 type RequestOperation =
   | 'project.create'
+  | 'lesson.generate'
   | 'project.document.save'
   | 'project.preparation.generate'
   | 'account.read'

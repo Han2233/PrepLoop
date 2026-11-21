@@ -17,3 +17,4 @@ export { userRole, users } from './users';
 export { reviews, reviewItems, findings, learningTasks } from './reviews';
 
 export { answerClips } from './answer-clips';
+export { lessons } from './lessons';

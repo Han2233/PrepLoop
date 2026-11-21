@@ -1,3 +1,5 @@
+import { resolveLesson, requestLesson, readLesson, lessonJobType } from './lessons';
+import { createLessonHandler } from './lesson-job';
 import { reviewDetail } from './review-detail';
 import { latestReportId, listInterviews } from '../db/repositories/interviews';
 import { randomUUID } from 'node:crypto';
@@ -298,6 +300,38 @@ databaseTest(
       );
     }
     expect(await listPendingReviewActions(other)).toEqual([]);
+    const lessonSource = {
+      kind: 'finding' as const,
+      reviewId: reserved!.id,
+      findingId: tasks.find((t) => t.activity === 'learn')!.findingId,
+    };
+    const prepared = await resolveLesson(ctx, source.projectId, lessonSource);
+    expect(prepared.input.materials.feedback).toMatchObject({
+      claim: knowledge.claim,
+      instruction: knowledge.suggestion,
+      quotes: [answers[0]],
+    });
+    expect(prepared.input.materials.feedback?.question).toBeTruthy();
+    await expect(requestLesson(other, source.projectId, lessonSource)).rejects.toMatchObject({
+      code: 'not_found',
+    });
+    await expect(
+      requestLesson(ctx, source.projectId, {
+        ...lessonSource,
+        findingId: tasks.find((t) => t.activity === 'clarify')!.findingId,
+      }),
+    ).rejects.toMatchObject({ code: 'not_found' });
+    const lessonId = await requestLesson(ctx, source.projectId, lessonSource);
+    await runNextJob(
+      db,
+      'lesson',
+      registerJobHandlers([[lessonJobType, createLessonHandler(offline.generateStructured)]]),
+    );
+    expect(await readLesson(ctx, source.projectId, lessonId)).toMatchObject({
+      source: lessonSource,
+      learningTaskId: prepared.taskId,
+      skillId: criterion.skillId,
+    });
     const detail = await reviewDetail(ctx, source.projectId, reserved!.id);
     expect(detail?.questions.map((q) => [q.main, q.followUp, q.answered])).toEqual([
       [1, 0, true],

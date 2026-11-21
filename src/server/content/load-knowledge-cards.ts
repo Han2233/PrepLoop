@@ -30,7 +30,8 @@ export async function loadKnowledgeCards(
 ): Promise<KnowledgeCard[]> {
   const id = roleIdSchema.parse(role.roleId);
   if (!(await listCardRoleIds(root)).includes(id)) return [];
-  const roleDirectory = join(root, id);
+  // The lesson API explicitly traces the production card directory; tests can inject another root.
+  const roleDirectory = join(/* turbopackIgnore: true */ root, id);
   const areas = new Set(role.skills.map((area) => area.areaId));
   const skills = new Set(role.skills.flatMap((area) => area.topics.map((topic) => topic.skillId)));
   const seen = new Map<string, string>();

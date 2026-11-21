@@ -149,6 +149,7 @@ export const learningTasks = pgTable(
     createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
+    unique('learning_tasks_owner_project_id').on(t.ownerId, t.projectId, t.id),
     unique('learning_tasks_origin_finding').on(t.ownerId, t.originFindingId),
     foreignKey({
       name: 'learning_tasks_finding_fk',

@@ -88,8 +88,8 @@
 
 | 表 | 关键字段 | 说明 |
 | --- | --- | --- |
-| `learning_tasks` | `owner_id`, `project_id`, `skill_id`, `origin`(`checklist`/`finding`), `origin_finding_id?`, `activity`(`learn`/`re_answer`/`supply_facts`/`clarify`), `status`, `lesson_id?`, `retake_interview_id?` | 复盘发布时每条有后续行动的反馈生成一个 `pending` 任务，保存 `instruction`。课程和复测关联在后续任务接入。 |
-| `lessons` | `owner_id`, `project_id`, `skill_id`, `learning_task_id?`, `status`, `content jsonb`, `source_passage_ids text[]`, `prompt_ref`, `model`, `idempotency_key`(唯一) | `content` 符合 Lesson schema（architecture.md 9.5） |
+| `learning_tasks` | `owner_id`, `project_id`, `skill_id`, `origin`(`checklist`/`finding`), `origin_finding_id?`, `activity`(`learn`/`re_answer`/`supply_facts`/`clarify`), `status`, `retake_interview_id?` | 复盘发布时每条有后续行动的反馈生成一个 `pending` 任务，保存 `instruction`。短课通过 `lessons.learning_task_id` 回查这项任务。 |
+| `lessons` | `owner_id`, `project_id`, `skill_id`, `learning_task_id?`, `source`, `role_config_version`, `content`, `retrieval`, `prompt_ref`, `model`, `idempotency_key` | 完成时写入，ID 与后台任务相同。任务状态由 `jobs` 保存。来源为技能或复盘反馈，来源任务的复合外键核对账户与项目。JSON 正文包含每步和整课引用的段落 ID、随堂题和课后练习，`retrieval` 保存当时的检索快照。账户内幂等键唯一。 |
 | `lesson_messages` | `owner_id`, `lesson_id`, `role`(`user`/`assistant`), `content`, `cited_passage_ids text[]` | 课堂问答 |
 | `practice_items` | `lesson_id`, `kind`, `prompt`, `options jsonb?`, `answer jsonb?`, `explanation` | |
 | `practice_attempts` | `owner_id`, `practice_item_id`, `response`, `is_correct?`, `feedback` | |
