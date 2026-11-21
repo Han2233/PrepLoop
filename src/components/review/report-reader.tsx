@@ -36,12 +36,14 @@ export function ReportReader({
   reviewId,
   questions,
   speech,
+  retakeControls,
   recordingId,
 }: {
   projectId: string;
   reviewId: string;
   questions: ReportQuestion[];
   speech: ReportSpeech[];
+  retakeControls?: Record<string, React.ReactNode>;
   recordingId?: string | null;
 }) {
   const location = useSyncExternalStore(subscribe, hash, initialHash);
@@ -200,6 +202,7 @@ export function ReportReader({
               current={current}
               onSeek={recordingId ? seek : undefined}
             />
+            {retakeControls?.[question.id]}
             {skills.length > 0 && (
               <p className="text-caption text-muted-foreground flex flex-wrap items-center gap-2 px-2">
                 <Tag aria-hidden className="size-3.5" />

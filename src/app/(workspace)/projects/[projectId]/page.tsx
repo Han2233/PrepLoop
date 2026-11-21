@@ -34,7 +34,9 @@ export default async function ProjectPage({ params }: PageProps<'/projects/[proj
   ]);
   const recording = sessions.find((row) => row.source === 'upload');
   const latestReview = sessions.find((s) => s.reviewId)?.reviewId;
-  const active = sessions.find((row) => row.status !== 'completed' && row.status !== 'abandoned');
+  const active = sessions.find(
+    (row) => row.source !== 'upload' && row.status !== 'completed' && row.status !== 'abandoned',
+  );
   return (
     <>
       <header className="flex flex-wrap items-center justify-between gap-3">
@@ -57,9 +59,11 @@ export default async function ProjectPage({ params }: PageProps<'/projects/[proj
         <div className="grid gap-1">
           <h2 className="text-title font-semibold">模拟面试</h2>
           <p className="text-meta text-muted-foreground">
-            {active
-              ? '上一场面试还在进行，可以从上次停下的地方继续。'
-              : '按岗位方向练习，面试官会根据你的回答决定是否追问。'}
+            {active?.source === 'retake'
+              ? '上次的原题复测还在进行，可以继续作答。'
+              : active
+                ? '上一场面试还在进行，可以从上次停下的地方继续。'
+                : '按岗位方向练习，面试官会根据你的回答决定是否追问。'}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -76,7 +80,9 @@ export default async function ProjectPage({ params }: PageProps<'/projects/[proj
           )}
           {active && (
             <Button asChild size="sm">
-              <Link href={interviewPath(project.id, active.id)}>继续面试</Link>
+              <Link href={interviewPath(project.id, active.id)}>
+                {active.source === 'retake' ? '继续原题复测' : '继续面试'}
+              </Link>
             </Button>
           )}
           <form action={begin.bind(null, project.id, randomUUID())}>

@@ -1,4 +1,6 @@
 'use server';
+import { retryReview } from '@/server/services/reviews';
+import { startRetake } from '@/server/services/retakes';
 import { revalidatePath } from 'next/cache';
 import { notFound, redirect } from 'next/navigation';
 import { z } from 'zod';
@@ -9,8 +11,25 @@ import {
   startInterview,
   submitInterviewAnswer,
   finishInterview,
+  interviewView,
   retryInterview,
 } from '@/server/services/interviews';
+
+export async function beginRetake(
+  projectId: string,
+  reviewId: string,
+  qaItemId: string,
+  attemptId: string,
+) {
+  const ctx = await requireOwner();
+  if (!z.array(z.uuid()).safeParse([projectId, reviewId, qaItemId, attemptId]).success) notFound();
+  try {
+    await startRetake(ctx, projectId, reviewId, qaItemId, attemptId);
+  } catch (error) {
+    throwActionError(error);
+  }
+  redirect(interviewPath(projectId, attemptId));
+}
 
 function checkIds(projectId: string, interviewId: string) {
   if (!interviewIds.safeParse({ projectId, interviewId }).success) notFound();
@@ -79,6 +98,19 @@ export async function retry(projectId: string, id: string, version: number) {
   if (!z.int().positive().safeParse(version).success) notFound();
   try {
     await retryInterview(ctx, projectId, id, version);
+  } catch (error) {
+    throwActionError(error);
+  }
+  revalidatePath(interviewPath(projectId, id));
+}
+
+export async function retryRetakeReview(projectId: string, id: string) {
+  const ctx = await requireOwner();
+  checkIds(projectId, id);
+  const view = await interviewView(ctx, projectId, id);
+  if (!view?.retake || !view.reviewJob) notFound();
+  try {
+    await retryReview(ctx, projectId, id);
   } catch (error) {
     throwActionError(error);
   }

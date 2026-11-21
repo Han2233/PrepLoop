@@ -23,7 +23,7 @@ import {
 import { AppError } from '../errors';
 import type { ServiceContext } from './context';
 import { enqueueJob } from './jobs';
-import { queueReview } from './reviews';
+import { queueReview, reviewJob } from './reviews';
 
 export { listInterviews } from '../db/repositories/interviews';
 export const interviewJobType = 'interview.step';
@@ -63,7 +63,9 @@ export async function persistTransition(
 export async function startInterview(ctx: ServiceContext, projectId: string, id: string) {
   const project = await readProject(ctx, projectId);
   if (!project) throw new AppError('project_not_found');
-  if (await readInterview(ctx, projectId, id)) return;
+  const existing = await readInterview(ctx, projectId, id);
+  if (existing?.source === 'mock') return;
+  if (existing) throw new AppError('not_found');
   const role = await loadRoleConfig(project.roleId);
   const resumeId = project.currentResumeId,
     jdId = project.currentJdId;
@@ -102,7 +104,8 @@ export async function startInterview(ctx: ServiceContext, projectId: string, id:
     const tx = { ...ctx, db };
     const row = await insertInterview(tx, { id, projectId, state, resumeId, jdId });
     if (row) await queueStep(tx, row);
-    else if (!(await readInterview(tx, projectId, id))) throw new AppError('not_found');
+    else if ((await readInterview(tx, projectId, id))?.source !== 'mock')
+      throw new AppError('not_found');
   });
 }
 
@@ -131,15 +134,16 @@ export async function submitInterviewAnswer(
     if (previous?.answer === text && previous.answerAudioId === answerAudioId) return;
     if (row.status !== 'awaiting_answer' || row.state.turns.at(-1)?.seq !== seq)
       throw new AppError('conflict');
+    const answered = advanceInterview(row.state, {
+      type: 'answer',
+      text,
+      answerAudioId,
+      answeredAt: new Date().toISOString(),
+    });
     await persistTransition(
       tx,
       row,
-      advanceInterview(row.state, {
-        type: 'answer',
-        text,
-        answerAudioId,
-        answeredAt: new Date().toISOString(),
-      }),
+      row.source === 'retake' ? advanceInterview(answered, { type: 'apply_limit' }) : answered,
     );
   });
 }
@@ -187,6 +191,11 @@ export async function interviewView(ctx: ServiceContext, projectId: string, id: 
   );
   return {
     projectTitle: project.title,
+    retake: row.state.retake,
+    reviewJob:
+      row.state.retake && row.status === 'completed'
+        ? await reviewJob(ctx, projectId, id)
+        : undefined,
     reviewId: row.endedAt ? await latestReportId(ctx, projectId, id) : null,
     status: row.status,
     ended: !!row.endedAt,

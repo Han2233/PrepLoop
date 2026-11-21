@@ -1,4 +1,5 @@
 import { and, asc, eq, inArray, sql } from 'drizzle-orm';
+import { completedRetakes } from '../db/repositories/retakes';
 import { lessonPath } from '../../lib/lesson';
 import { documentLabels } from '../../lib/project-documents';
 import { reviewPath } from '../../lib/review-detail';
@@ -168,6 +169,7 @@ export async function projectSkillMap(ctx: ServiceContext, projectId: string, sk
         quote: basis?.answerEvidence?.quote,
         date: basis?.createdAt,
         link: basis ? await sourceLink(ctx, projectId, basis) : null,
+        comparisons: await completedRetakes(ctx, projectId, { skillId: topic.id }),
         criteria: role.criteria
           .filter((c) => c.skillId === topic.id && !c.deprecated)
           .map((c) => c.description),

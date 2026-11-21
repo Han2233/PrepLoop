@@ -54,7 +54,8 @@ export default async function InterviewsPage() {
                         className="text-caption text-muted-foreground"
                         dateTime={row.startedAt.toISOString()}
                       >
-                        {date.format(row.startedAt)} · {uploaded ? '外部录音' : '模拟面试'}
+                        {date.format(row.startedAt)} ·{' '}
+                        {uploaded ? '外部录音' : row.source === 'retake' ? '原题复测' : '模拟面试'}
                       </time>
                     </span>
                     <span className="text-meta text-primary-soft-foreground flex items-center gap-1">

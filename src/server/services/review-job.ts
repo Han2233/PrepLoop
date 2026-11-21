@@ -82,7 +82,7 @@ async function publishReview({ db, ownerId }: ServiceContext, reviewId: string, 
     const { revisionId, utteranceId, charStart, charEnd, quote } = span;
     const evidence = { revisionId, utteranceId, charStart, charEnd, quote };
     const stamp =
-      archive.kind === 'mock'
+      archive.kind === 'mock' || archive.kind === 'retake'
         ? archive.interview.state.turns.find((t) => t.seq === qa.seq)?.answeredAt
         : null;
     const common = {
@@ -91,6 +91,19 @@ async function publishReview({ db, ownerId }: ServiceContext, reviewId: string, 
       skillId: finding.skillId,
       answeredAt: stamp ? new Date(stamp) : null,
     };
+    if (qa.retakeOfQaItemId && stamp && finding.issueType !== 'insufficient_context') {
+      const answerEvidence = locateAnswerEvidence(utterance, evidence);
+      if (!answerEvidence) throw new Error('Invalid retake answer evidence.');
+      observations.push({
+        ...common,
+        kind: 'retake_reviewed',
+        sourceType: 'review',
+        sourceId: reviewId,
+        summary: finding.claim,
+        verdict,
+        answerEvidence,
+      });
+    }
     if (finding.issueType === null) {
       const positive = buildDemonstratedObservation(utterance, {
         skillId: finding.skillId,
@@ -211,7 +224,8 @@ export function createReviewHandler(generate?: typeof generateStructured): JobHa
         resume: resume ? { id: resume.id, text: resume.text } : null,
         jobDescription: jd ? { id: jd.id, text: jd.text } : null,
         skillIds: item.skillIds,
-        followUpIndex: item.followUpIndex,
+        followUpIndex: archive.interview.state.retake?.followUpIndex ?? item.followUpIndex,
+        originalContext: archive.interview.state.retake?.context,
         questionUtteranceIds: item.questionUtteranceIds,
         answerUtteranceIds: item.answerUtteranceIds,
         utterances: relatedSpeech(archive, item),

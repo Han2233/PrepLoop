@@ -1,4 +1,9 @@
-import { CalendarDays, FileClock, History, ChevronDown } from 'lucide-react';
+import { randomUUID } from 'node:crypto';
+import { beginRetake } from '@/app/(workspace)/interviews/actions';
+import { SubmitButton } from '@/components/common/submit-button';
+import { comparisonPath } from '@/lib/answer-comparison';
+import { reportComparisons } from '@/server/services/retakes';
+import { RotateCcw, Columns2, CalendarDays, FileClock, History, ChevronDown } from 'lucide-react';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { z } from 'zod';
@@ -23,7 +28,10 @@ export default async function ReportPage({
   const route = ids.safeParse(await params);
   if (!route.success) notFound();
   const { projectId, reviewId } = route.data;
-  const report = await reviewDetail(ctx, projectId, reviewId);
+  const [report, pairs] = await Promise.all([
+    reviewDetail(ctx, projectId, reviewId),
+    reportComparisons(ctx, projectId, reviewId),
+  ]);
   if (!report) notFound();
   return (
     <div className="grid min-w-0 gap-6">
@@ -74,6 +82,39 @@ export default async function ReportPage({
       <ReportReader
         projectId={projectId}
         reviewId={reviewId}
+        retakeControls={Object.fromEntries(
+          report.questions
+            .filter((q) => q.answered)
+            .map((q) => [
+              q.id,
+              <div key={q.id} className="flex flex-wrap items-center gap-2">
+                <form
+                  action={beginRetake.bind(
+                    null,
+                    projectId,
+                    q.original?.reviewId ?? reviewId,
+                    q.original?.qaItemId ?? q.id,
+                    randomUUID(),
+                  )}
+                >
+                  <SubmitButton size="sm" variant="secondary" pendingLabel="正在打开原题…">
+                    <RotateCcw aria-hidden />
+                    重新回答
+                  </SubmitButton>
+                </form>
+                {pairs
+                  .filter((pair) => pair.qaItemId === q.id || pair.originalQaId === q.id)
+                  .map((pair, i) => (
+                    <Button key={pair.reviewId} asChild size="sm" variant="soft">
+                      <Link href={comparisonPath(projectId, pair.qaItemId, pair.reviewId)}>
+                        <Columns2 aria-hidden />
+                        {i ? '较早的回答对比' : '查看回答对比'}
+                      </Link>
+                    </Button>
+                  ))}
+              </div>,
+            ]),
+        )}
         recordingId={report.recordingId}
         key={reviewId}
         questions={report.questions}

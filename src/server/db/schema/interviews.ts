@@ -18,6 +18,7 @@ import { followUpRange, mainQuestionRange } from '../../../lib/interviews';
 import type { InterviewState, InterviewStatus } from '../../domain/interview-state';
 import { idColumn } from './columns';
 import { mediaAssets } from './media-assets';
+import { reviewItems } from './reviews';
 import { projects } from './projects';
 import { projectDocuments } from './project-documents';
 import { ownerIdColumn } from './users';
@@ -155,6 +156,8 @@ export const qaItems = pgTable(
     revisionId: uuid().notNull(),
     seq: integer().notNull(),
     parentQaItemId: uuid(),
+    retakeOfQaItemId: uuid(),
+    retakeOfReviewId: uuid(),
     followUpIndex: integer().notNull(),
     skillIds: text().array().notNull(),
     questionTemplateId: text(),
@@ -162,6 +165,16 @@ export const qaItems = pgTable(
     answerUtteranceIds: uuid().array().notNull(),
   },
   (t): PgTableExtraConfigValue[] => [
+    check(
+      'qa_items_retake_pair',
+      sql`(${t.retakeOfQaItemId} is null) = (${t.retakeOfReviewId} is null)`,
+    ),
+    foreignKey({
+      name: 'qa_items_original_review_item',
+      columns: [t.ownerId, t.retakeOfReviewId, t.retakeOfQaItemId],
+      foreignColumns: [reviewItems.ownerId, reviewItems.reviewId, reviewItems.qaItemId],
+    }),
+    index('qa_items_original_review').on(t.ownerId, t.retakeOfReviewId, t.retakeOfQaItemId),
     unique('qa_items_sequence').on(t.revisionId, t.seq),
     unique('qa_items_revision_id').on(t.revisionId, t.id),
     foreignKey({

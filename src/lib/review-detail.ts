@@ -11,6 +11,7 @@ export interface ReportFinding {
   issueType: IssueType | null;
   skill: string | null;
   criterion: string | null;
+  criterionId?: string | null;
   evidence: AnswerEvidence[];
   sources: { id: string; title: string; url: string; text: string }[];
   reason: string | null;
@@ -24,6 +25,8 @@ export interface ReportQuestion {
   questionIds: string[];
   answerIds: string[];
   answered: boolean;
+  original?: { reviewId: string; qaItemId: string };
+  criteria?: { criterionId: string; description: string }[];
   findings: ReportFinding[];
 }
 export type SpeechRange = { startMs: number; endMs: number; precision: 'segment' | 'chunk' };

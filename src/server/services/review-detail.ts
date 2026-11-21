@@ -27,7 +27,7 @@ export async function reviewDetail(ctx: ServiceContext, projectId: string, revie
     if (
       turn?.answerAudioId &&
       qa.answerUtteranceIds.length === 1 &&
-      archive.interview.source === 'mock'
+      archive.interview.source !== 'upload'
     )
       clipsByUtterance.set(qa.answerUtteranceIds[0]!, turn.answerAudioId);
     const entries = findings
@@ -59,6 +59,7 @@ export async function reviewDetail(ctx: ServiceContext, projectId: string, revie
           issueType: finding?.issueType ?? null,
           claim: finding?.claim ?? '',
           skill: finding ? (skillNames.get(finding.skillId) ?? null) : null,
+          criterionId: finding?.criterionId ?? null,
           criterion:
             item.criteria.find((c) => c.criterionId === finding?.criterionId)?.description ?? null,
           evidence,
@@ -80,6 +81,11 @@ export async function reviewDetail(ctx: ServiceContext, projectId: string, revie
     });
     return {
       id: qa.id,
+      original:
+        qa.retakeOfReviewId && qa.retakeOfQaItemId
+          ? { reviewId: qa.retakeOfReviewId, qaItemId: qa.retakeOfQaItemId }
+          : undefined,
+      criteria: item.criteria,
       main,
       followUp: qa.followUpIndex,
       focus: archive.interview.state.plan[main - 1]?.focus ?? null,
@@ -98,6 +104,7 @@ export async function reviewDetail(ctx: ServiceContext, projectId: string, revie
     revision: archive.revisionNo,
     revisionId: report.revisionId,
     recordingRevisionId: archive.interview.source === 'upload' ? report.revisionId : null,
+    questionsVersion: report.questionsVersion,
     rubric: report.rubricVersion,
     roleVersion: report.roleConfigVersion,
     completedAt: report.completedAt,

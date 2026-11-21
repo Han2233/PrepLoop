@@ -1,3 +1,4 @@
+import { comparisonPath } from '@/lib/answer-comparison';
 import { ArrowLeft, ArrowRight, ChevronRight, Layers3 } from 'lucide-react';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
@@ -75,6 +76,20 @@ function RecordCard({
           </Button>
         )}
       </div>
+      {topic.comparisons?.length > 0 && (
+        <div className="border-border-subtle grid gap-2 border-t pt-3">
+          <h3 className="text-meta font-medium">同题复测记录</h3>
+          {topic.comparisons.map((c) => (
+            <Link
+              key={c.reviewId}
+              className="text-meta text-primary w-fit underline-offset-4 hover:underline"
+              href={comparisonPath(projectId, c.qaItemId, c.reviewId)}
+            >
+              查看回答对比 · {c.completedAt && <ProjectDate date={c.completedAt} />}
+            </Link>
+          ))}
+        </div>
+      )}
       {topic.status === 'unverified' && topic.criteria.length > 0 && (
         <div className="border-border-subtle grid gap-2 border-t pt-3">
           <h3 className="text-meta font-medium">岗位评价要点</h3>

@@ -35,6 +35,7 @@ export function WorkspaceHeader() {
     if (resource === 'interviews') crumbs.push({ label: '模拟面试', href: path });
     if (resource === 'recordings')
       crumbs.push({ label: kind === 'new' ? '上传录音' : '录音转写', href: path });
+    if (resource === 'compare') crumbs.push({ label: '回答对比', href: path });
     if (resource === 'reviews') crumbs.push({ label: '面试复盘', href: path });
     if (resource === 'lessons') crumbs.push({ label: '短课', href: path });
     if (resource === 'skills') {

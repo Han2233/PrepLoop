@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { and, desc, eq, isNull, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import type { InterviewState } from '../../domain/interview-state';
 import type { ServiceContext } from '../../services/context';
 import { interviews, projects, reviews, qaItems, transcriptRevisions, utterances } from '../schema';
@@ -21,7 +21,7 @@ export async function readInterview(
   const query = db
     .select()
     .from(interviews)
-    .where(and(scope(ownerId, projectId, id), eq(interviews.source, 'mock')));
+    .where(and(scope(ownerId, projectId, id), inArray(interviews.source, ['mock', 'retake'])));
   const [row] = await (lock ? query.for('update') : query);
   return row;
 }
@@ -93,10 +93,11 @@ export function listInterviews({ db, ownerId }: ServiceContext, projectId?: stri
 export async function insertInterview(
   { db, ownerId }: ServiceContext,
   data: Pick<typeof interviews.$inferInsert, 'id' | 'projectId' | 'resumeId' | 'jdId' | 'state'>,
+  source: 'mock' | 'retake' = 'mock',
 ) {
   const [row] = await db
     .insert(interviews)
-    .values({ ...data, ownerId, source: 'mock', status: data.state.status })
+    .values({ ...data, ownerId, source, status: data.state.status })
     .onConflictDoNothing({ target: interviews.id })
     .returning();
   return row;
@@ -132,7 +133,7 @@ export async function archiveMockTranscript(
     ownerId,
     interviewId,
     revisionNo: 1,
-    kind: 'mock',
+    kind: interview.source,
     confirmedForReviewAt: hasAnswers ? interview.endedAt : null,
   });
   const speech: (typeof utterances.$inferInsert)[] = [];
@@ -167,6 +168,8 @@ export async function archiveMockTranscript(
       ...common,
       id,
       seq: turn.seq,
+      retakeOfQaItemId: interview.state.retake?.qaItemId,
+      retakeOfReviewId: interview.state.retake?.reviewId,
       parentQaItemId: turn.parentSeq === null ? null : ids.get(turn.parentSeq)!,
       followUpIndex: turn.followUpIndex,
       skillIds: plan[turn.mainIndex]!.skillIds,

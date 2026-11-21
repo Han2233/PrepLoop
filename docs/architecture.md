@@ -264,7 +264,7 @@ pnpm smoke:speech asr-short answer-demo
 
 ### 9.6 重新回答与对比
 
-- 重新回答创建 `interviews(source='retake')`，其中的 `qa_items.retakeOfQaItemId` 指向原问答，走同一复盘流程。
+- 重新回答创建 `interviews(source='retake')`，保存原报告、问答和当时的简历/JD 版本。复测只呈现这一题，确认文字或录音转写后追加新问答，走同一复盘流程。原追问的上文单独提供给面试者与复盘模型，引用回答证据时只能使用本次转写中的发言。
 - 对比页并排展示原问答与 retake 的回答、findings 和评价要点；题目或评价规则版本不同时显著标注，不把不同条件下的差异解释为提升。
 
 ## 10 后台任务（`src/server/jobs/`）

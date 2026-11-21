@@ -26,7 +26,7 @@ export interface InterviewTurn extends MainQuestion {
   parentSeq: number | null;
   mainIndex: number;
   followUpIndex: number;
-  call: InterviewCall;
+  call: InterviewCall | null;
   answer: string | null;
   answerAudioId?: string;
   answeredAt?: string;
@@ -34,6 +34,12 @@ export interface InterviewTurn extends MainQuestion {
 }
 export interface InterviewState {
   status: InterviewStatus;
+  retake?: {
+    reviewId: string;
+    qaItemId: string;
+    followUpIndex: number;
+    context: { speakerRole: 'candidate' | 'interviewer'; text: string }[];
+  };
   plan: InterviewTopic[];
   roleId: string;
   roleVersion: string;

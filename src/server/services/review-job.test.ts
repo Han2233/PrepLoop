@@ -1,3 +1,8 @@
+import { startRetake, answerComparison, reportComparisons } from './retakes';
+import { readInterview } from '../db/repositories/interviews';
+import { uploadAnswerClip, pollAnswerClip } from './answer-clips';
+import { pcmWav } from '../../lib/answer-recording';
+import { MemoryFileStorage } from '../storage/memory-file-storage';
 import { resolveLesson, requestLesson, readLesson, lessonJobType } from './lessons';
 import { projectSkillMap } from './skill-map';
 import { completeLesson } from './classroom';
@@ -423,32 +428,113 @@ databaseTest(
         href: '/projects/' + source.projectId + '/lessons/' + lessonId + '?step=practice#practice',
       },
     });
-    // Exercise the reader for a reviewed retake with a distinct, archived candidate utterance.
-    const later = new Date(Date.now() + 1000);
-    await db.insert(skillObservations).values({
-      ownerId: ctx.ownerId,
-      projectId: source.projectId,
-      skillId: criterion.skillId,
-      kind: 'retake_reviewed',
-      sourceType: 'review',
-      sourceId: reserved!.id,
-      summary: '复测回答记录。',
-      answeredAt: later,
-      createdAt: later,
-      answerEvidence: {
-        revisionId: source.revisionId,
-        utteranceId: follow.answerUtteranceIds[0]!,
-        charStart: 0,
-        charEnd: answers[1]!.length,
-        quote: answers[1]!,
+    const projectId = source.projectId,
+      reportId = reserved!.id;
+    const attempt = randomUUID();
+    for (const [who, project, question] of [
+      [other, projectId, first.id],
+      [ctx, randomUUID(), first.id],
+      [ctx, projectId, last.id],
+    ] as const) {
+      await expect(startRetake(who, project, reportId, question, attempt)).rejects.toMatchObject({
+        code: 'not_found',
+      });
+    }
+    const fromOriginal = () => startRetake(ctx, projectId, reportId, follow.id, attempt);
+    await fromOriginal();
+    await fromOriginal();
+    await expect(startRetake(ctx, projectId, reportId, first.id, attempt)).rejects.toMatchObject({
+      code: 'not_found',
+    });
+    const retake = await readInterview(ctx, projectId, attempt);
+    expect(retake).toMatchObject({
+      source: 'retake',
+      resumeId,
+      state: {
+        status: 'awaiting_answer',
+        maxFollowUps: 0,
+        retake: {
+          reviewId: reportId,
+          qaItemId: follow.id,
+          followUpIndex: 1,
+          context: [{ speakerRole: 'interviewer' }, { speakerRole: 'candidate', text: answers[0] }],
+        },
       },
     });
+    const originalQuestion = detail!.speech.find(
+      (s) => s.id === follow.questionUtteranceIds[0],
+    )!.text;
+    expect(retake!.state.turns).toMatchObject([{ question: originalQuestion, call: null }]);
+    const target = { projectId, interviewId: attempt, seq: 1, clipId: randomUUID() };
+    const wav = pcmWav(new Float32Array([0, 1, -1]), 16000);
+    const uploaded = await uploadAnswerClip(
+      ctx,
+      target,
+      wav.stream(),
+      wav.size,
+      new MemoryFileStorage(),
+    );
+    const newAnswer = '我会比较两次执行计划里的实际扫描行数。';
+    await expect(
+      submitInterviewAnswer(ctx, projectId, attempt, 1, newAnswer, target.clipId),
+    ).rejects.toMatchObject({ code: 'conflict' });
+    expect((await pollAnswerClip(ctx, target)).status).toBe('ready');
+    await submitInterviewAnswer(ctx, projectId, attempt, 1, newAnswer, target.clipId);
+    await submitInterviewAnswer(ctx, projectId, attempt, 1, newAnswer, target.clipId);
+    const [copied] = await db.select().from(qaItems).where(eq(qaItems.interviewId, attempt));
+    expect(copied).toMatchObject({ retakeOfReviewId: reportId, retakeOfQaItemId: follow.id });
+    expect(await answerComparison(ctx, projectId, copied!.id)).toBeNull();
+    expect((await map())?.selected?.status).toBe('studied');
+    const nextFake = new FakeLLM({
+      'review.generate': [
+        {
+          content: JSON.stringify({
+            findings: [
+              {
+                ...proposal,
+                claim: '说明了要检查的指标。',
+                questionQuote: originalQuestion,
+                evidence: [{ utteranceId: copied!.answerUtteranceIds[0], quote: newAnswer }],
+              },
+            ],
+          }),
+        },
+      ],
+      'review.verify': [
+        {
+          content: JSON.stringify({
+            decisions: [{ draftId: 1, verdict: 'keep', reason: '回答明确指出扫描行数。' }],
+          }),
+        },
+      ],
+    });
+    await run(createModelAdapter(nextFake, 'test-model').generateStructured);
+    expect(JSON.parse(drafts.at(-1)!)).toMatchObject({
+      followUpIndex: 1,
+      originalContext: retake!.state.retake!.context,
+      answerUtteranceIds: copied!.answerUtteranceIds,
+    });
+    const [pair] = await reportComparisons(ctx, projectId, reportId);
+    expect(pair).toMatchObject({ qaItemId: copied!.id, originalQaId: follow.id });
+    const comparison = await answerComparison(ctx, projectId, copied!.id, pair!.reviewId);
+    expect(comparison).toMatchObject({
+      questionChanged: false,
+      rubricChanged: false,
+      before: { reportId, answer: answers[1], question: originalQuestion },
+      after: { answer: newAnswer, findings: [{ verdict: 'keep' }] },
+    });
+    expect(await answerComparison(other, projectId, copied!.id)).toBeNull();
+    expect(await answerComparison(ctx, projectId, copied!.id, replacementId)).toBeNull();
+    expect(await reportComparisons(ctx, projectId, replacementId)).toEqual([]);
+    const second = await reviewDetail(ctx, projectId, pair!.reviewId);
+    expect(second!.speech.filter((s) => s.audioId)).toMatchObject([
+      { text: newAnswer, audioId: uploaded.assetId },
+    ]);
     expect((await map())?.selected).toMatchObject({
       status: 'reassessed',
-      quote: answers[1],
-      link: {
-        href: '/projects/' + source.projectId + '/reviews/' + reserved!.id + '#q-' + follow.id,
-      },
+      quote: newAnswer,
+      comparisons: [{ reviewId: pair!.reviewId }],
+      link: { href: '/projects/' + projectId + '/reviews/' + pair!.reviewId + '#q-' + copied!.id },
     });
   },
 );

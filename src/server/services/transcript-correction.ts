@@ -1,12 +1,12 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { and, desc, eq, sql } from 'drizzle-orm';
+import { and, desc, eq } from 'drizzle-orm';
 import {
   correctionRole,
   correctionRows,
   type EditRow,
   type SpeechRow,
 } from '../../lib/transcript-correction';
-import { retryFailedJob } from '../db/repositories/jobs';
+export { retryReview as retryCorrectionReview } from './reviews';
 import { recordingScope } from '../db/repositories/recordings';
 import {
   interviews,
@@ -20,7 +20,7 @@ import {
 import { compileCorrection } from '../domain/transcript-correction';
 import { AppError } from '../errors';
 import type { ServiceContext } from './context';
-import { queueReview, reviewJobType } from './reviews';
+import { queueReview, reviewJob } from './reviews';
 
 function versions(ctx: ServiceContext, interviewId: string, transcriptId: string) {
   return ctx.db
@@ -54,37 +54,6 @@ function readSpeech(ctx: ServiceContext, interviewId: string, revisionId: string
     )
     .orderBy(utterances.seq);
 }
-async function versionJob(
-  ctx: ServiceContext,
-  projectId: string,
-  interviewId: string,
-  revisionId: string,
-) {
-  const [job] = await ctx.db
-    .select({ id: jobs.id, status: jobs.status })
-    .from(jobs)
-    .where(
-      and(
-        eq(jobs.ownerId, ctx.ownerId),
-        eq(jobs.type, reviewJobType),
-        sql`${jobs.payload}->>'projectId' = ${projectId} and ${jobs.payload}->>'interviewId' = ${interviewId} and ${jobs.payload}->>'revisionId' = ${revisionId}`,
-      ),
-    )
-    .orderBy(desc(jobs.createdAt))
-    .limit(1);
-  return job;
-}
-export async function retryCorrectionReview(
-  ctx: ServiceContext,
-  projectId: string,
-  interviewId: string,
-  revisionId: string,
-) {
-  const job = await versionJob(ctx, projectId, interviewId, revisionId);
-  if (!job) throw new AppError('not_found');
-  await retryFailedJob(ctx, reviewJobType, job.id);
-}
-
 /** Called after ownership and recording availability have been checked. */
 export async function correctionView(
   ctx: ServiceContext,
@@ -124,7 +93,7 @@ export async function correctionView(
       )
       .orderBy(desc(reviews.completedAt))
       .limit(1),
-    selected.kind === 'raw' ? null : versionJob(ctx, projectId, interviewId, revisionId),
+    selected.kind === 'raw' ? null : reviewJob(ctx, projectId, interviewId, revisionId),
   ]);
   const parts = new Map<string, EditRow['part']>();
   for (const q of questions) {

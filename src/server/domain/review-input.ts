@@ -24,6 +24,9 @@ export const reviewInputSchema = z.strictObject({
   resume: document,
   jobDescription: document,
   skillIds: ids,
+  originalContext: z
+    .array(z.strictObject({ speakerRole: z.enum(['interviewer', 'candidate']), text: z.string() }))
+    .optional(),
   followUpIndex: z.int().nonnegative().default(0),
   questionUtteranceIds: ids.nonempty(),
   answerUtteranceIds: ids,
@@ -61,6 +64,7 @@ export function prepareReviewInput(input: ReviewInput, role: RoleConfig) {
   const materials = {
     roleName: role.name,
     followUpIndex: qa.followUpIndex,
+    ...(qa.originalContext?.length ? { originalContext: qa.originalContext } : {}),
     documents: { resume: qa.resume?.text ?? null, jobDescription: qa.jobDescription?.text ?? null },
     questionUtteranceIds: qa.questionUtteranceIds,
     answerUtteranceIds: qa.answerUtteranceIds,

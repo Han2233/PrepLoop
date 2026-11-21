@@ -1,7 +1,9 @@
+import { comparisonPath } from '@/lib/answer-comparison';
+import { reportComparisons } from '@/server/services/retakes';
 import { Check } from 'lucide-react';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
-import { answer, end, retry } from '@/app/(workspace)/interviews/actions';
+import { answer, end, retry, retryRetakeReview } from '@/app/(workspace)/interviews/actions';
 import { JobProgress } from '@/components/common/job-progress';
 import { RefreshWhilePending } from '@/components/common/refresh-while-pending';
 import { SubmitButton } from '@/components/common/submit-button';
@@ -27,11 +29,23 @@ export default async function InterviewPage({
   const { ended, turns } = view;
   const current = turns.at(-1);
   const count = turns.filter((t) => t.answer !== null).length;
+  const [comparison] =
+    view.retake && view.reviewId ? await reportComparisons(ctx, projectId, view.reviewId) : [];
+  const reviewFailed =
+    view.reviewJob?.status === 'failed' || view.reviewJob?.status === 'cancelled';
   return (
     <div className="mx-auto grid w-full max-w-[720px] gap-4">
       <header className="grid gap-1">
         <p className="text-meta text-muted-foreground">{view.projectTitle}</p>
-        <h1 className="text-heading font-semibold">{ended ? '面试已结束' : '模拟面试'}</h1>
+        <h1 className="text-heading font-semibold">
+          {view.retake
+            ? ended
+              ? '原题复测已结束'
+              : '重新回答'
+            : ended
+              ? '面试已结束'
+              : '模拟面试'}
+        </h1>
       </header>
       {ended ? (
         <>
@@ -43,12 +57,36 @@ export default async function InterviewPage({
             <p className="text-body text-muted-foreground">
               {view.reviewId
                 ? '复盘已完成，可以逐题查看反馈和回答原话。'
-                : count
-                  ? '问答记录已保存，已加入复盘队列。'
-                  : '本场未作答。你可以回到项目重新开始。'}
+                : reviewFailed
+                  ? '复盘生成失败，你的回答已保存。'
+                  : count
+                    ? '问答记录已保存，已加入复盘队列。'
+                    : '本场未作答。你可以回到项目重新开始。'}
             </p>
+            {comparison && (
+              <Button asChild className="justify-self-start">
+                <Link href={comparisonPath(projectId, comparison.qaItemId, comparison.reviewId)}>
+                  查看回答对比
+                </Link>
+              </Button>
+            )}
+            {!view.reviewId &&
+              (view.reviewJob?.status === 'queued' || view.reviewJob?.status === 'running') && (
+                <RefreshWhilePending />
+              )}
+            {reviewFailed && (
+              <form action={retryRetakeReview.bind(null, projectId, id)}>
+                <SubmitButton size="sm" pendingLabel="正在重试…">
+                  重新生成复盘
+                </SubmitButton>
+              </form>
+            )}
             {view.reviewId && (
-              <Button asChild className="mt-1 justify-self-start">
+              <Button
+                asChild
+                variant={comparison ? 'secondary' : 'primary'}
+                className="mt-1 justify-self-start"
+              >
                 <Link href={reviewPath(projectId, view.reviewId)}>查看面试复盘</Link>
               </Button>
             )}
@@ -90,6 +128,19 @@ export default async function InterviewPage({
         <>
           {view.status === 'awaiting_answer' && current ? (
             <Card className="grid gap-5">
+              {view.retake?.context.length ? (
+                <details className="text-meta text-muted-foreground">
+                  <summary className="cursor-pointer">查看原追问的上文</summary>
+                  <div className="mt-2 grid gap-2">
+                    {view.retake.context.map((c, i) => (
+                      <p key={i}>
+                        <strong>{c.speakerRole === 'interviewer' ? '面试官' : '候选人'}</strong>　
+                        {c.text}
+                      </p>
+                    ))}
+                  </div>
+                </details>
+              ) : null}
               <SpokenQuestion
                 key={current.seq}
                 target={{ projectId, interviewId: id, seq: current.seq }}
