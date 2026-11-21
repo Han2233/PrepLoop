@@ -3,7 +3,10 @@ import { join } from 'node:path';
 import type { z } from 'zod';
 
 /** Paths are relative and use forward slashes on all supported platforms. */
-export async function listFiles(root: string): Promise<string[]> {
+export async function listFiles(
+  root: string,
+  skipDirectory?: (relative: string) => boolean,
+): Promise<string[]> {
   const info = await lstat(root).catch((error: NodeJS.ErrnoException) => {
     if (error.code !== 'ENOENT') throw error;
     return undefined;
@@ -14,8 +17,9 @@ export async function listFiles(root: string): Promise<string[]> {
   async function visit(relative: string) {
     for (const entry of await readdir(join(root, relative), { withFileTypes: true })) {
       const path = relative ? relative + '/' + entry.name : entry.name;
-      if (entry.isDirectory()) await visit(path);
-      else if (entry.isFile()) paths.push(path);
+      if (entry.isDirectory()) {
+        if (!skipDirectory?.(path)) await visit(path);
+      } else if (entry.isFile()) paths.push(path);
       else throw new Error('不支持符号链接或特殊文件 ' + path);
     }
   }

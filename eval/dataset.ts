@@ -2,6 +2,8 @@ import { join } from 'node:path';
 import { listFiles, readJson } from './files';
 import {
   annotationSchema,
+  idSchema,
+  splitSchema,
   caseIndexSchema,
   evalCaseSchema,
   hiddenFactSheetSchema,
@@ -26,6 +28,21 @@ export async function readCaseFile(filename: string, caseId: string) {
   const data = await readJson(filename, evalCaseSchema);
   if (data.caseId !== caseId) throw new Error(filename + ' — 文件名与案例 ID 不一致');
   return data;
+}
+
+export async function readCases(root: string, split: Split, caseId?: string) {
+  const dir = join(root, 'cases', splitSchema.parse(split));
+  const names =
+    caseId !== undefined
+      ? [idSchema.parse(caseId) + '.json']
+      : (await listFiles(dir)).filter((name) => name.endsWith('.json'));
+  if (!names.length) throw new Error('所选集合没有案例 ' + split);
+  return Promise.all(
+    names.map((name) => {
+      const id = idSchema.parse(name.slice(0, -5));
+      return readCaseFile(join(dir, name), id);
+    }),
+  );
 }
 
 export function checkAnnotationEvidence(

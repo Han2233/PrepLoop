@@ -60,6 +60,17 @@ export const runManifestSchema = z
     gitCommit: commit,
     conditions: z.array(condition).min(1).refine(distinct, '实验条件重复'),
     seed: z.int().nonnegative(),
+    // Older manifests predate the resumable runner.
+    execution: z
+      .strictObject({
+        pool: z.enum(['scratch', 'dev', 'formal']),
+        provider: z.enum(['fake', 'deepseek']),
+        inputHash: z.hash('sha256'),
+        settingsHash: z.hash('sha256'),
+        frozenHash: z.hash('sha256').nullable(),
+      })
+      .optional(),
+    affectedCaseIds: ids.optional(),
     startedAt: utcTime,
     endedAt: utcTime.nullable(),
     caseIds: ids.refine((values) => values.length > 0, '运行需要案例 ID'),

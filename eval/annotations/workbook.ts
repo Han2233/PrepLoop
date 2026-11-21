@@ -3,8 +3,8 @@ import { link, mkdir, realpath, unlink, writeFile } from 'node:fs/promises';
 import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
-import { checkAnnotationEvidence, readCaseFile } from '../dataset';
-import { listFiles, readJson } from '../files';
+import { checkAnnotationEvidence } from '../dataset';
+import { readJson } from '../files';
 import {
   annotationSchema,
   distinct,
@@ -33,20 +33,7 @@ export const sheetSchema = z.strictObject({
 });
 export type Sheet = z.infer<typeof sheetSchema>;
 
-export async function readCases(root: string, split: Split, caseId?: string) {
-  const dir = join(root, 'cases', splitSchema.parse(split));
-  const names =
-    caseId !== undefined
-      ? [idSchema.parse(caseId) + '.json']
-      : (await listFiles(dir)).filter((name) => name.endsWith('.json'));
-  if (!names.length) throw new Error('所选集合没有案例 ' + split);
-  return Promise.all(
-    names.map((name) => {
-      const id = idSchema.parse(name.slice(0, -5));
-      return readCaseFile(join(dir, name), id);
-    }),
-  );
-}
+export { readCases } from '../dataset';
 
 export function createSheet(
   pool: Pool,

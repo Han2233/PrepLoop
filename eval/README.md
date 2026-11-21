@@ -93,3 +93,19 @@ pnpm --silent eval:split eval/data/scratch/split-index.json --dev-per-role 1 --t
 证据用 `utteranceId`、`charStart`、`charEnd` 和 `quote` 表示。当前回答的保留发言 ID 为 `answer`。字符区间遵循 JavaScript UTF-16 的左闭右开语义，空格也占位置。校验会回到原案例逐字核对。数据格式见[案例和标注 schema](schemas/case.ts)与[运行和冻结 schema](schemas/experiment.ts)。
 
 此阶段的示例只存放在 `data/scratch/`。正式案例、标注、事实单和划分由人工确认。生成冻结清单和打标签在 M7-01 实施，M3-04 负责运行前重算哈希以及写出每次调用、输出和失败记录。
+
+## 逐题运行两种复盘
+
+从仓库根目录执行。默认使用已有 scratch 开发案例和 FakeLLM。两组收到同一份岗位、简历、JD、题目、回答和相关对话。运行器只读取选定集合的案例，正式运行还读取划分与冻结清单。
+
+```bash
+pnpm eval:run start demo-01 --seed 42
+pnpm eval:run resume demo-01
+pnpm eval:run replay demo-01 --json
+```
+
+- `start` 按种子排列案例，每个案例的两组相邻执行，轮换先跑哪一组。开发时 `--pool dev` 选人工开发集，`--condition direct_llm` 或 `--condition review_pipeline` 可只跑一组。使用已配置的 DeepSeek 时在启动和续跑命令上加 `--live`。
+- `Ctrl+C` 等当前条件写完再暂停。`resume` 核对原清单、输入和参数，跳过已有结果，并复用已保存的起草或核验阶段。进程意外退出时，结果尚未落盘的在途请求记作 `interrupted_call_unknown`，避免再次计费。失败保留在结果中，续跑返回原来记录的失败。
+- `eval/runs/<runId>/` 保存清单、逐案例条件输出、逐次调用和失败原因。`replay` 仅读取清单和输出，重新汇总成功、失败、待运行和受影响案例。`--json` 包含输入快照、最终点评和中间产物。后续人工评分与质量指标使用这份输出。
+- 正式主实验使用 `start <runId> --pool formal --freeze <experimentId> --live`，续跑和重放加 `--formal`。正式结果位于 `eval/runs/formal/<runId>/`。启动前由人确认划分和冻结记录，给包含清单的提交打 `freeze/<experimentId>` 标签。清单内填入冻结的代码提交，清单及运行记录可以在后续提交加入。
+- `pnpm eval:run settings` 输出当前代码提交、模型别名、各阶段参数与 PromptRef、岗位与评价规则版本、知识卡片哈希和检索设置。卡片哈希使用全部已解析的岗位卡片，按 ID 排序、按对象键排序后计算 JSON 的 SHA-256。正式运行逐项比对，收到的模型指纹改变或成功响应缺少指纹时，立即停止并在清单中列出受影响案例。

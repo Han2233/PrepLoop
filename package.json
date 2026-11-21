@@ -22,6 +22,7 @@
     "format:check": "prettier --check .",
     "content:check": "tsx scripts/check-content.ts",
     "content:search": "tsx scripts/search-content.ts",
+    "eval:run": "tsx eval/runners/cli.ts",
     "eval:validate": "tsx eval/cli.ts validate",
     "eval:split": "tsx eval/cli.ts split",
     "eval:leakage": "tsx eval/cli.ts leakage",

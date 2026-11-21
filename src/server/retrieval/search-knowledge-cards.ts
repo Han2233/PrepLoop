@@ -3,6 +3,7 @@ import type { KnowledgeCard } from '../content/knowledge-card';
 import { loadKnowledgeCards } from '../content/load-knowledge-cards';
 import { loadRoleConfig } from '../content/load-role-config';
 import {
+  retrievalDefaults,
   retrievalQuerySchema,
   retrievalSnapshotSchema,
   type RetrievalHit,
@@ -10,8 +11,7 @@ import {
   type RetrievalSnapshot,
 } from './retrieval-snapshot';
 
-const k1 = 1.2;
-const b = 0.75;
+const { k1, b } = retrievalDefaults;
 
 export function tokenize(text: string): string[] {
   const runs =
@@ -44,7 +44,7 @@ export function searchKnowledgeCards(
   const filters = [...new Set(skillIds)].sort();
   const terms = [...new Set(tokenize(query))].sort();
   const snapshot: RetrievalSnapshot = {
-    method: 'bm25-v1',
+    method: retrievalDefaults.method,
     roleId,
     query,
     skillIds: filters,

@@ -1,5 +1,6 @@
 import { join } from 'node:path';
 import type { Dataset } from './dataset';
+import { validateBatchArtifacts } from './runners/records';
 import { listFiles, readJson } from './files';
 import { frozenConfigSchema, runManifestSchema, type FrozenConfig } from './schemas/experiment';
 
@@ -22,7 +23,9 @@ export async function validateExperiments(root: string, formal: Dataset, scratch
     }
     frozen.set(config.experimentId, config);
   }
-  const files = await listFiles(join(root, 'runs'));
+  const files = await listFiles(join(root, 'runs'), (path) =>
+    /^(?:formal\/)?\.(?:locks|staging)$/.test(path),
+  );
   const manifests = new Set(files.filter((file) => file.endsWith('/manifest.json')));
   for (const file of files) {
     if (file.endsWith('.json') && !manifests.has(file))
@@ -47,9 +50,22 @@ export async function validateExperiments(root: string, formal: Dataset, scratch
     ) {
       throw new Error(file + ' — 运行与冻结清单不一致');
     }
+    if (manifest.execution) {
+      if (official !== (manifest.execution.pool === 'formal'))
+        throw new Error('运行目录与数据集不一致');
+      validateBatchArtifacts(join(root, 'runs', official ? 'formal' : '', manifest.runId));
+    }
     for (const id of manifest.caseIds) {
       const entry = formal.cases.get(id);
-      if (official ? entry?.split !== 'test' : !entry && !scratch.cases.has(id)) {
+      const pool = manifest.execution?.pool;
+      const accepted = official
+        ? entry?.split === 'test'
+        : pool === 'dev'
+          ? entry?.split === 'dev'
+          : pool === 'scratch'
+            ? scratch.cases.get(id)?.split === 'dev'
+            : Boolean(entry || scratch.cases.has(id));
+      if (!accepted) {
         throw new Error(file + ' — 运行引用了无效案例 ' + id);
       }
     }

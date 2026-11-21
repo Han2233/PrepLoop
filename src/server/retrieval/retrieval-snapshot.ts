@@ -5,10 +5,11 @@ import { cardIdSchema, cardMetadataSchema } from '../content/knowledge-card';
 const text = z.string().trim().min(1);
 const skillIds = z.array(text);
 const limit = z.int().nonnegative();
+export const retrievalDefaults = { method: 'bm25-v1', k1: 1.2, b: 0.75, limit: 5 } as const;
 export const retrievalQuerySchema = z.strictObject({
   query: z.string().trim(),
   skillIds: skillIds.default([]),
-  limit: limit.default(5),
+  limit: limit.default(retrievalDefaults.limit),
 });
 export type RetrievalQuery = z.input<typeof retrievalQuerySchema>;
 
@@ -29,7 +30,7 @@ export type RetrievalHit = z.output<typeof hitSchema>;
 
 export const retrievalSnapshotSchema = z
   .strictObject({
-    method: z.literal('bm25-v1'),
+    method: z.literal(retrievalDefaults.method),
     roleId: roleIdSchema,
     query: z.string(),
     skillIds,

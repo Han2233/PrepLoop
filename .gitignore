@@ -25,6 +25,10 @@ next-env.d.ts
 # evaluation scratch runs (formal runs are committed under eval/runs/formal/)
 /eval/runs/*
 !/eval/runs/formal/
+/eval/runs/formal/.locks/
+/eval/runs/formal/.staging/
+/eval/runs/formal/*/.checkpoint
+/eval/runs/formal/*/*.tmp
 !/eval/runs/README.md
 
 # audio / large media never belongs in git (use .data/ or the storage adapter)
