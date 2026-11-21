@@ -189,6 +189,23 @@ not_started ─► asking ─► awaiting_answer ─► deciding ─┬─► as
 - 提交和保存 `providerTaskId` 之间崩溃的窄窗口：服务商支持客户端请求 ID 时必须使用；否则记录告警，由人工处理，不自动重复提交。
 - 服务商只返回块级时间时，`timingPrecision='chunk'`，界面按块范围定位，不生成虚假的逐句时间。
 
+#### 转写适配层
+
+服务和 worker 从 [asr.ts](../src/server/speech/asr.ts) 获取转写适配器。调用方传入已按用户权限取得的单声道 WAV。录音用 `submit` 提交一次并保存返回的 `providerTaskId`，后续请求或进程调用 `collect` 查询同一 ID。状态为处理中、已完成或终止失败。网络或结果下载暂时失败时，保留任务 ID 供续查。
+
+短回答调用 `transcribeShortAnswer`。它使用同一文件转写 API，提交后先等待调用方保存任务 ID，再等待结果。单次最多查询十次，仍在处理时返回任务 ID 和处理中状态。调用方也可直接传入已保存的 ID。短回答关闭说话人分离，外部录音打开分离并由服务识别人数。
+
+完成结果含服务商的原始结果与顺序编号的发言。说话人标签独立于角色，角色初始为 `unknown`。有完整句段起止时记为 `segment`。仅返回整段文字与原始文件时长时记为 `chunk`，范围覆盖整个文件。缺少可用边界时记为 `none`，两端均为空。静音可返回零段发言。
+
+`SPEECH_PROVIDER=fake` 支持离线运行。用百炼北京区时设为 `aliyun` 并提供 `DASHSCOPE_API_KEY`，使用专属域名时一并设置 `DASHSCOPE_WORKSPACE_ID`。冒烟命令读取进程环境与本机配置，录音和结果写在 Git 忽略的本地目录。用一个新样本名提交，再按同名样本续查。
+
+~~~sh
+pnpm smoke:speech asr-submit interview-demo path/to/mono.wav
+pnpm smoke:speech asr-collect interview-demo
+pnpm smoke:speech asr-short answer-demo path/to/answer.wav
+pnpm smoke:speech asr-short answer-demo
+~~~
+
 ### 9.3 复盘流水线（`src/server/pipelines/review/`）
 
 ```

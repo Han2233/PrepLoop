@@ -1,3 +1,4 @@
+import { loadEnvConfig } from '@next/env';
 import { mkdir, open, readFile, writeFile, unlink } from 'node:fs/promises';
 import { openAsBlob } from 'node:fs';
 import { join } from 'node:path';
@@ -10,9 +11,14 @@ import {
   trialSegments,
   trialQuestion,
 } from '../../src/server/speech/trial';
+import { getAsrAdapter, transcribeShortAnswer } from '../../src/server/speech/asr';
+import { getEnv } from '../../src/server/env';
 import { compareTrial } from './speech-comparison';
 
-const usage = `pnpm smoke:speech submit-file aliyun <样本名> <本地WAV>
+const usage = `pnpm smoke:speech asr-submit <样本名> <单声道WAV>
+pnpm smoke:speech asr-collect <样本名> [已有任务ID]
+pnpm smoke:speech asr-short <样本名> [首次提交的单声道WAV]
+pnpm smoke:speech submit-file aliyun <样本名> <本地WAV>
 pnpm smoke:speech submit <aliyun|azure> <样本名> <临时录音URL文件>
 pnpm smoke:speech collect <aliyun|azure> <样本名> [已有任务ID]
 pnpm smoke:speech tts <aliyun|azure> <试听名>
@@ -25,6 +31,67 @@ const localName = z
 async function readJson(path: string): Promise<unknown> {
   return JSON.parse(await readFile(path, 'utf8'));
 }
+// An empty task file after interruption requires recovery with the known provider task ID.
+async function withNewTask<T>(
+  path: string,
+  run: (record: (id: string) => Promise<void>) => Promise<T>,
+) {
+  const handle = await open(path, 'wx', 0o600);
+  let recorded = false;
+  let rejected = false;
+  try {
+    return await run(async (id) => {
+      console.info('任务 ID', id);
+      await handle.writeFile(JSON.stringify({ taskId: id }) + '\n');
+      await handle.sync();
+      recorded = true;
+    });
+  } catch (error) {
+    rejected = !recorded && error instanceof SpeechSubmissionRejected;
+    throw error;
+  } finally {
+    await handle.close();
+    if (rejected) await unlink(path);
+  }
+}
+const savedId = async (path: string) => z.object({ taskId }).parse(await readJson(path)).taskId;
+
+async function asrSmoke(cmd: string, args: string[]) {
+  loadEnvConfig(process.cwd());
+  const env = getEnv();
+  const asr = getAsrAdapter(env);
+  const [sample, input] = args;
+  if (args.length > 2) throw new Error(usage);
+  const dir = join('.data', 'asr-smoke', localName.parse(sample), env.SPEECH_PROVIDER);
+  await mkdir(dir, { recursive: true });
+  const checkpoint = join(dir, 'task.json');
+  if (cmd === 'asr-submit' && input) {
+    const wav = await openAsBlob(input, { type: 'audio/wav' });
+    return withNewTask(checkpoint, async (record) => record(await asr.submit(wav)));
+  }
+  async function collect() {
+    if (cmd === 'asr-collect') {
+      const id = input === undefined ? await savedId(checkpoint) : taskId.parse(input);
+      return { providerTaskId: id, ...(await asr.collect(id)) };
+    }
+    if (cmd !== 'asr-short') throw new Error(usage);
+    if (!input) return transcribeShortAnswer(asr, { providerTaskId: await savedId(checkpoint) });
+    const wav = await openAsBlob(input, { type: 'audio/wav' });
+    return withNewTask(checkpoint, (onSubmitted) =>
+      transcribeShortAnswer(asr, { wav, onSubmitted }),
+    );
+  }
+  const task = await collect();
+  if (task.state === 'failed') throw new Error('转写任务失败：' + task.reason);
+  if (task.state === 'pending') {
+    console.info('处理中，可按同一任务 ID 续查。', task.providerTaskId);
+    return;
+  }
+  const output = join(dir, taskId.parse(task.providerTaskId) + '-utterances.json');
+  await writeFile(output, JSON.stringify(task.utterances, null, 2) + '\n', { mode: 0o600 });
+  console.info(task.utterances.length + ' 段发言', output);
+}
+
 async function main() {
   const [cmd, ...args] = process.argv.slice(2);
   if (!cmd || cmd === '--help') {
@@ -37,6 +104,7 @@ async function main() {
     );
     return;
   }
+  if (['asr-submit', 'asr-collect', 'asr-short'].includes(cmd)) return asrSmoke(cmd, args);
   const provider = trialProvider.parse(args[0]);
   const name = localName.parse(cmd === 'inspect' ? args[2] : args[1]);
   const dir = join('.data', 'speech-trials', name, provider);
@@ -65,22 +133,9 @@ async function main() {
       )
         throw new Error('请提供 WAV 录音');
     }
-    // Reserve the submission before making a billable call; collect can recover an existing ID.
-    const handle = await open(job, 'wx', 0o600);
-    let rejected = false;
-    try {
-      const id = await trial.submit(source);
-      console.info('任务 ID', id);
-      await handle.writeFile(JSON.stringify({ taskId: id }) + '\n');
-    } catch (error) {
-      rejected = error instanceof SpeechSubmissionRejected;
-      throw error;
-    } finally {
-      await handle.close();
-      if (rejected) await unlink(job);
-    }
+    await withNewTask(job, async (record) => record(await trial.submit(source)));
   } else if (cmd === 'collect' && (args.length === 2 || args.length === 3)) {
-    const id = args[2] ?? z.object({ taskId }).parse(await readJson(job)).taskId;
+    const id = args[2] ?? (await savedId(job));
     const report = await trial.collect(id);
     if (report.state === 'pending') {
       console.info('任务处理中，可再次 collect 同一任务。');

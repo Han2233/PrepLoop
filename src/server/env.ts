@@ -27,7 +27,7 @@ const envSchema = z
     DEEPSEEK_MODEL: z.string().min(1).default('deepseek-flash'),
     DEEPSEEK_REVIEW_MAX_TOKENS: z.coerce.number().int().positive().default(4096),
 
-    // Bailian ASR was selected. TTS and the production adapters are pending.
+    // The speech setting selects ASR; production TTS is still pending.
     DASHSCOPE_WORKSPACE_ID: z
       .string()
       .regex(/^[a-z0-9][a-z0-9-]*$/)
@@ -38,9 +38,16 @@ const envSchema = z
       .string()
       .regex(/^[a-z][a-z0-9]*$/)
       .optional(),
-    SPEECH_PROVIDER: z.enum(['fake']).default('fake'),
+    SPEECH_PROVIDER: z.enum(['fake', 'aliyun']).default('fake'),
   })
   .superRefine((env, ctx) => {
+    if (env.SPEECH_PROVIDER === 'aliyun' && !env.DASHSCOPE_API_KEY) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['DASHSCOPE_API_KEY'],
+        message: 'is required when SPEECH_PROVIDER=aliyun',
+      });
+    }
     if (env.AI_PROVIDER === 'deepseek' && !env.DEEPSEEK_API_KEY) {
       ctx.addIssue({
         code: 'custom',

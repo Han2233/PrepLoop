@@ -172,3 +172,11 @@ it('distinguishes known pre-submission failures and rejected requests from an un
     ),
   ).rejects.not.toBeInstanceOf(SpeechSubmissionRejected);
 });
+
+it('keeps empty provider sentences in trial metrics for comparability with previous runs', () => {
+  expect(
+    trialSegments('aliyun', {
+      transcripts: [{ sentences: [{ text: '', speaker_id: 0, begin_time: 10, end_time: 20 }] }],
+    }),
+  ).toEqual([{ text: '', speaker: '0', startMs: 10, endMs: 20 }]);
+});
