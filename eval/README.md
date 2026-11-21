@@ -109,3 +109,31 @@ pnpm eval:run replay demo-01 --json
 - `eval/runs/<runId>/` 保存清单、逐案例条件输出、逐次调用和失败原因。`replay` 仅读取清单和输出，重新汇总成功、失败、待运行和受影响案例。`--json` 包含输入快照、最终点评和中间产物。后续人工评分与质量指标使用这份输出。
 - 正式主实验使用 `start <runId> --pool formal --freeze <experimentId> --live`，续跑和重放加 `--formal`。正式结果位于 `eval/runs/formal/<runId>/`。启动前由人确认划分和冻结记录，给包含清单的提交打 `freeze/<experimentId>` 标签。清单内填入冻结的代码提交，清单及运行记录可以在后续提交加入。
 - `pnpm eval:run settings` 输出当前代码提交、模型别名、各阶段参数与 PromptRef、岗位与评价规则版本、知识卡片哈希和检索设置。卡片哈希使用全部已解析的岗位卡片，按 ID 排序、按对象键排序后计算 JSON 的 SHA-256。正式运行逐项比对，收到的模型指纹改变或成功响应缺少指纹时，立即停止并在清单中列出受影响案例。
+
+## 导出盲评材料和计算主实验指标
+
+用完成的双条件运行导出材料。命令只读取运行记录，不调用模型。以下两条可以用仓库已有的虚构案例重现格式，练习包不产生实验指标。
+
+```sh
+pnpm eval:run start blind-practice
+pnpm eval:score export blind-practice practice --preview --reference demo-a --seed 42
+```
+
+导出目录为 `.data/blind/practice/`。两名评审各领自己的 `primary/` 或 `secondary/`，每人一份按编号排列的 Markdown 材料和一张空白 JSON 评分表。组织者单独保管 `organizer/`，其中包含条件对照、运行 ID、打乱顺序的种子。正式包读取运行引用的 Git 冻结版本及其人工最终标注，主评覆盖 80 份，复核只覆盖预选 10 个案例的两种条件。同一条件的名称、模型、草稿和内部编号不出现在评审材料中；措辞和引用风格仍可能提示来源。
+
+正式实验中，人工最终标注先确定问题分母。`isProblem: true` 标记应检问题，`false` 标记正向或背景要点。旧标注中已填写 `issueType` 的要点默认属于应检问题；无问题可提交空要点列表。旧标注中既无问题类型、也未标明是否应检的要点，需要在冻结前由人确认。`judgeable` 表示可否依据回答判断，与要点是否要求指出遗漏或请求澄清分别记录。练习模式可以用单人的原始练习标注熟悉流程，材料会标明未经裁决。
+
+评分表中的 `item` 对应反馈条目编号。问题条目填 `matchedPoint`（一个应检问题的编号，未匹配填 0）与 `advice`（整数 0–2）；已展现条目的这两栏保留 null。逐条填写 `unsupportedNegative`，标记反馈是否从信息不足推断出能力或经历问题。读完一份后将 `reviewed` 改为 true，包括没有条目的输出。两名评审独立保存自己的评分表，保留原件。
+
+```sh
+pnpm eval:score export RUN_ID review-round --formal
+pnpm eval:score compare review-round primary-filled.json secondary-filled.json --out agreement.json --template resolution.json
+pnpm eval:score score review-round primary-filled.json secondary-filled.json --resolved resolution.json --out metrics.json
+```
+
+`compare` 列出复核重叠份数、整份一致数、逐字段可比数、一致数与双方原值。裁决表只需人工填写有分歧的字段，再确认对应条目；没有分歧时可省略 `--resolved`。材料包和结果文件都使用新名字，保留旧版本。开发集也可使用同一流程，导出时省略 `--formal`。
+
+- 按条件汇总 TP、FP、FN，再计算 Precision、Recall。多条发现匹配同一问题只计一个 TP，多余的发现计 FP。没有提出问题的有效输出单独计数，所有应检问题均为 FN。JSON 中 null 表示不可计算。
+- 报告保留 0–2 分建议的总分、条数与均分，并单列信息不足案例数、无依据负面判断条数和涉及案例数。无建议条目时，建议均分不可计算。
+- 同时给出整体与分岗位结果。以问题家族为单位有放回抽样 2,000 次，同一轮在两组保留相同的家族及其全部案例。报告完整复盘减直接提示的差值、95% 百分位区间、有效抽样轮数与种子；仅一个家族时只给点估计。
+- 运行失败的案例、失败条件和原因列在报告中，该整对退出质量指标；有效空反馈仍参加计分。缺少一方记录的未完成运行和受模型指纹变化影响的运行不能作为一次已完成的比较导出。

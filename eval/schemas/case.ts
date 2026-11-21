@@ -71,6 +71,7 @@ export const annotationSchema = z.strictObject({
         pointId: idSchema,
         expectedPoint: wording,
         judgeable: z.boolean(),
+        isProblem: z.boolean().optional(),
         criterionId: label.optional(),
         issueType: issueTypeSchema.optional(),
         evidence: z.array(evidenceSchema),

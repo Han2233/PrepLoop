@@ -23,6 +23,7 @@ function Judgment({ id, point }: { id: string; point: Annotation['points'][numbe
           <p className="text-title font-semibold">{point.judgeable ? '可以判断' : '信息不足'}</p>
           <p>{point.expectedPoint}</p>
           {point.criterionId && <p className="text-meta">评价规则 · {point.criterionId}</p>}
+          {point.isProblem !== undefined && <p>{point.isProblem ? '应检问题' : '参考要点'}</p>}
           {point.issueType && <IssueTypeBadge type={point.issueType} />}
           {point.evidence.map((span, i) => (
             <div key={i}>

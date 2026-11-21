@@ -9,6 +9,7 @@ export const differenceLabels = {
   expectedPoint: '要点表述',
   criterionId: '评价规则引用',
   issueType: '问题类型',
+  isProblem: '应检问题',
   evidence: '原话证据',
 };
 type Difference = keyof typeof differenceLabels;
@@ -34,7 +35,13 @@ function comparePoints(left: Annotation, right: Annotation) {
         first.criterionId && second.criterionId
           ? first.criterionId !== second.criterionId
           : first.expectedPoint !== second.expectedPoint;
-      for (const field of ['judgeable', 'expectedPoint', 'criterionId', 'issueType'] as const) {
+      for (const field of [
+        'judgeable',
+        'expectedPoint',
+        'criterionId',
+        'issueType',
+        'isProblem',
+      ] as const) {
         if (first[field] !== second[field]) differences.push(field);
       }
       if (!isDeepStrictEqual(sortedEvidence(first), sortedEvidence(second)))
