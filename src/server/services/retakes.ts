@@ -1,5 +1,6 @@
 import { alignAnswers, comparisonSide } from '../../lib/answer-comparison';
 import { completedRetakes } from '../db/repositories/retakes';
+import { questionSupplements } from './fact-supplements';
 import { reviewDetail } from './review-detail';
 import { loadRoleConfig } from '../content/load-role-config';
 import { readProject } from '../db/repositories/projects';
@@ -53,7 +54,10 @@ export async function startRetake(
       ? [{ speakerRole, text: u.text } as const]
       : [];
   });
-  const role = await loadRoleConfig(saved.report.roleId);
+  const [role, supplements] = await Promise.all([
+    loadRoleConfig(saved.report.roleId),
+    questionSupplements(ctx, projectId, qa.id),
+  ]);
   const active = role.skills.flatMap((a) => a.topics.filter((t) => !t.deprecated));
   const skills = active.filter((t) => qa.skillIds.includes(t.skillId));
   const state: InterviewState = {
@@ -69,7 +73,7 @@ export async function startRetake(
     ),
     questionsVersion: saved.report.questionsVersion,
     status: 'awaiting_answer',
-    retake: { reviewId, qaItemId, followUpIndex: qa.followUpIndex, context },
+    retake: { reviewId, qaItemId, followUpIndex: qa.followUpIndex, context, supplements },
     turns: [
       {
         seq: 1,

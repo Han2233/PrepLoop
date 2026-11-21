@@ -1,3 +1,7 @@
+import { RefreshWhilePending } from '@/components/common/refresh-while-pending';
+import { requestedSupplement } from '@/lib/fact-supplement';
+import { reportSupplements } from '@/server/services/fact-supplements';
+import { SupplementPanel } from './supplement-panel';
 import { randomUUID } from 'node:crypto';
 import { beginRetake } from '@/app/(workspace)/interviews/actions';
 import { SubmitButton } from '@/components/common/submit-button';
@@ -28,9 +32,10 @@ export default async function ReportPage({
   const route = ids.safeParse(await params);
   if (!route.success) notFound();
   const { projectId, reviewId } = route.data;
-  const [report, pairs] = await Promise.all([
+  const [report, pairs, notes] = await Promise.all([
     reviewDetail(ctx, projectId, reviewId),
     reportComparisons(ctx, projectId, reviewId),
+    reportSupplements(ctx, projectId, reviewId),
   ]);
   if (!report) notFound();
   return (
@@ -79,7 +84,40 @@ export default async function ReportPage({
           </details>
         </div>
       </header>
+      {notes.some((note) => note.status === 'queued' || note.status === 'running') && (
+        <RefreshWhilePending />
+      )}
       <ReportReader
+        supplementControls={Object.fromEntries(
+          report.questions.flatMap((q) =>
+            q.findings.flatMap((f) => {
+              const kind = requestedSupplement(f);
+              return kind
+                ? [
+                    [
+                      f.id,
+                      <SupplementPanel
+                        key={f.id}
+                        projectId={projectId}
+                        reviewId={reviewId}
+                        findingId={f.id}
+                        kind={kind}
+                        notes={notes.filter((n) => n.findingId === f.id)}
+                        correctionUrl={
+                          report.recordingRevisionId
+                            ? recordingPath(projectId, report.interviewId) +
+                              '?version=' +
+                              report.recordingRevisionId +
+                              '&edit=1'
+                            : null
+                        }
+                      />,
+                    ],
+                  ]
+                : [];
+            }),
+          ),
+        )}
         projectId={projectId}
         reviewId={reviewId}
         retakeControls={Object.fromEntries(

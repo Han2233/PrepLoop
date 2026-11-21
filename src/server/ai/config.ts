@@ -11,6 +11,7 @@ export const generationConfig = {
   'planner.prepare': { reasoningEffort: 'low', maxTokens: 8192 },
   'interview.question': { reasoningEffort: 'high', maxTokens: 2048 },
   'interview.follow_up': { reasoningEffort: 'high', maxTokens: 2048 },
+  'review.supplement': reviewParams,
   'review.generate': reviewParams,
   'review.verify': reviewParams,
   'review.direct_baseline': reviewParams,

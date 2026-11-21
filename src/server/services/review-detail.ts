@@ -81,6 +81,7 @@ export async function reviewDetail(ctx: ServiceContext, projectId: string, revie
     });
     return {
       id: qa.id,
+      supplements: archive.interview.state.retake?.supplements,
       original:
         qa.retakeOfReviewId && qa.retakeOfQaItemId
           ? { reviewId: qa.retakeOfReviewId, qaItemId: qa.retakeOfQaItemId }

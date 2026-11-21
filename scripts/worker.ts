@@ -16,7 +16,13 @@ import { transcriptionJobType } from '../src/server/services/recordings';
 import { createLessonHandler } from '../src/server/services/lesson-job';
 import { lessonJobType } from '../src/server/services/lessons';
 
+import {
+  createSupplementHandler,
+  supplementJobType,
+} from '../src/server/services/fact-supplements';
+
 const handlers = registerJobHandlers([
+  [supplementJobType, createSupplementHandler()],
   [lessonJobType, createLessonHandler()],
   [transcriptionJobType, createTranscriptionHandler()],
   [interviewJobType, createInterviewHandler()],

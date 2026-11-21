@@ -93,7 +93,7 @@
 | `lesson_step_answers` | `owner_id`, `lesson_id`, `step_id`, `response` | 每位学员在每个有随堂题的步骤保留最近一次提交。复合外键限制课程归属，重复提交更新同一行。选择题须匹配原有选项，简答题须有正文。 |
 | `lesson_messages` | `owner_id`, `lesson_id`, `turn_id`, `step_id`, `role`, `content`, `cited_passage_ids text[]`, `created_at` | 一轮问答共享 turn ID，用户问题与助教完整回答一次写入。引用按课程快照校验。以账户、课程、轮次和角色为主键。 |
 | `practice_attempts` | `owner_id`, `lesson_id`, `attempt_id`, `item_index`, `response`, `is_correct?`, `feedback`, `created_at` | 题目按不可变课程正文中 `practice` 的数组下标定位。每次新提交追加一行，同次请求重试复用结果。单选按选项判定，简答仅保存文字反馈。 |
-| `fact_supplements` | `owner_id`, `project_id`, `finding_id?`, `skill_id?`, `text` | “补充事实”行动中用户提供的真实经历 |
+| `fact_supplements` | `id`, `owner_id`, `project_id`, `review_id`, `qa_item_id`, `finding_id`, `skill_id?`, `kind`, `text`, `created_at`, `analysis?` | 每次提交追加一条用户自述。外键固定账号、项目、报告、问答与反馈。分析成功后写入一次结果、逐字引文、模型、PromptRef 和调用 ID |
 
 ### 2.6 系统
 

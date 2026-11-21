@@ -9,7 +9,14 @@ import {
   Tag,
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { questionName, type ReportQuestion, type ReportSpeech } from '@/lib/review-detail';
+import Link from 'next/link';
+import { supplementLabels } from '@/lib/fact-supplement';
+import {
+  reviewPath,
+  questionName,
+  type ReportQuestion,
+  type ReportSpeech,
+} from '@/lib/review-detail';
 import { cn } from '@/lib/utils';
 import { Card } from '../ui/card';
 import { evidenceAudioLabel, questionRange, speechAt, type SpeechRange } from '@/lib/review-audio';
@@ -36,6 +43,7 @@ export function ReportReader({
   reviewId,
   questions,
   speech,
+  supplementControls,
   retakeControls,
   recordingId,
 }: {
@@ -43,6 +51,7 @@ export function ReportReader({
   reviewId: string;
   questions: ReportQuestion[];
   speech: ReportSpeech[];
+  supplementControls?: Record<string, React.ReactNode>;
   retakeControls?: Record<string, React.ReactNode>;
   recordingId?: string | null;
 }) {
@@ -50,7 +59,9 @@ export function ReportReader({
   const [fragment, number] = location.slice(1).split('/');
   const anchor =
     questions.find(
-      (q) => fragment === 'q-' + q.id || q.findings.some((f) => fragment === 'f-' + f.id),
+      (q) =>
+        fragment === 'q-' + q.id ||
+        q.findings.some((f) => fragment === 'f-' + f.id || fragment === 's-' + f.id),
     ) ?? questions[0];
   const anchoredFinding = anchor?.findings.find((f) => fragment === 'f-' + f.id);
   const index = Number(number ?? 0);
@@ -93,6 +104,12 @@ export function ReportReader({
     ? evidence && byId.get(evidence.utteranceId)?.range
     : anchor && questionRange(anchor, byId);
   const locateAnchor = useCallback(() => {
+    if (fragment?.startsWith('s-') && number) {
+      const note = document.getElementById('supplement-' + number);
+      note?.focus({ preventScroll: true });
+      note?.scrollIntoView({ block: 'start' });
+      return;
+    }
     if (anchoredFinding) {
       if (evidence) {
         locateMark();
@@ -103,7 +120,7 @@ export function ReportReader({
       } else document.getElementById('feedback-' + anchoredFinding.id)?.focus();
     }
     if (fragment && (anchoredFinding || fragment === 'q-' + anchor?.id)) seek(target);
-  }, [anchor, anchoredFinding, evidence, fragment, seek, target]);
+  }, [anchor, anchoredFinding, evidence, fragment, number, seek, target]);
   useEffect(locateAnchor, [location, locateAnchor]);
 
   function onClock(audio: HTMLAudioElement, navigate: boolean) {
@@ -203,6 +220,32 @@ export function ReportReader({
               onSeek={recordingId ? seek : undefined}
             />
             {retakeControls?.[question.id]}
+            {!!question.supplements?.length && (
+              <details className="rounded-item border-border bg-card border p-3">
+                <summary className="text-meta cursor-pointer font-medium">
+                  本次复盘参考的事后补充（{question.supplements.length}）
+                </summary>
+                <ul className="mt-3 grid gap-3">
+                  {question.supplements.map((note) => (
+                    <li key={note.id} className="grid gap-1">
+                      <Link
+                        href={
+                          reviewPath(projectId, note.reviewId) +
+                          '#s-' +
+                          note.findingId +
+                          '/' +
+                          note.id
+                        }
+                        className="text-caption text-primary w-fit underline"
+                      >
+                        来自原复盘 · {supplementLabels[note.kind]}
+                      </Link>
+                      <p className="text-meta wrap-anywhere whitespace-pre-wrap">{note.text}</p>
+                    </li>
+                  ))}
+                </ul>
+              </details>
+            )}
             {skills.length > 0 && (
               <p className="text-caption text-muted-foreground flex flex-wrap items-center gap-2 px-2">
                 <Tag aria-hidden className="size-3.5" />
@@ -228,6 +271,7 @@ export function ReportReader({
                 <FindingCard
                   key={f.id}
                   entry={f}
+                  supplementEntry={supplementControls?.[f.id]}
                   lessonEntry={
                     f.action?.type === 'learn' && (
                       <StartLesson

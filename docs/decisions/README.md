@@ -33,3 +33,4 @@
 | [0011](0011-bailian-qwen-audio.md) | 百炼北京区录音转写与面试播题模型 | 已接受 |
 | [0012](0012-interview-narration-settings.md) | 按账号保存面试官朗读偏好 | 已接受 |
 | [0013](0013-lesson-generation.md) | 可追溯的短课生成与服务端图示 | 已接受 |
+| [0014](0014-review-supplements.md) | 单条反馈的事后补充与来源追溯 | 已接受 |

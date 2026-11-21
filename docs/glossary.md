@@ -86,6 +86,7 @@
 | 课堂问答 | lesson chat | `lesson_messages` | 同一短课内保存的提问与助教回答，按轮次成对记录 |
 | 练习题 | practice item | `Lesson.practice` | |
 | 练习作答 | practice attempt | `practice_attempts` | 一次课后作答及其反馈，可按题回看历次提交。 |
+| 事后补充 | fact supplement | `fact_supplements` | `experience` 记录本人补充的项目经历，`clarification` 记录对题意或上下文的说明。 |
 | 回答对比 | answer comparison | — | 原问答与 retake 问答并排，标明规则/题目是否一致 |
 
 问题类型与后续行动的默认对应（实现方案第 5 节）：

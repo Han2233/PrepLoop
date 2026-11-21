@@ -42,6 +42,7 @@ export const reviews = pgTable(
     completedAt: timestamp({ withTimezone: true }),
   },
   (t) => [
+    unique('reviews_owner_project_id').on(t.ownerId, t.projectId, t.id),
     unique('reviews_owner_key').on(t.ownerId, t.idempotencyKey),
     unique('reviews_owner_revision_id').on(t.ownerId, t.revisionId, t.id),
     foreignKey({

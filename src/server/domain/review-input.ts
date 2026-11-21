@@ -1,3 +1,4 @@
+import { supplementSource } from '../../lib/fact-supplement';
 import { z } from 'zod';
 import { roleIdSchema } from '../../lib/role-id';
 import type { RoleConfig } from '../content/role-config';
@@ -24,6 +25,7 @@ export const reviewInputSchema = z.strictObject({
   resume: document,
   jobDescription: document,
   skillIds: ids,
+  supplements: z.array(supplementSource).optional(),
   originalContext: z
     .array(z.strictObject({ speakerRole: z.enum(['interviewer', 'candidate']), text: z.string() }))
     .optional(),
@@ -65,6 +67,14 @@ export function prepareReviewInput(input: ReviewInput, role: RoleConfig) {
     roleName: role.name,
     followUpIndex: qa.followUpIndex,
     ...(qa.originalContext?.length ? { originalContext: qa.originalContext } : {}),
+    ...(qa.supplements?.length
+      ? {
+          postInterviewBackground: {
+            source: '用户事后补充，仅供理解背景；回答证据须引用本轮候选人发言。',
+            notes: qa.supplements,
+          },
+        }
+      : {}),
     documents: { resume: qa.resume?.text ?? null, jobDescription: qa.jobDescription?.text ?? null },
     questionUtteranceIds: qa.questionUtteranceIds,
     answerUtteranceIds: qa.answerUtteranceIds,

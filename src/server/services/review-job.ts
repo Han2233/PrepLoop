@@ -225,6 +225,7 @@ export function createReviewHandler(generate?: typeof generateStructured): JobHa
         jobDescription: jd ? { id: jd.id, text: jd.text } : null,
         skillIds: item.skillIds,
         followUpIndex: archive.interview.state.retake?.followUpIndex ?? item.followUpIndex,
+        supplements: archive.interview.state.retake?.supplements,
         originalContext: archive.interview.state.retake?.context,
         questionUtteranceIds: item.questionUtteranceIds,
         answerUtteranceIds: item.answerUtteranceIds,

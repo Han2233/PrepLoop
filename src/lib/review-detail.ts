@@ -1,3 +1,4 @@
+import type { SupplementSource } from './fact-supplement';
 import type { AnswerEvidence, IssueType, VerificationVerdict } from './review-status';
 
 export function reviewPath(projectId: string, reviewId: string) {
@@ -18,6 +19,7 @@ export interface ReportFinding {
   action: { type: 'learn' | 're_answer' | 'supply_facts' | 'clarify'; instruction: string } | null;
 }
 export interface ReportQuestion {
+  supplements?: SupplementSource[];
   id: string;
   main: number;
   followUp: number;

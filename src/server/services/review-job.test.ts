@@ -1,3 +1,11 @@
+import {
+  addSupplement,
+  reportSupplements,
+  questionSupplements,
+  retrySupplement,
+  createSupplementHandler,
+  supplementJobType,
+} from './fact-supplements';
 import { startRetake, answerComparison, reportComparisons } from './retakes';
 import { readInterview } from '../db/repositories/interviews';
 import { uploadAnswerClip, pollAnswerClip } from './answer-clips';
@@ -622,3 +630,167 @@ databaseTest('links a first demonstrated answer to its exact verified finding', 
     },
   );
 });
+
+databaseTest(
+  'reanalyzes owner-scoped post-interview notes and pins their provenance for the next retake',
+  async ({ db }) => {
+    const { ctx, other, source, first, answers, follow } = await archive(db);
+    const { projectId } = source;
+    const criterion = (await loadRoleConfig('backend')).criteria.find(
+      (c) => first.skillIds.includes(c.skillId) && !c.deprecated,
+    )!;
+    const example = {
+      skillId: criterion.skillId,
+      criterionId: criterion.criterionId,
+      issueType: 'missing_project_detail',
+      claim: '尚未说明自己检查的输入。',
+      suggestion: '补充实际检查的内容。',
+      evidence: [{ utteranceId: first.answerUtteranceIds[0], quote: answers[0] }],
+      passageIds: [],
+    };
+    const draft = new FakeLLM({
+      'review.generate': [
+        {
+          content: JSON.stringify({
+            findings: [
+              example,
+              { ...example, issueType: 'insufficient_context' },
+              { ...example, issueType: null, suggestion: null },
+            ],
+          }),
+        },
+        { content: '{"findings":[]}' },
+      ],
+      'review.verify': [
+        {
+          content: JSON.stringify({
+            decisions: [1, 2, 3].map((draftId) => ({
+              draftId,
+              verdict: 'keep',
+              reason: '可以定位。',
+            })),
+          }),
+        },
+        { content: '{"decisions":[]}' },
+      ],
+    });
+    const run = (generate: ReturnType<typeof createModelAdapter>['generateStructured']) =>
+      runNextJob(
+        db,
+        'review',
+        registerJobHandlers([[reviewJobType, createReviewHandler(generate)]]),
+      );
+    await run(createModelAdapter(draft, 'fake').generateStructured);
+    const [report] = await db.select().from(reviews);
+    const original = (await reviewDetail(ctx, projectId, report!.id))!;
+    const [experience, clarify, positive] = original.questions[0]!.findings;
+    const target = { projectId, reviewId: report!.id, findingId: experience!.id, id: randomUUID() };
+    const text = '我用两个脱敏样本核对了查询参数。';
+    for (const wrong of [
+      { ...target, projectId: randomUUID() },
+      { ...target, reviewId: randomUUID() },
+      { ...target, findingId: positive!.id },
+    ]) {
+      await expect(addSupplement(ctx, wrong, text)).rejects.toMatchObject({ code: 'not_found' });
+    }
+    await expect(addSupplement(other, target, text)).rejects.toMatchObject({ code: 'not_found' });
+    await expect(addSupplement(ctx, target, '  ')).rejects.toMatchObject({ code: 'validation' });
+    const jobId = await addSupplement(ctx, target, text);
+    expect(await addSupplement(ctx, target, text)).toBe(jobId);
+    await expect(addSupplement(ctx, target, '另一条提交')).rejects.toMatchObject({
+      code: 'conflict',
+    });
+    expect(await reportSupplements(other, projectId, report!.id)).toEqual([]);
+    expect(await questionSupplements(ctx, projectId, follow.id)).toEqual([]);
+    await expect(retrySupplement(other, target)).rejects.toMatchObject({ code: 'not_found' });
+    const published = () => reportSupplements(ctx, projectId, report!.id);
+    const effects = await db.select().from(skillObservations);
+    const invalidQuote = {
+      supplementQuote: '这段引文没有出现过',
+      interpretation: '说明了核对对象。',
+      nextStep: null,
+    };
+    await db.update(jobs).set({ maxAttempts: 1 }).where(eq(jobs.id, jobId));
+    const processNote = (transport: FakeLLM) =>
+      runNextJob(
+        db,
+        'supplement',
+        registerJobHandlers([
+          [
+            supplementJobType,
+            createSupplementHandler(createModelAdapter(transport, 'fake').generateStructured),
+          ],
+        ]),
+      );
+    await processNote(
+      new FakeLLM({ 'review.supplement': [{ content: JSON.stringify(invalidQuote) }] }),
+    );
+    expect(await published()).toMatchObject([{ status: 'failed', analysis: null, text }]);
+    await retrySupplement(ctx, target);
+    await processNote(
+      new FakeLLM({
+        'review.supplement': [
+          { content: JSON.stringify({ ...invalidQuote, supplementQuote: '核对了查询参数' }) },
+        ],
+      }),
+    );
+    expect(await published()).toMatchObject([
+      {
+        status: 'succeeded',
+        analysis: {
+          promptRef: expect.stringContaining('review.supplement@'),
+          output: { supplementQuote: '核对了查询参数' },
+        },
+        kind: 'experience',
+      },
+    ]);
+    expect((await listPendingReviewActions(ctx)).map((t) => t.activity)).toEqual(['clarify']);
+    expect(await reviewDetail(ctx, projectId, report!.id)).toEqual(original);
+    expect(await db.select().from(skillObservations)).toEqual(effects);
+    const attempt = randomUUID();
+    await startRetake(ctx, projectId, report!.id, first.id, attempt);
+    await addSupplement(
+      ctx,
+      { ...target, id: randomUUID(), findingId: clarify!.id },
+      '这里指的是第二组输入。',
+    );
+    const pinned = (await readInterview(ctx, projectId, attempt))!.state.retake!.supplements;
+    expect(pinned).toEqual([
+      { id: target.id, reviewId: report!.id, findingId: experience!.id, kind: 'experience', text },
+    ]);
+    await submitInterviewAnswer(ctx, projectId, attempt, 1, '我会说明输入样例的差别。');
+    const forged = { ...example, evidence: [{ utteranceId: target.id, quote: text }] };
+    const retakeModel = createModelAdapter(
+      new FakeLLM({
+        'review.generate': [{ content: JSON.stringify({ findings: [forged] }) }],
+        'review.verify': [
+          {
+            content: JSON.stringify({
+              decisions: [{ draftId: 1, verdict: 'keep', reason: '测试越界引用。' }],
+            }),
+          },
+        ],
+      }),
+      'fake',
+    );
+    const materials: string[] = [];
+    await run((input) => {
+      materials.push(input.messages[0]!.content);
+      return retakeModel.generateStructured(input);
+    });
+    const draftMaterials = JSON.parse(materials[0]!);
+    expect(draftMaterials.postInterviewBackground).toMatchObject({
+      source: expect.stringContaining('用户事后补充'),
+      notes: pinned,
+    });
+    expect(JSON.parse(materials[1]!).materials.postInterviewBackground).toEqual(
+      draftMaterials.postInterviewBackground,
+    );
+    expect(JSON.stringify(draftMaterials.dialogue)).not.toContain(text);
+    const retakeReport = (await latestReportId(ctx, projectId, attempt))!;
+    expect((await reviewDetail(ctx, projectId, retakeReport))?.questions[0]).toMatchObject({
+      supplements: pinned,
+      findings: [{ verdict: 'insufficient_evidence', evidence: [] }],
+    });
+  },
+);

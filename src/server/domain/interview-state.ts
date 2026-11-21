@@ -1,3 +1,4 @@
+import type { SupplementSource } from '../../lib/fact-supplement';
 import { z } from 'zod';
 import { defaultInterviewSettings, maxFollowUpsSchema } from '../../lib/interviews';
 import type { InterviewDecision, MainQuestion } from '../agents/interviewer/schema';
@@ -35,6 +36,7 @@ export interface InterviewTurn extends MainQuestion {
 export interface InterviewState {
   status: InterviewStatus;
   retake?: {
+    supplements?: SupplementSource[];
     reviewId: string;
     qaItemId: string;
     followUpIndex: number;

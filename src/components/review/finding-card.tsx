@@ -12,6 +12,7 @@ export function FindingCard({
   selected,
   index,
   audioLabel,
+  supplementEntry,
   lessonEntry,
   onLocate,
 }: {
@@ -19,6 +20,7 @@ export function FindingCard({
   selected: boolean;
   index: number;
   audioLabel?: string;
+  supplementEntry?: ReactNode;
   lessonEntry?: ReactNode;
   onLocate: (index: number) => void;
 }) {
@@ -35,6 +37,7 @@ export function FindingCard({
           <p className="text-meta font-medium">需要补充或澄清</p>
         )}
         {reason && <p className="text-meta text-muted-foreground wrap-anywhere">{reason}</p>}
+        {supplementEntry}
       </div>
     );
   const content = (
@@ -141,6 +144,7 @@ export function FindingCard({
           </div>
         </details>
       )}
+      {supplementEntry}
     </article>
   );
 }
