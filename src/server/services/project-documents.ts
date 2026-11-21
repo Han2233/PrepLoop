@@ -53,20 +53,8 @@ export async function saveProjectDocument(
   if (!(await readProject(ctx, projectId))) throw new AppError('project_not_found');
   const data = documentInputSchema.parse(input);
   if (data.mode === 'text') return appendDocument(ctx, projectId, kind, id, data.text);
-  const { fileName, extension, mime, text } = await extractDocument(data.file);
-  const assetId = randomUUID();
-  const storageKey = ctx.ownerId + '/' + projectId + '/' + assetId + '.' + extension;
-  const stored = await storage.put(storageKey, data.file.stream(), {
-    maxBytes: maxDocumentBytes,
-    expectedBytes: data.file.size,
-  });
-  const source: DocumentSource = {
-    id: assetId,
-    name: fileName,
-    mimeType: mime,
-    storageKey,
-    ...stored,
-  };
+  const { text, source } = await stageDocumentFile(ctx, projectId, data.file, storage);
+  const { id: assetId, storageKey } = source;
   let result;
   try {
     result = await appendDocument(ctx, projectId, kind, id, text, source);
@@ -78,4 +66,27 @@ export async function saveProjectDocument(
   }
   if (!result.created) await storage.delete(storageKey);
   return result;
+}
+
+export async function stageDocumentFile(
+  ctx: ServiceContext,
+  projectId: string,
+  file: File,
+  storage: FileStorage,
+) {
+  const { fileName, extension, mime, text } = await extractDocument(file);
+  const assetId = randomUUID();
+  const storageKey = ctx.ownerId + '/' + projectId + '/' + assetId + '.' + extension;
+  const stored = await storage.put(storageKey, file.stream(), {
+    maxBytes: maxDocumentBytes,
+    expectedBytes: file.size,
+  });
+  const source: DocumentSource = {
+    id: assetId,
+    name: fileName,
+    mimeType: mime,
+    storageKey,
+    ...stored,
+  };
+  return { text, source };
 }

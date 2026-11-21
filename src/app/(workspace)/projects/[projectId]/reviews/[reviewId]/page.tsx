@@ -74,7 +74,8 @@ export default async function ReportPage({
           <details className="group">
             <summary className="hover:text-foreground flex cursor-pointer list-none items-center gap-1.5">
               <FileClock aria-hidden className="size-3.5" />
-              转写第 {report.revision} 版 · 评价规则 {report.rubric}
+              转写第 {report.revision} 版 ·{' '}
+              {report.rubric.startsWith('plan-') ? '项目专属评价要点' : '评价规则 ' + report.rubric}
               <ChevronDown aria-hidden className="size-3.5 group-open:rotate-180" />
             </summary>
             <p className="mt-2">
@@ -125,7 +126,11 @@ export default async function ReportPage({
             .filter((q) => q.answered)
             .map((q) => [
               q.id,
-              <div key={q.id} className="flex flex-wrap items-center gap-2">
+              <div
+                key={q.id}
+                id="practice-again"
+                className="flex scroll-mt-4 flex-wrap items-center gap-2"
+              >
                 <form
                   action={beginRetake.bind(
                     null,

@@ -1,11 +1,11 @@
 import { createHash } from 'node:crypto';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, isNotNull } from 'drizzle-orm';
 import { z } from 'zod';
 import { lessonSchema, lessonSourceSchema, type LessonSource } from '../../lib/lesson';
 import { generationParams } from '../ai/config';
 import { lessonPrompt } from '../agents/tutor/prompts';
 import { loadKnowledgeCards } from '../content/load-knowledge-cards';
-import { loadRoleConfig } from '../content/load-role-config';
+import { roleForProject } from './project-role';
 import { retryFailedJob } from '../db/repositories/jobs';
 import { readProject } from '../db/repositories/projects';
 import { learningTasks, lessons } from '../db/schema';
@@ -78,7 +78,7 @@ export async function resolveLesson(ctx: ServiceContext, projectId: string, sour
     source.kind === 'finding'
       ? await findingInput(ctx, projectId, source)
       : { skillId: source.skillId, taskId: null, feedback: null };
-  const role = await loadRoleConfig(project.roleId);
+  const role = await roleForProject(project);
   const input = prepareLesson(
     role,
     await loadKnowledgeCards(role),
@@ -125,4 +125,17 @@ export async function readLesson(ctx: ServiceContext, projectId: string, id: str
       and(eq(lessons.ownerId, ctx.ownerId), eq(lessons.projectId, projectId), eq(lessons.id, id)),
     );
   return row ? { ...row, content: lessonSchema.parse(row.content) } : null;
+}
+
+export function remediationLessonIds(ctx: ServiceContext, projectId: string) {
+  return ctx.db
+    .select({ id: lessons.id })
+    .from(lessons)
+    .where(
+      and(
+        eq(lessons.ownerId, ctx.ownerId),
+        eq(lessons.projectId, projectId),
+        isNotNull(lessons.learningTaskId),
+      ),
+    );
 }

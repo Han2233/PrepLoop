@@ -176,6 +176,7 @@ export async function LessonContent({
         <p className="text-caption text-muted-foreground flex items-center gap-1.5">
           <BookOpen aria-hidden className="size-4" />
           {source.kind === 'finding' ? '复盘后的短课' : '面试准备短课'}
+          {sources.length === 0 ? ' · 根据岗位要点生成' : ''}
         </p>
         <h1 className="text-heading font-semibold">{content.title}</h1>
         <details className="group text-meta text-muted-foreground">

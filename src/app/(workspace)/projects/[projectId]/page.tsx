@@ -7,7 +7,7 @@ import { reviewPath } from '@/lib/review-detail';
 import { recordingPath } from '@/lib/recordings';
 import { interviewPath } from '@/lib/interviews';
 import { listInterviews } from '@/server/services/interviews';
-import { BriefcaseBusiness, FileText, Plus, Settings2, Map } from 'lucide-react';
+import { BriefcaseBusiness, FileText, Plus, Settings2, Map, ChevronDown } from 'lucide-react';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { ProjectDate } from '@/components/projects/document-meta';
@@ -17,6 +17,8 @@ import { documentKinds, documentLabels, projectIdSchema } from '@/lib/project-do
 import { requireOwner } from '@/server/next/auth';
 import { preparationView } from '@/server/services/prep-checklists';
 import { projectOverview, projectRoles } from '@/server/services/projects';
+import { GeneratedRoute, Planning } from './intake-route';
+import { intakeStatus } from '@/server/services/project-intake';
 import { PrepChecklistPanel } from './prep-checklist';
 
 export default async function ProjectPage({ params }: PageProps<'/projects/[projectId]'>) {
@@ -26,14 +28,24 @@ export default async function ProjectPage({ params }: PageProps<'/projects/[proj
   const [overview, roles] = await Promise.all([projectOverview(ctx, id.data), projectRoles()]);
   if (!overview) notFound();
   const { project, documents } = overview;
-  const role = roles.find((entry) => entry.id === project.roleId);
+  if (project.intakeGoal !== null && !project.intakeSnapshot)
+    return (
+      <Planning
+        id={project.id}
+        goal={project.intakeGoal}
+        job={await intakeStatus(ctx, project.id)}
+      />
+    );
+  const role = project.intakeSnapshot
+    ? { version: project.roleConfigVersion, name: project.roleLabel }
+    : roles.find((entry) => entry.id === project.roleId);
   const [preparation, sessions, courses] = await Promise.all([
     preparationView(ctx, project, role?.version),
     listInterviews(ctx, project.id),
     projectLessons(ctx, project.id),
   ]);
   const recording = sessions.find((row) => row.source === 'upload');
-  const latestReview = sessions.find((s) => s.reviewId)?.reviewId;
+  const latestReview = sessions.find((s) => s.source !== 'retake' && s.reviewId)?.reviewId;
   const active = sessions.find(
     (row) => row.source !== 'upload' && row.status !== 'completed' && row.status !== 'abandoned',
   );
@@ -44,8 +56,7 @@ export default async function ProjectPage({ params }: PageProps<'/projects/[proj
           <h1 className="text-heading font-semibold wrap-anywhere">{project.title}</h1>
           <p className="text-meta text-muted-foreground">
             {role?.name ?? project.roleId} ·{' '}
-            {role && role.version !== project.roleConfigVersion ? '建项时岗位配置' : '岗位配置'}{' '}
-            {project.roleConfigVersion}
+            {project.intakeSnapshot ? '按本次目标规划' : '准备项目'}
           </p>
         </div>
         <Button asChild size="sm" variant="secondary">
@@ -55,113 +66,148 @@ export default async function ProjectPage({ params }: PageProps<'/projects/[proj
           </Link>
         </Button>
       </header>
-      <Card className="flex flex-wrap items-center justify-between gap-3">
-        <div className="grid gap-1">
-          <h2 className="text-title font-semibold">模拟面试</h2>
-          <p className="text-meta text-muted-foreground">
-            {active?.source === 'retake'
-              ? '上次的原题复测还在进行，可以继续作答。'
-              : active
-                ? '上一场面试还在进行，可以从上次停下的地方继续。'
-                : '按岗位方向练习，面试官会根据你的回答决定是否追问。'}
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <Button asChild variant="ghost" size="sm">
-            <Link href="/account#interview-settings">
-              <Settings2 aria-hidden />
-              面试设置
-            </Link>
-          </Button>
-          {latestReview && (
-            <Button asChild variant="secondary" size="sm">
-              <Link href={reviewPath(project.id, latestReview)}>查看最近复盘</Link>
-            </Button>
+      <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,3fr)_minmax(17rem,2fr)]">
+        <div className="grid min-w-0 gap-4">
+          {!!project.intakeSnapshot && (
+            <GeneratedRoute projectId={project.id} snapshot={project.intakeSnapshot} />
           )}
-          {active && (
-            <Button asChild size="sm">
-              <Link href={interviewPath(project.id, active.id)}>
-                {active.source === 'retake' ? '继续原题复测' : '继续面试'}
-              </Link>
-            </Button>
+          {(!project.intakeSnapshot || (project.currentResumeId && project.currentJdId)) && (
+            <PrepChecklistPanel
+              personalized={!!project.intakeSnapshot}
+              view={preparation}
+              projectId={project.id}
+              resumeId={project.currentResumeId}
+              jdId={project.currentJdId}
+              roleVersion={role?.version}
+            />
           )}
-          <form action={begin.bind(null, project.id, randomUUID())}>
-            <SubmitButton
-              size="sm"
-              variant={active ? 'secondary' : 'primary'}
-              pendingLabel="正在开始…"
-            >
-              {active ? '另开一场' : '开始面试'}
-            </SubmitButton>
-          </form>
         </div>
-      </Card>
-      <Card className="flex flex-wrap items-center justify-between gap-3">
-        <div className="grid gap-1">
-          <h2 className="text-title font-semibold">面试录音</h2>
-          <p className="text-meta text-muted-foreground">上传已有录音，查看按说话人分段的转写。</p>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          {recording && (
-            <Button asChild variant="ghost" size="sm">
-              <Link href={recordingPath(project.id, recording.id)}>最近一次转写</Link>
-            </Button>
-          )}
-          <Button asChild variant="secondary" size="sm">
-            <Link href={recordingPath(project.id, 'new')}>上传录音</Link>
-          </Button>
-        </div>
-      </Card>
-      <div className="grid items-stretch gap-4 lg:grid-cols-2">
-        {documentKinds.map((kind) => {
-          const document = documents.find((d) => d.kind === kind);
-          const label = documentLabels[kind];
-          const Icon = kind === 'resume' ? FileText : BriefcaseBusiness;
-          const path = '/projects/' + project.id + '/documents/' + kind;
-          return (
-            <Card key={kind} className="flex min-w-0 flex-col gap-4">
-              <div className="flex items-center gap-3">
-                <span className="bg-muted text-muted-foreground grid size-10 shrink-0 place-items-center rounded-full">
-                  <Icon aria-hidden className="size-5" />
-                </span>
-                <div className="grid gap-0.5">
-                  <h2 className="text-title font-semibold">{label}</h2>
-                  <p className="text-caption text-subtle-foreground">
-                    {document ? (
-                      <>
-                        当前版本 V{document.versionNo} · <ProjectDate date={document.createdAt} />
-                      </>
-                    ) : (
-                      '尚未添加'
-                    )}
-                  </p>
-                </div>
-              </div>
-              <p className="text-body text-muted-foreground line-clamp-3 wrap-anywhere whitespace-pre-line">
-                {document
-                  ? document.preview
-                  : kind === 'resume'
-                    ? '添加用于这个岗位的简历，可随时保存新的版本。'
-                    : '保存目标职位的职责与要求，方便准备时对照。'}
+        <aside className="grid min-w-0 gap-3 lg:sticky lg:top-4">
+          <Card id="interview" className="flex flex-wrap items-center justify-between gap-3">
+            <div className="grid gap-1">
+              <h2 className="text-title font-semibold">
+                {active ? '继续上次的练习' : latestReview ? '回看这场面试' : '开始模拟面试'}
+              </h2>
+              <p className="text-meta text-muted-foreground">
+                {active?.source === 'retake'
+                  ? '上次的原题复测还在进行，可以继续作答。'
+                  : active
+                    ? '上一场面试还在进行，可以从上次停下的地方继续。'
+                    : latestReview
+                      ? '打开逐题反馈，找到想重新回答的那一题。'
+                      : '按岗位方向练习，面试官会根据你的回答决定是否追问。'}
               </p>
-              <div className="mt-auto flex flex-wrap gap-2">
-                <Button asChild variant={document ? 'secondary' : 'soft'} size="sm">
-                  <Link href={path}>
-                    {!document && <Plus aria-hidden />}
-                    {(document ? '查看' : '添加') + label}
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button asChild variant="ghost" size="sm">
+                <Link href="/account#interview-settings">
+                  <Settings2 aria-hidden />
+                  面试设置
+                </Link>
+              </Button>
+              {latestReview && (
+                <Button asChild variant={active ? 'secondary' : 'primary'} size="sm">
+                  <Link href={reviewPath(project.id, latestReview)}>查看最近复盘</Link>
+                </Button>
+              )}
+              {active && (
+                <Button asChild size="sm">
+                  <Link href={interviewPath(project.id, active.id)}>
+                    {active.source === 'retake' ? '继续原题复测' : '继续面试'}
                   </Link>
                 </Button>
-                {document && (
-                  <Button asChild variant="ghost" size="sm">
-                    <Link href={path + '?edit=1'} aria-label={'更新' + label}>
-                      更新版本
-                    </Link>
-                  </Button>
-                )}
-              </div>
-            </Card>
-          );
-        })}
+              )}
+              <form action={begin.bind(null, project.id, randomUUID())}>
+                <SubmitButton
+                  size="sm"
+                  variant={active || latestReview ? 'secondary' : 'primary'}
+                  pendingLabel="正在开始…"
+                >
+                  {active ? '另开一场' : '开始面试'}
+                </SubmitButton>
+              </form>
+            </div>
+          </Card>
+          <Card className="flex flex-wrap items-center justify-between gap-3">
+            <div className="grid gap-1">
+              <h2 className="text-title font-semibold">面试录音</h2>
+              <p className="text-meta text-muted-foreground">
+                上传已有录音，查看按说话人分段的转写。
+              </p>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {recording && (
+                <Button asChild variant="ghost" size="sm">
+                  <Link href={recordingPath(project.id, recording.id)}>最近一次转写</Link>
+                </Button>
+              )}
+              <Button asChild variant="secondary" size="sm">
+                <Link href={recordingPath(project.id, 'new')}>上传录音</Link>
+              </Button>
+            </div>
+          </Card>
+          <details className="group border-border-subtle rounded-card border p-4">
+            <summary className="text-title flex cursor-pointer list-none items-center justify-between font-medium">
+              简历与岗位资料
+              <ChevronDown
+                aria-hidden
+                className="text-muted-foreground size-4 group-open:rotate-180"
+              />
+            </summary>
+            <div className="mt-4 grid items-stretch gap-4 lg:grid-cols-2">
+              {documentKinds.map((kind) => {
+                const document = documents.find((d) => d.kind === kind);
+                const label = documentLabels[kind];
+                const Icon = kind === 'resume' ? FileText : BriefcaseBusiness;
+                const path = '/projects/' + project.id + '/documents/' + kind;
+                return (
+                  <Card key={kind} className="flex min-w-0 flex-col gap-4">
+                    <div className="flex items-center gap-3">
+                      <span className="bg-muted text-muted-foreground grid size-10 shrink-0 place-items-center rounded-full">
+                        <Icon aria-hidden className="size-5" />
+                      </span>
+                      <div className="grid gap-0.5">
+                        <h2 className="text-title font-semibold">{label}</h2>
+                        <p className="text-caption text-subtle-foreground">
+                          {document ? (
+                            <>
+                              当前版本 V{document.versionNo} ·{' '}
+                              <ProjectDate date={document.createdAt} />
+                            </>
+                          ) : (
+                            '尚未添加'
+                          )}
+                        </p>
+                      </div>
+                    </div>
+                    <p className="text-body text-muted-foreground line-clamp-3 wrap-anywhere whitespace-pre-line">
+                      {document
+                        ? document.preview
+                        : kind === 'resume'
+                          ? '添加用于这个岗位的简历，可随时保存新的版本。'
+                          : '保存目标职位的职责与要求，方便准备时对照。'}
+                    </p>
+                    <div className="mt-auto flex flex-wrap gap-2">
+                      <Button asChild variant={document ? 'secondary' : 'soft'} size="sm">
+                        <Link href={path}>
+                          {!document && <Plus aria-hidden />}
+                          {(document ? '查看' : '添加') + label}
+                        </Link>
+                      </Button>
+                      {document && (
+                        <Button asChild variant="ghost" size="sm">
+                          <Link href={path + '?edit=1'} aria-label={'更新' + label}>
+                            更新版本
+                          </Link>
+                        </Button>
+                      )}
+                    </div>
+                  </Card>
+                );
+              })}
+            </div>
+          </details>
+        </aside>
       </div>
       {courses.length > 0 && (
         <Card id="learning-records" className="grid gap-3">
@@ -190,13 +236,6 @@ export default async function ProjectPage({ params }: PageProps<'/projects/[proj
           </ul>
         </Card>
       )}
-      <PrepChecklistPanel
-        view={preparation}
-        projectId={project.id}
-        resumeId={project.currentResumeId}
-        jdId={project.currentJdId}
-        roleVersion={role?.version}
-      />
     </>
   );
 }

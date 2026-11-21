@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { interviewIds } from '../../lib/interviews';
 import type { generateStructured } from '../ai';
-import { loadRoleConfig } from '../content/load-role-config';
+import { readProjectRole } from './project-role';
 import { readInterview } from '../db/repositories/interviews';
 import { readDocument } from '../db/repositories/project-documents';
 import { JobFailure } from '../jobs/types';
@@ -20,7 +20,7 @@ export function createInterviewHandler(generate?: typeof generateStructured): Jo
     const done = { status: 'succeeded', step: 'saved', state: {} } as const;
     if (row.version !== version || row.endedAt) return done;
     const [role, resume, jd] = await Promise.all([
-      loadRoleConfig(row.state.roleId),
+      readProjectRole(ctx, projectId),
       row.resumeId ? readDocument(ctx, projectId, 'resume', row.resumeId) : undefined,
       row.jdId ? readDocument(ctx, projectId, 'job_description', row.jdId) : undefined,
     ]);

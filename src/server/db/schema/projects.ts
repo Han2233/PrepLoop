@@ -1,6 +1,7 @@
 import {
   foreignKey,
   pgTable,
+  jsonb,
   text,
   timestamp,
   unique,
@@ -19,6 +20,9 @@ export const projects = pgTable(
     title: text().notNull(),
     roleId: text().notNull(),
     roleConfigVersion: text().notNull(),
+    intakeGoal: text(),
+    intakeSnapshot: jsonb(),
+    roleLabel: text(),
     currentResumeId: uuid(),
     currentJdId: uuid(),
     archivedAt: timestamp({ withTimezone: true }),

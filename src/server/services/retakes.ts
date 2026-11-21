@@ -2,7 +2,7 @@ import { alignAnswers, comparisonSide } from '../../lib/answer-comparison';
 import { completedRetakes } from '../db/repositories/retakes';
 import { questionSupplements } from './fact-supplements';
 import { reviewDetail } from './review-detail';
-import { loadRoleConfig } from '../content/load-role-config';
+import { roleForProject } from './project-role';
 import { readProject } from '../db/repositories/projects';
 import { insertInterview, readInterview } from '../db/repositories/interviews';
 import { readCompletedReview, readReviewArchive } from '../db/repositories/reviews';
@@ -55,7 +55,7 @@ export async function startRetake(
       : [];
   });
   const [role, supplements] = await Promise.all([
-    loadRoleConfig(saved.report.roleId),
+    roleForProject(project),
     questionSupplements(ctx, projectId, qa.id),
   ]);
   const active = role.skills.flatMap((a) => a.topics.filter((t) => !t.deprecated));

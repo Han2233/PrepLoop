@@ -8,6 +8,7 @@ const reviewParams = {
 } as const;
 
 export const generationConfig = {
+  'planner.intake': { reasoningEffort: 'high', maxTokens: 16384 },
   'planner.prepare': { reasoningEffort: 'low', maxTokens: 8192 },
   'interview.question': { reasoningEffort: 'high', maxTokens: 2048 },
   'interview.follow_up': { reasoningEffort: 'high', maxTokens: 2048 },

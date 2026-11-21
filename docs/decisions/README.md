@@ -34,3 +34,4 @@
 | [0012](0012-interview-narration-settings.md) | 按账号保存面试官朗读偏好 | 已接受 |
 | [0013](0013-lesson-generation.md) | 可追溯的短课生成与服务端图示 | 已接受 |
 | [0014](0014-review-supplements.md) | 单条反馈的事后补充与来源追溯 | 已接受 |
+| [0015](0015-open-role-preparation.md) | 对话式入口、项目专属准备路线与开放岗位 | 已接受 |

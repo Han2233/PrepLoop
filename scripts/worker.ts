@@ -21,7 +21,10 @@ import {
   supplementJobType,
 } from '../src/server/services/fact-supplements';
 
+import { createIntakeHandler, intakeJobType } from '../src/server/services/project-intake';
+
 const handlers = registerJobHandlers([
+  [intakeJobType, createIntakeHandler()],
   [supplementJobType, createSupplementHandler()],
   [lessonJobType, createLessonHandler()],
   [transcriptionJobType, createTranscriptionHandler()],

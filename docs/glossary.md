@@ -163,3 +163,5 @@
 | 实验条件 | condition | `EvalCondition` | `direct_llm`、`review_pipeline`；追问评测 `direct_interviewer`、`interview_pipeline` |
 | 冻结配置 | frozen config | `eval/frozen/` | 正式实验前固定的模型、参数、提示词、资料哈希 |
 | 评测运行 | eval run | `eval/runs/` | manifest + 输出 + 调用记录 |
+
+**准备路线（intake plan）**：按项目目标生成的分阶段技能、练习任务与评价要点。每个新项目拥有自己的规划快照。

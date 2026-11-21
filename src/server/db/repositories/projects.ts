@@ -5,6 +5,7 @@ import { projects } from '../schema';
 const listFields = {
   id: projects.id,
   title: projects.title,
+  roleLabel: projects.roleLabel,
   roleId: projects.roleId,
   updatedAt: projects.updatedAt,
   currentResumeId: projects.currentResumeId,
@@ -29,7 +30,12 @@ export function projectScope(ownerId: string, projectId: string) {
 
 export async function readProject({ db, ownerId }: ServiceContext, projectId: string) {
   const [project] = await db
-    .select({ ...listFields, roleConfigVersion: projects.roleConfigVersion })
+    .select({
+      ...listFields,
+      intakeGoal: projects.intakeGoal,
+      intakeSnapshot: projects.intakeSnapshot,
+      roleConfigVersion: projects.roleConfigVersion,
+    })
     .from(projects)
     .where(projectScope(ownerId, projectId));
   return project;
@@ -37,7 +43,10 @@ export async function readProject({ db, ownerId }: ServiceContext, projectId: st
 
 export async function insertProject(
   { db, ownerId }: ServiceContext,
-  data: Pick<typeof projects.$inferInsert, 'id' | 'title' | 'roleId' | 'roleConfigVersion'>,
+  data: Pick<
+    typeof projects.$inferInsert,
+    'id' | 'title' | 'roleId' | 'roleConfigVersion' | 'intakeGoal'
+  >,
 ) {
   const [newProject] = await db
     .insert(projects)

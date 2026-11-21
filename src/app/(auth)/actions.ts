@@ -33,7 +33,7 @@ async function authenticate(mode: 'login' | 'register', form: FormData): Promise
       });
     return { email, message: failure.message };
   }
-  redirect('/account');
+  redirect('/projects');
 }
 
 export async function login(_previous: AuthFormState, form: FormData) {

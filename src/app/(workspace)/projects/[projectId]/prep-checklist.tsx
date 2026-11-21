@@ -103,12 +103,14 @@ export function PrepChecklistPanel({
   resumeId,
   jdId,
   roleVersion,
+  personalized = false,
 }: {
   view: View;
   projectId: string;
   resumeId: string | null;
   jdId: string | null;
   roleVersion?: string;
+  personalized?: boolean;
 }) {
   const { checklist, job, isCurrent } = view;
   const active = job?.status === 'queued' || job?.status === 'running' ? job.status : null;
@@ -128,7 +130,7 @@ export function PrepChecklistPanel({
   );
   return (
     <Card
-      id="preparation"
+      id={personalized ? 'document-preparation' : 'preparation'}
       aria-labelledby="preparation-heading"
       className="grid min-w-0 scroll-mt-20 gap-4"
     >
@@ -136,7 +138,7 @@ export function PrepChecklistPanel({
         <div className="grid gap-1">
           <h2 id="preparation-heading" className="text-title flex items-center gap-2 font-semibold">
             <ListChecks aria-hidden className="text-primary size-5" />
-            面试准备清单
+            {personalized ? '根据资料补充的准备建议' : '面试准备清单'}
           </h2>
           {checklist && (
             <p className="text-caption text-muted-foreground">

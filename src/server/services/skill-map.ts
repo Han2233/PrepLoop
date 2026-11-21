@@ -4,7 +4,7 @@ import { lessonPath } from '../../lib/lesson';
 import { documentLabels } from '../../lib/project-documents';
 import { reviewPath } from '../../lib/review-detail';
 import type { AnswerEvidence, SkillObservationKind } from '../../lib/review-status';
-import { loadRoleConfig } from '../content/load-role-config';
+import { roleForProject } from './project-role';
 import { readDocument } from '../db/repositories/project-documents';
 import { readProject } from '../db/repositories/projects';
 import { readSkillObservations } from '../db/repositories/skill-observations';
@@ -128,7 +128,7 @@ async function sourceLink(
 export async function projectSkillMap(ctx: ServiceContext, projectId: string, skillId?: string) {
   const project = await readProject(ctx, projectId);
   if (!project) return null;
-  const role = await loadRoleConfig(project.roleId);
+  const role = await roleForProject(project);
   const observations = await readSkillObservations(
     ctx,
     projectId,

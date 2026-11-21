@@ -1,0 +1,131 @@
+import { Activity, Waypoints, ChevronDown } from 'lucide-react';
+import Link from 'next/link';
+import { StartLesson } from '@/components/lessons/start-lesson';
+import { Card } from '@/components/ui/card';
+import { Button } from '@/components/ui/button';
+import { RefreshWhilePending } from '@/components/common/refresh-while-pending';
+import { JobProgress } from '@/components/common/job-progress';
+import type { intakeStatus } from '@/server/services/project-intake';
+import { projectCurriculum, snapshotSchema } from '@/server/services/project-role';
+import { retryPreparationIntake } from '../intake-actions';
+
+export function Planning({
+  id,
+  goal,
+  job,
+}: {
+  id: string;
+  goal: string;
+  job: Awaited<ReturnType<typeof intakeStatus>>;
+}) {
+  const retry = !job || job.status === 'failed' || job.status === 'cancelled';
+  return (
+    <Card id="preparation" className="mx-auto grid w-full max-w-2xl gap-5 py-8">
+      <Activity aria-hidden className="text-primary size-7" />
+      <h1 className="text-heading font-semibold">正在准备你的练习路线</h1>
+      {goal && (
+        <blockquote className="border-primary-soft text-body line-clamp-4 border-l-2 pl-3">
+          {goal}
+        </blockquote>
+      )}
+      {retry ? (
+        <JobProgress
+          status="failed"
+          step="生成未完成"
+          reason="目标和资料已保存，可以从这里重试。"
+          action={
+            <form action={retryPreparationIntake.bind(null, id)}>
+              <Button type="submit">重新生成</Button>
+            </form>
+          }
+        />
+      ) : (
+        <>
+          <JobProgress
+            status={job.status === 'queued' ? 'queued' : 'running'}
+            step={
+              job.status === 'queued' ? '等待规划任务开始' : '正在梳理岗位方向、练习顺序和评价要点'
+            }
+          />
+          <RefreshWhilePending />
+        </>
+      )}
+    </Card>
+  );
+}
+
+export function GeneratedRoute({ projectId, snapshot }: { projectId: string; snapshot: unknown }) {
+  const { plan, bank } = snapshotSchema.parse(snapshot);
+  const { areas } = projectCurriculum(plan, bank, projectId);
+  return (
+    <section
+      id="preparation"
+      aria-labelledby="route-title"
+      className="grid min-w-0 scroll-mt-4 gap-4"
+    >
+      <header className="grid gap-1">
+        <h2 id="route-title" className="text-title flex items-center gap-2 font-semibold">
+          <Waypoints aria-hidden className="text-primary size-5" />
+          你的准备路线
+        </h2>
+        <p className="text-meta text-muted-foreground">{plan.summary}</p>
+        <p className="text-caption text-subtle-foreground">
+          {areas.length} 个方向 · {areas.reduce((n, a) => n + a.topics.length, 0)} 项技能 ·{' '}
+          {bank ? '参考' + bank.name + '题库' : '由 AI 按目标独立规划'}
+        </p>
+      </header>
+      <ol className="grid gap-0">
+        {areas.map((a, i) => (
+          <li key={a.areaId} className="grid grid-cols-[2rem_minmax(0,1fr)] gap-2 sm:gap-4">
+            <div aria-hidden className="flex flex-col items-center">
+              <span className="bg-primary-soft text-primary-soft-foreground text-meta grid size-8 place-items-center rounded-full font-semibold">
+                {i + 1}
+              </span>
+              {i < areas.length - 1 && <span className="bg-border my-1 w-px flex-1" />}
+            </div>
+            <Card className="mb-3 grid gap-2">
+              <h3 className="text-title font-semibold">{a.title}</h3>
+              {a.topics.map((t, j) => (
+                <details
+                  key={t.skillId}
+                  open={i === 0 && j === 0}
+                  className="group border-border-subtle border-t pt-2"
+                >
+                  <summary className="text-body hover:text-primary-soft-foreground flex cursor-pointer list-none items-center justify-between gap-3 py-1 font-medium">
+                    {t.title}
+                    <ChevronDown
+                      aria-hidden
+                      className="text-muted-foreground size-4 shrink-0 group-open:rotate-180"
+                    />
+                  </summary>
+                  <div className="grid gap-2 py-2">
+                    <p className="text-body text-muted-foreground">{t.exercise}</p>
+                    <ul className="text-meta text-muted-foreground list-disc space-y-1 pl-5">
+                      {t.criteria.map((c, k) => (
+                        <li key={k}>{c}</li>
+                      ))}
+                    </ul>
+                    <div className="flex flex-wrap items-center gap-3">
+                      <StartLesson
+                        projectId={projectId}
+                        source={{ kind: 'skill', skillId: t.skillId }}
+                      />
+                      <Link
+                        className="text-meta text-primary hover:underline"
+                        href={
+                          '/projects/' + projectId + '/skills?skill=' + t.skillId + '#skill-record'
+                        }
+                      >
+                        查看技能记录
+                      </Link>
+                    </div>
+                  </div>
+                </details>
+              ))}
+            </Card>
+          </li>
+        ))}
+      </ol>
+    </section>
+  );
+}

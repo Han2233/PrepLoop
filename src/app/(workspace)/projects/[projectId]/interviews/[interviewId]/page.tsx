@@ -3,7 +3,7 @@ import { reportComparisons } from '@/server/services/retakes';
 import { Check } from 'lucide-react';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
-import { answer, end, retry, retryRetakeReview } from '@/app/(workspace)/interviews/actions';
+import { answer, end, retry, retryInterviewReview } from '@/app/(workspace)/interviews/actions';
 import { JobProgress } from '@/components/common/job-progress';
 import { RefreshWhilePending } from '@/components/common/refresh-while-pending';
 import { SubmitButton } from '@/components/common/submit-button';
@@ -75,7 +75,7 @@ export default async function InterviewPage({
                 <RefreshWhilePending />
               )}
             {reviewFailed && (
-              <form action={retryRetakeReview.bind(null, projectId, id)}>
+              <form action={retryInterviewReview.bind(null, projectId, id)}>
                 <SubmitButton size="sm" pendingLabel="正在重试…">
                   重新生成复盘
                 </SubmitButton>

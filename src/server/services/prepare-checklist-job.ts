@@ -2,7 +2,7 @@ import { plannerPrompt } from '../agents/planner/prompts';
 import type { generateStructured } from '../ai';
 import { ModelCallError } from '../ai/types';
 import { loadKnowledgeCards } from '../content/load-knowledge-cards';
-import { listRoleIds, loadRoleConfig } from '../content/load-role-config';
+import { roleForProject } from './project-role';
 import { hasSavedChecklist, insertPrepChecklist } from '../db/repositories/prep-checklists';
 import { readDocument } from '../db/repositories/project-documents';
 import { readProject } from '../db/repositories/projects';
@@ -25,9 +25,7 @@ export function createPrepHandler(generate?: typeof generateStructured): JobHand
       readDocument(ctx, basis.projectId, 'job_description', basis.jdId),
     ]);
     if (!project || !resume || !jd) throw new JobFailure('prep_missing_documents', false);
-    if (!(await listRoleIds()).includes(project.roleId))
-      throw new JobFailure('prep_version_changed', false);
-    const role = await loadRoleConfig(project.roleId);
+    const role = await roleForProject(project);
     if (role.version !== basis.roleConfigVersion || plannerPrompt.version !== basis.promptVersion)
       throw new JobFailure('prep_version_changed', false);
     await checkpoint({ step: 'planning', state: {} });

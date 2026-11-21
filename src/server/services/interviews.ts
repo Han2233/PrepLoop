@@ -1,7 +1,7 @@
 import { findClip } from '../db/repositories/answer-clips';
 import { interviewAnswer, interviewSeq } from '../../lib/interviews';
 import { plannerPrompt } from '../agents/planner/prompts';
-import { loadRoleConfig } from '../content/load-role-config';
+import { roleForProject, snapshotSchema, projectCurriculum } from './project-role';
 import {
   archiveMockTranscript,
   insertInterview,
@@ -66,7 +66,7 @@ export async function startInterview(ctx: ServiceContext, projectId: string, id:
   const existing = await readInterview(ctx, projectId, id);
   if (existing?.source === 'mock') return;
   if (existing) throw new AppError('not_found');
-  const role = await loadRoleConfig(project.roleId);
+  const role = await roleForProject(project);
   const resumeId = project.currentResumeId,
     jdId = project.currentJdId;
   const basis =
@@ -91,9 +91,15 @@ export async function startInterview(ctx: ServiceContext, projectId: string, id:
     list.promptVersion === plannerPrompt.version
       ? list.items
       : [];
+  const snapshot = project.intakeSnapshot ? snapshotSchema.parse(project.intakeSnapshot) : null;
+  const initialTopics = snapshot
+    ? projectCurriculum(snapshot.plan, snapshot.bank, project.id)
+        .areas.map((area) => area.topics[0]!)
+        .map((t) => ({ skillId: t.skillId, skillTitle: t.title, priority: 'high' as const }))
+    : [];
   const topics = planInterviewTopics(
     role,
-    currentItems,
+    currentItems.length ? currentItems : initialTopics,
     settings.mainQuestionCount,
     parseInt(id.slice(0, 8), 16),
   );
@@ -193,7 +199,7 @@ export async function interviewView(ctx: ServiceContext, projectId: string, id: 
     projectTitle: project.title,
     retake: row.state.retake,
     reviewJob:
-      row.state.retake && row.status === 'completed'
+      row.endedAt && row.state.turns.some((t) => t.answer !== null)
         ? await reviewJob(ctx, projectId, id)
         : undefined,
     reviewId: row.endedAt ? await latestReportId(ctx, projectId, id) : null,

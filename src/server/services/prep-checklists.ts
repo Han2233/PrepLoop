@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { plannerPrompt } from '../agents/planner/prompts';
-import { listRoleIds, loadRoleConfig } from '../content/load-role-config';
+import { roleForProject } from './project-role';
 import { findJobByKey, retryFailedJob } from '../db/repositories/jobs';
 import { readPrepChecklist, type ChecklistBasis } from '../db/repositories/prep-checklists';
 import { readProject } from '../db/repositories/projects';
@@ -125,8 +125,7 @@ export async function requestPreparation(
 ) {
   const project = await readProject(ctx, projectId);
   if (!project) throw new AppError('project_not_found');
-  if (!(await listRoleIds()).includes(project.roleId)) throw new AppError('role_unavailable');
-  const role = await loadRoleConfig(project.roleId);
+  const role = await roleForProject(project);
   const basis = currentBasis(project, role.version);
   if (!basis) throw new AppError('prep_missing_documents');
   if (

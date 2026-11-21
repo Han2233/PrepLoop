@@ -1,0 +1,192 @@
+import { createHash, randomUUID } from 'node:crypto';
+import { z } from 'zod';
+import {
+  documentTextSchema,
+  projectIdSchema,
+  documentInputSchema,
+  type DocumentKind,
+  maxDocumentBytes,
+} from '../../lib/project-documents';
+import { draftIntake } from '../agents/planner/intake';
+import type { generateStructured } from '../ai';
+import { listRoleIds, loadRoleConfig } from '../content/load-role-config';
+import { findJobByKey, retryFailedJob } from '../db/repositories/jobs';
+import { readProject, insertProject, projectScope } from '../db/repositories/projects';
+import { appendDocument, readDocument } from '../db/repositories/project-documents';
+import { and, eq, sql } from 'drizzle-orm';
+import type { FileStorage } from '../storage/file-storage';
+import { projects, jobs } from '../db/schema';
+import { AppError } from '../errors';
+import type { JobHandler } from '../jobs/worker';
+import { JobFailure } from '../jobs/types';
+import { bankSnapshot, projectCurriculum, snapshotSchema } from './project-role';
+import { requestPreparation } from './prep-checklists';
+import { enqueueJob } from './jobs';
+import { stageDocumentFile } from './project-documents';
+import { findMediaAsset } from '../db/repositories/media-assets';
+import { getEnv } from '../env';
+import { LocalFileStorage } from '../storage/local-file-storage';
+import type { ServiceContext } from './context';
+
+export const intakeJobType = 'project.intake';
+const attachment = documentInputSchema.options[1].shape.file;
+export const intakeInputSchema = z
+  .strictObject({
+    goal: documentTextSchema.optional(),
+    resume: attachment.optional(),
+    jd: attachment.optional(),
+  })
+  .refine((v) => !!(v.goal || v.resume || v.jd), '请写下目标或添加一份资料。')
+  .refine(
+    (v) => (v.resume?.size ?? 0) + (v.jd?.size ?? 0) <= maxDocumentBytes,
+    '附件合计最多 5 MiB。',
+  );
+const payloadSchema = z.strictObject({
+  requestHash: z.string().optional(),
+  projectId: projectIdSchema,
+  resumeId: z.uuid().nullable(),
+  jdId: z.uuid().nullable(),
+});
+export async function beginIntake(
+  ctx: ServiceContext,
+  id: string,
+  data: z.input<typeof intakeInputSchema>,
+  storage: FileStorage = new LocalFileStorage(getEnv().STORAGE_DIR),
+) {
+  projectIdSchema.parse(id);
+  const { goal = '', resume, jd } = intakeInputSchema.parse(data);
+  const hashes = await Promise.all(
+    [resume, jd].map(async (file) =>
+      file
+        ? [
+            file.name,
+            createHash('sha256')
+              .update(Buffer.from(await file.arrayBuffer()))
+              .digest('hex'),
+          ]
+        : null,
+    ),
+  );
+  const requestHash = createHash('sha256')
+    .update(JSON.stringify([goal, ...hashes]))
+    .digest('hex');
+  const staged: Awaited<ReturnType<typeof stageDocumentFile>>['source'][] = [];
+  try {
+    return await ctx.db.transaction(async (db) => {
+      const tx = { ...ctx, db };
+      const created = await insertProject(tx, {
+        id,
+        title: goal.slice(0, 65) || '从资料开始准备',
+        roleId: 'open',
+        roleConfigVersion: 'pending',
+        intakeGoal: goal,
+      });
+      if (!created) {
+        const existing = await readProject(tx, id);
+        if (!existing) throw new AppError('project_not_found');
+        const [prior] = await db
+          .select({ hash: sql<string | null>`${jobs.payload}->>'requestHash'` })
+          .from(jobs)
+          .where(
+            and(
+              eq(jobs.ownerId, ctx.ownerId),
+              eq(jobs.type, intakeJobType),
+              eq(jobs.idempotencyKey, ctx.ownerId + '/' + id),
+            ),
+          );
+        if (!prior || (prior.hash ? prior.hash !== requestHash : existing.intakeGoal !== goal))
+          throw new AppError('conflict');
+        return;
+      }
+      async function attach(kind: DocumentKind, file?: File) {
+        if (!file) return null;
+        const { source, text } = await stageDocumentFile(tx, id, file, storage);
+        staged.push(source);
+        return (await appendDocument(tx, id, kind, randomUUID(), text, source)).id;
+      }
+      const resumeId = await attach('resume', resume);
+      const jdId = await attach('job_description', jd);
+      await enqueueJob(tx, {
+        type: intakeJobType,
+        idempotencyKey: id,
+        payload: { projectId: id, resumeId, jdId, requestHash },
+        maxAttempts: 2,
+      });
+    });
+  } catch (error) {
+    for (const source of staged)
+      if (!(await findMediaAsset(ctx, source.id))) await storage.delete(source.storageKey);
+    throw error;
+  }
+}
+export const intakeStatus = (ctx: ServiceContext, id: string) =>
+  findJobByKey(ctx, intakeJobType, id);
+export async function retryIntake(ctx: ServiceContext, id: string) {
+  const job = await intakeStatus(ctx, projectIdSchema.parse(id));
+  if (!job) throw new AppError('not_found');
+  await retryFailedJob(ctx, intakeJobType, job.id);
+}
+
+export function createIntakeHandler(generate?: typeof generateStructured): JobHandler {
+  return async ({ ctx, job, signal, checkpoint }) => {
+    const { projectId, resumeId, jdId } = payloadSchema.parse(job.payload);
+    const project = await readProject(ctx, projectId);
+    if (!project || project.intakeGoal === null) throw new JobFailure('intake_missing', false);
+    const saved = { step: 'saved', state: { projectId } };
+    const done = { ...saved, status: 'succeeded' as const };
+    if (project.intakeSnapshot) return done;
+    await checkpoint({ step: 'planning', state: {} });
+    const [roles, resume, jd] = await Promise.all([
+      listRoleIds().then((ids) => Promise.all(ids.map((id) => loadRoleConfig(id)))),
+      resumeId ? readDocument(ctx, projectId, 'resume', resumeId) : null,
+      jdId ? readDocument(ctx, projectId, 'job_description', jdId) : null,
+    ]);
+    const call = await draftIntake(
+      { goal: project.intakeGoal, resume: resume?.text ?? '', jd: jd?.text ?? '' },
+      roles,
+      { ...ctx, related: { type: 'project', id: projectId } },
+      signal,
+      generate,
+    );
+    const plan = call.output;
+    const bank = roles.find((r) => r.roleId === plan.bank) ?? null;
+    const snapshot = {
+      plan,
+      bank: bank ? bankSnapshot(bank) : null,
+      model: call.responseModel ?? call.requestedModel,
+      promptRef: call.promptRef,
+    };
+    snapshotSchema.parse(snapshot);
+    const { role } = projectCurriculum(plan, bank, projectId);
+    await ctx.db.transaction(async (db) => {
+      const tx = { ...ctx, db };
+      await checkpoint(saved, db);
+      await db
+        .update(projects)
+        .set({
+          intakeSnapshot: snapshot,
+          title: plan.title,
+          roleId: role.roleId,
+          roleLabel: role.name,
+          roleConfigVersion: role.version,
+        })
+        .where(projectScope(ctx.ownerId, projectId));
+      const current = await readProject(tx, projectId);
+      const saveExcerpt = async (
+        kind: 'resume' | 'job_description',
+        id: string | null | undefined,
+        quote: string | null,
+      ) =>
+        id ?? (quote ? (await appendDocument(tx, projectId, kind, randomUUID(), quote)).id : null);
+      const rid = await saveExcerpt('resume', current?.currentResumeId, plan.resumeExcerpt);
+      const jid = await saveExcerpt('job_description', current?.currentJdId, plan.jdExcerpt);
+      if (rid && jid)
+        await requestPreparation(tx, projectId, {
+          resumeId: rid,
+          jdId: jid,
+          roleConfigVersion: role.version,
+        });
+    });
+    return done;
+  };
+}

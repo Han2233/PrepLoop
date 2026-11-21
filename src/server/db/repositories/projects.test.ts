@@ -18,7 +18,13 @@ databaseTest(
     const [mine] = await db
       .insert(projects)
       .values([
-        { ownerId: one!.id, title: 'My project', roleId: 'backend', roleConfigVersion: 'test' },
+        {
+          ownerId: one!.id,
+          title: 'My project',
+          roleId: 'backend',
+          roleLabel: null,
+          roleConfigVersion: 'test',
+        },
         { ownerId: two!.id, title: 'Other project', roleId: 'ai_app', roleConfigVersion: 'test' },
       ])
       .returning({ id: projects.id });
@@ -27,6 +33,7 @@ databaseTest(
         id: mine!.id,
         title: 'My project',
         roleId: 'backend',
+        roleLabel: null,
         currentResumeId: null,
         currentJdId: null,
         updatedAt: expect.any(Date),

@@ -1,4 +1,4 @@
-import { loadRoleConfig } from '../content/load-role-config';
+import { roleForProject } from './project-role';
 import { insertMediaAsset } from '../db/repositories/media-assets';
 import { findJobByKey, retryFailedJob } from '../db/repositories/jobs';
 import { readProject } from '../db/repositories/projects';
@@ -19,7 +19,7 @@ export async function publishRecording(
 ) {
   const project = await readProject(ctx, asset.projectId);
   if (!project) throw new AppError('project_not_found');
-  const role = await loadRoleConfig(project.roleId);
+  const role = await roleForProject(project);
   return ctx.db.transaction(async (db) => {
     const tx = { ...ctx, db };
     const created = await insertUploadedInterview(tx, {

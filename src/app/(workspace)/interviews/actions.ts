@@ -28,6 +28,7 @@ export async function beginRetake(
   } catch (error) {
     throwActionError(error);
   }
+  revalidatePath('/projects/' + projectId, 'layout');
   redirect(interviewPath(projectId, attemptId));
 }
 
@@ -52,7 +53,7 @@ export async function begin(projectId: string, id: string) {
   } catch (error) {
     throwActionError(error);
   }
-  revalidatePath('/projects/' + projectId);
+  revalidatePath('/projects/' + projectId, 'layout');
   revalidatePath('/interviews');
   redirect(interviewPath(projectId, id));
 }
@@ -89,7 +90,7 @@ export async function end(projectId: string, id: string) {
     throwActionError(error);
   }
   revalidatePath(interviewPath(projectId, id));
-  revalidatePath('/projects/' + projectId);
+  revalidatePath('/projects/' + projectId, 'layout');
   revalidatePath('/interviews');
 }
 export async function retry(projectId: string, id: string, version: number) {
@@ -104,11 +105,11 @@ export async function retry(projectId: string, id: string, version: number) {
   revalidatePath(interviewPath(projectId, id));
 }
 
-export async function retryRetakeReview(projectId: string, id: string) {
+export async function retryInterviewReview(projectId: string, id: string) {
   const ctx = await requireOwner();
   checkIds(projectId, id);
   const view = await interviewView(ctx, projectId, id);
-  if (!view?.retake || !view.reviewJob) notFound();
+  if (!view?.ended || !view.reviewJob) notFound();
   try {
     await retryReview(ctx, projectId, id);
   } catch (error) {

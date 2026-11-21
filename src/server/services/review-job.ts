@@ -4,7 +4,7 @@ import { reviewPromptRefs } from '../agents/reviewer';
 import type { generateStructured } from '../ai';
 import { ModelCallError } from '../ai/types';
 import { loadKnowledgeCards } from '../content/load-knowledge-cards';
-import { loadRoleConfig } from '../content/load-role-config';
+import { readProjectRole } from './project-role';
 import { readDocument } from '../db/repositories/project-documents';
 import {
   readReviewArchive,
@@ -178,7 +178,7 @@ export function createReviewHandler(generate?: typeof generateStructured): JobHa
     if (key !== current) throw new JobFailure('review_version_changed', false);
     const { resumeId, jdId } = archive.interview;
     const [role, resume, jd] = await Promise.all([
-      loadRoleConfig(roleId),
+      readProjectRole(ctx, projectId),
       resumeId ? readDocument(ctx, projectId, 'resume', resumeId) : null,
       jdId ? readDocument(ctx, projectId, 'job_description', jdId) : null,
     ]);

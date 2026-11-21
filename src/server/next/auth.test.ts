@@ -99,7 +99,7 @@ databaseTest(
     expect(await login({}, form)).toMatchObject({ message: '邮箱或密码不正确。' });
     form.set('password', first.password);
     await expect(login({}, form)).rejects.toMatchObject({
-      digest: expect.stringContaining('/account'),
+      digest: expect.stringContaining('/projects'),
     });
     expect((await profile(firstId, cookieFrom(formResponse))).status).toBe(200);
   },
