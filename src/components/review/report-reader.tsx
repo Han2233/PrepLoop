@@ -8,10 +8,12 @@ import {
   MessageSquareText,
   Tag,
 } from 'lucide-react';
-import { useEffect, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { questionName, type ReportQuestion, type ReportSpeech } from '@/lib/review-detail';
 import { cn } from '@/lib/utils';
 import { Card } from '../ui/card';
+import { evidenceAudioLabel, questionRange, speechAt, type SpeechRange } from '@/lib/review-audio';
+import { AudioTimeline } from './audio-timeline';
 import { ReportOverview } from './report-overview';
 import { FindingCard } from './finding-card';
 import { TranscriptView } from './transcript-view';
@@ -31,36 +33,117 @@ function locateMark() {
 export function ReportReader({
   questions,
   speech,
+  recordingId,
 }: {
   questions: ReportQuestion[];
   speech: ReportSpeech[];
+  recordingId?: string | null;
 }) {
   const location = useSyncExternalStore(subscribe, hash, initialHash);
   const [fragment, number] = location.slice(1).split('/');
-  const question =
+  const anchor =
     questions.find(
       (q) => fragment === 'q-' + q.id || q.findings.some((f) => fragment === 'f-' + f.id),
     ) ?? questions[0];
-  const finding = question?.findings.find((f) => fragment === 'f-' + f.id);
+  const anchoredFinding = anchor?.findings.find((f) => fragment === 'f-' + f.id);
   const index = Number(number ?? 0);
-  const span = finding?.evidence[index] ?? finding?.evidence[0];
-  useEffect(() => {
-    if (span) locateMark();
-    else if (finding) document.getElementById('feedback-' + finding.id)?.focus();
-  }, [span, finding]);
-  if (!question) return <Card>这份报告还没有问答记录。</Card>;
-  function select(fragment: string) {
-    if (window.location.hash === '#' + fragment) {
-      if (fragment.startsWith('f-')) locateMark();
+  const evidence = anchoredFinding?.evidence[index] ?? anchoredFinding?.evidence[0];
+  const byId = useMemo(() => new Map(speech.map((u) => [u.id, u])), [speech]);
+  const owners = useMemo(
+    () =>
+      new Map(
+        questions.flatMap((q) => [...q.questionIds, ...q.answerIds].map((id) => [id, q] as const)),
+      ),
+    [questions],
+  );
+  const [followed, setFollowed] = useState<{ location: string; id: string } | null>(null);
+  const [position, setPosition] = useState<number | null>(null);
+  const audioRef = useRef<HTMLAudioElement>(null);
+  const pendingSeek = useRef<SpeechRange | null>(null);
+  const question =
+    (followed?.location === location && questions.find((q) => q.id === followed.id)) || anchor;
+  const finding = question === anchor ? anchoredFinding : undefined;
+  const span = finding ? evidence : undefined;
+  const current = speechAt(speech, position);
+
+  const seek = useCallback((range?: SpeechRange | null) => {
+    const audio = audioRef.current;
+    if (!audio) return;
+    pendingSeek.current = range ?? null;
+    if (!range) {
+      audio.pause();
       return;
     }
-    window.location.hash = fragment;
+    if (audio.readyState === 0) return;
+    pendingSeek.current = null;
+    if (Number.isFinite(audio.duration) && range.startMs >= audio.duration * 1000) {
+      audio.pause();
+      return;
+    }
+    audio.currentTime = range.startMs / 1000;
+  }, []);
+  const target = anchoredFinding
+    ? evidence && byId.get(evidence.utteranceId)?.range
+    : anchor && questionRange(anchor, byId);
+  const locateAnchor = useCallback(() => {
+    if (anchoredFinding) {
+      if (evidence) {
+        locateMark();
+        const clip = document.getElementById(
+          'clip-' + evidence.utteranceId,
+        ) as HTMLAudioElement | null;
+        if (clip) clip.currentTime = 0;
+      } else document.getElementById('feedback-' + anchoredFinding.id)?.focus();
+    }
+    if (fragment && (anchoredFinding || fragment === 'q-' + anchor?.id)) seek(target);
+  }, [anchor, anchoredFinding, evidence, fragment, seek, target]);
+  useEffect(locateAnchor, [location, locateAnchor]);
+
+  function onClock(audio: HTMLAudioElement, navigate: boolean) {
+    const ms = Math.round(audio.currentTime * 1000);
+    setPosition(ms);
+    if (!navigate || hash() !== location) return;
+    const active = speechAt(speech, ms);
+    if (!active.length) return;
+    // Shared chunk boundaries can cover two questions. Keep the reader's current context.
+    const includesQuestion = (q: ReportQuestion | undefined) =>
+      active.some(
+        (u) => owners.get(u.id) === q || (q === anchor && u.id === evidence?.utteranceId),
+      );
+    if (question && includesQuestion(question)) return;
+    const next = active.map((u) => owners.get(u.id)).find((q) => q !== undefined);
+    if (next) setFollowed({ location, id: next.id });
+  }
+  if (!question) return <Card>这份报告还没有问答记录。</Card>;
+  function select(fragment: string) {
+    setFollowed(null);
+    if (window.location.hash === '#' + fragment) {
+      // A playback transition may have hidden the selected quote until the next render.
+      requestAnimationFrame(locateAnchor);
+    } else window.location.hash = fragment;
   }
   const visible = question.findings.filter((f) => f.verdict !== 'withdraw');
   const withdrawn = question.findings.filter((f) => f.verdict === 'withdraw');
   const skills = [...new Set(question.findings.map((f) => f.skill).filter(Boolean))];
   return (
     <>
+      {recordingId && (
+        <AudioTimeline
+          recordingId={recordingId}
+          audioRef={audioRef}
+          questions={questions}
+          speech={speech}
+          byId={byId}
+          position={position}
+          current={current}
+          selection={finding ? location.slice(1) : 'q-' + question.id}
+          onSelect={select}
+          onClock={onClock}
+          onReady={() => {
+            if (pendingSeek.current) seek(pendingSeek.current);
+          }}
+        />
+      )}
       <ReportOverview questions={questions} onSelect={(id) => select('f-' + id)} />
       <section className="grid min-w-0 gap-4" aria-label="逐题复盘">
         <div className="grid gap-3">
@@ -104,7 +187,14 @@ export function ReportReader({
         </div>
         <div className="grid min-w-0 items-start gap-4 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]">
           <div className="grid min-w-0 gap-3">
-            <TranscriptView question={question} speech={speech} span={span} finding={finding} />
+            <TranscriptView
+              question={question}
+              speech={speech}
+              span={span}
+              finding={finding}
+              current={current}
+              onSeek={recordingId ? seek : undefined}
+            />
             {skills.length > 0 && (
               <p className="text-caption text-muted-foreground flex flex-wrap items-center gap-2 px-2">
                 <Tag aria-hidden className="size-3.5" />
@@ -130,6 +220,10 @@ export function ReportReader({
                 <FindingCard
                   key={f.id}
                   entry={f}
+                  audioLabel={evidenceAudioLabel(
+                    byId.get(f.evidence[f.id === finding?.id ? index : 0]?.utteranceId ?? ''),
+                    Boolean(recordingId),
+                  )}
                   selected={f.id === finding?.id}
                   index={index}
                   onLocate={(i) => select('f-' + f.id + (i ? '/' + i : ''))}

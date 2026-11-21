@@ -191,9 +191,13 @@ databaseTest(
       expect(view?.job.status).toBe('succeeded');
       const detail = await reviewDetail(ctx, projectId, view!.version!.reportId!);
       expect(detail).toMatchObject({
+        recordingId: raw!.assetId,
         recordingRevisionId: id,
         revision: number,
-        speech: [{ text: '问什么？' }, { text }],
+        speech: [
+          { text: '问什么？' },
+          { text, range: { precision: 'chunk', startMs: 300, endMs: 1150 } },
+        ],
       });
       expect(view?.version?.rows.map((r) => r.part)).toEqual(['main', 'answer']);
       expect(await recordingView(other, projectId, interviewId, id)).toBeNull();

@@ -1,6 +1,7 @@
 import { CornerDownLeft, MessageSquareText, MessagesSquare, TextQuote } from 'lucide-react';
 import type { ReportFinding, ReportQuestion, ReportSpeech } from '@/lib/review-detail';
 import type { AnswerEvidence } from '@/lib/review-status';
+import { rangeLabel, type SpeechRange } from '@/lib/review-audio';
 import { cn } from '@/lib/utils';
 import { Button } from '../ui/button';
 import { Card } from '../ui/card';
@@ -37,7 +38,11 @@ export function TranscriptView({
   speech,
   finding,
   span,
+  current = [],
+  onSeek,
 }: {
+  current?: ReportSpeech[];
+  onSeek?: (range: SpeechRange) => void;
   question: ReportQuestion;
   speech: ReportSpeech[];
   finding?: ReportFinding;
@@ -67,13 +72,17 @@ export function TranscriptView({
       <div className="grid gap-3">
         {rows.map((u) => {
           const candidate = u.role === 'candidate';
+          const atPlayhead = current.some((row) => row.id === u.id);
+          const range = u.range;
           const active = span?.utteranceId === u.id;
           return (
             <div
               key={u.id}
+              aria-current={atPlayhead ? 'time' : undefined}
               className={cn(
-                'rounded-item grid gap-2 p-4',
+                'rounded-item relative grid gap-2 p-4',
                 candidate ? 'bg-primary-soft/45' : 'bg-muted',
+                atPlayhead && 'ring-primary ring-2',
               )}
             >
               <h4
@@ -94,8 +103,26 @@ export function TranscriptView({
                     : u.role === 'interviewer'
                       ? '面试官'
                       : '身份待确认'}
+                {atPlayhead && (
+                  <span className="text-muted-foreground font-normal">
+                    · {range?.precision === 'chunk' ? '当前分块' : '当前位置'}
+                  </span>
+                )}
                 {active && <span className="text-muted-foreground font-normal">· 已定位原话</span>}
               </h4>
+              {onSeek &&
+                (range ? (
+                  <button
+                    type="button"
+                    onClick={() => onSeek(range)}
+                    aria-label={'定位到' + rangeLabel(range) + '，' + u.text}
+                    className="text-caption text-primary-soft-foreground min-h-6 w-fit cursor-pointer rounded-full text-left tabular-nums after:absolute after:inset-0"
+                  >
+                    {rangeLabel(range)}
+                  </button>
+                ) : (
+                  <span className="text-caption text-muted-foreground">无时间信息</span>
+                ))}
               <p
                 className={cn(
                   'text-body leading-loose wrap-anywhere whitespace-pre-wrap',
@@ -110,6 +137,7 @@ export function TranscriptView({
               </p>
               {u.audioId && (
                 <audio
+                  id={'clip-' + u.id}
                   controls
                   preload="none"
                   aria-label="回放这次回答"

@@ -10,11 +10,13 @@ export function FindingCard({
   entry,
   selected,
   index,
+  audioLabel,
   onLocate,
 }: {
   entry: ReportFinding;
   selected: boolean;
   index: number;
+  audioLabel?: string;
   onLocate: (index: number) => void;
 }) {
   const { verdict, claim, evidence, reason } = entry;
@@ -47,6 +49,7 @@ export function FindingCard({
         <span className="text-caption text-primary-soft-foreground inline-flex items-center gap-1.5 font-medium">
           <LocateFixed className="size-4" aria-hidden />
           {selected ? '原话已定位' : '定位回答原话'}
+          {audioLabel && ' · ' + audioLabel}
         </span>
       )}
     </>

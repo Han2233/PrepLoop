@@ -26,7 +26,9 @@ export interface ReportQuestion {
   answered: boolean;
   findings: ReportFinding[];
 }
+export type SpeechRange = { startMs: number; endMs: number; precision: 'segment' | 'chunk' };
 export interface ReportSpeech {
+  range?: SpeechRange | null;
   audioId?: string;
   id: string;
   role: string;

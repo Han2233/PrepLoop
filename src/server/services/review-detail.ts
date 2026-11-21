@@ -1,3 +1,4 @@
+import { speechRange } from '../../lib/review-audio';
 import type { ReportFinding, ReportQuestion } from '../../lib/review-detail';
 import { readProject } from '../db/repositories/projects';
 import { readCompletedReview, readReviewArchive } from '../db/repositories/reviews';
@@ -88,7 +89,9 @@ export async function reviewDetail(ctx: ServiceContext, projectId: string, revie
       findings: feedback,
     };
   });
+  const recordingId = archive.interview.source === 'upload' ? archive.mediaAssetId : null;
   return {
+    recordingId,
     projectTitle: project.title,
     projectId,
     interviewId: report.interviewId,
@@ -108,6 +111,7 @@ export async function reviewDetail(ctx: ServiceContext, projectId: string, revie
       role: u.speakerRole,
       text: u.text,
       audioId: clipsByUtterance.get(u.id),
+      range: recordingId ? speechRange(u.timingPrecision, u.startMs, u.endMs) : null,
     })),
   };
 }
