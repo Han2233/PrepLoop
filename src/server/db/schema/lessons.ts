@@ -1,4 +1,13 @@
-import { foreignKey, jsonb, pgTable, text, timestamp, unique, uuid } from 'drizzle-orm/pg-core';
+import {
+  foreignKey,
+  jsonb,
+  pgTable,
+  primaryKey,
+  text,
+  timestamp,
+  unique,
+  uuid,
+} from 'drizzle-orm/pg-core';
 import type { Lesson, LessonSource } from '../../../lib/lesson';
 import type { RetrievalSnapshot } from '../../retrieval/retrieval-snapshot';
 import { idColumn } from './columns';
@@ -24,6 +33,7 @@ export const lessons = pgTable(
     createdAt: timestamp({ withTimezone: true }).defaultNow().notNull(),
   },
   (t) => [
+    unique('lessons_owner_id').on(t.ownerId, t.id),
     unique('lessons_owner_key').on(t.ownerId, t.idempotencyKey),
     foreignKey({
       name: 'lessons_project_fk',
@@ -34,6 +44,24 @@ export const lessons = pgTable(
       name: 'lessons_task_fk',
       columns: [t.ownerId, t.projectId, t.learningTaskId],
       foreignColumns: [learningTasks.ownerId, learningTasks.projectId, learningTasks.id],
+    }),
+  ],
+);
+
+export const lessonStepAnswers = pgTable(
+  'lesson_step_answers',
+  {
+    ownerId: ownerIdColumn(),
+    lessonId: uuid().notNull(),
+    stepId: text().notNull(),
+    response: text().notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.ownerId, t.lessonId, t.stepId] }),
+    foreignKey({
+      name: 'lesson_step_answers_lesson_fk',
+      columns: [t.ownerId, t.lessonId],
+      foreignColumns: [lessons.ownerId, lessons.id],
     }),
   ],
 );

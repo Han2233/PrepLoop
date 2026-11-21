@@ -56,3 +56,16 @@ export type LessonSource = z.infer<typeof lessonSourceSchema>;
 export function lessonPath(projectId: string, lessonId: string) {
   return '/projects/' + projectId + '/lessons/' + lessonId;
 }
+
+export const lessonStepTarget = z.strictObject({
+  projectId: z.uuid(),
+  lessonId: z.uuid(),
+  stepId: z.string().min(1).max(160),
+});
+export type LessonStepTarget = z.infer<typeof lessonStepTarget>;
+export const lessonResponse = z
+  .string()
+  .trim()
+  .min(1, '请先作答。')
+  .max(4000, '回答最多 4000 字。');
+export type StepAnswerResult = { saved?: string; error?: string };

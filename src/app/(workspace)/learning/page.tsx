@@ -1,3 +1,4 @@
+import { StartLesson } from '@/components/lessons/start-lesson';
 import { BookOpen, ChevronRight, CircleHelp, Mic, NotebookPen } from 'lucide-react';
 import Link from 'next/link';
 import { EmptyState } from '@/components/common/page-state';
@@ -47,18 +48,30 @@ export default async function LearningPage() {
                       </time>
                     </p>
                     <p className="text-body leading-relaxed wrap-anywhere">{task.instruction}</p>
-                    <Button
-                      asChild
-                      size="sm"
-                      variant="ghost"
-                      className="text-primary-soft-foreground justify-self-start"
-                    >
-                      <Link
-                        href={reviewPath(task.projectId, task.reviewId) + '#f-' + task.findingId}
+                    <div className="flex flex-wrap items-center gap-2">
+                      {type === 'learn' && (
+                        <StartLesson
+                          projectId={task.projectId}
+                          source={{
+                            kind: 'finding',
+                            reviewId: task.reviewId,
+                            findingId: task.findingId,
+                          }}
+                        />
+                      )}
+                      <Button
+                        asChild
+                        size="sm"
+                        variant="ghost"
+                        className="text-primary-soft-foreground justify-self-start"
                       >
-                        查看回答原话 <ChevronRight aria-hidden />
-                      </Link>
-                    </Button>
+                        <Link
+                          href={reviewPath(task.projectId, task.reviewId) + '#f-' + task.findingId}
+                        >
+                          查看回答原话 <ChevronRight aria-hidden />
+                        </Link>
+                      </Button>
+                    </div>
                   </li>
                 ))}
               </ul>

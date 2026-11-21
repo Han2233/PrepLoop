@@ -15,6 +15,7 @@ import { Card } from '../ui/card';
 import { evidenceAudioLabel, questionRange, speechAt, type SpeechRange } from '@/lib/review-audio';
 import { AudioTimeline } from './audio-timeline';
 import { ReportOverview } from './report-overview';
+import { StartLesson } from '../lessons/start-lesson';
 import { FindingCard } from './finding-card';
 import { TranscriptView } from './transcript-view';
 
@@ -31,10 +32,14 @@ function locateMark() {
 }
 
 export function ReportReader({
+  projectId,
+  reviewId,
   questions,
   speech,
   recordingId,
 }: {
+  projectId: string;
+  reviewId: string;
   questions: ReportQuestion[];
   speech: ReportSpeech[];
   recordingId?: string | null;
@@ -220,6 +225,14 @@ export function ReportReader({
                 <FindingCard
                   key={f.id}
                   entry={f}
+                  lessonEntry={
+                    f.action?.type === 'learn' && (
+                      <StartLesson
+                        projectId={projectId}
+                        source={{ kind: 'finding', reviewId, findingId: f.id }}
+                      />
+                    )
+                  }
                   audioLabel={evidenceAudioLabel(
                     byId.get(f.evidence[f.id === finding?.id ? index : 0]?.utteranceId ?? ''),
                     Boolean(recordingId),

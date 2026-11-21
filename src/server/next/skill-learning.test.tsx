@@ -85,6 +85,7 @@ it('prints the supporting answer on the checklist and connects the learning entr
     searchParams: Promise.resolve({ checklist: listId }),
   });
   const detail = renderToStaticMarkup(page);
+  expect(detail).toContain('开始短课');
   expect(detail).toContain(quote);
   expect(detail).toContain('已展现');
   expect(detail).toContain('/documents/job_description?version=' + versions.jdId);

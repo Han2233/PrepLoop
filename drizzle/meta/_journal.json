@@ -120,6 +120,13 @@
       "when": 1795261017078,
       "tag": "0016_lesson_generation",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1795263911899,
+      "tag": "0017_lesson_step_answers",
+      "breakpoints": true
     }
   ]
 }

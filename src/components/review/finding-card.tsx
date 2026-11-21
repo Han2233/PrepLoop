@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { BookOpen, ChevronDown, ExternalLink, LocateFixed, NotebookPen } from 'lucide-react';
 import { actionLabels, type ReportFinding } from '@/lib/review-detail';
 import { cn } from '@/lib/utils';
@@ -11,12 +12,14 @@ export function FindingCard({
   selected,
   index,
   audioLabel,
+  lessonEntry,
   onLocate,
 }: {
   entry: ReportFinding;
   selected: boolean;
   index: number;
   audioLabel?: string;
+  lessonEntry?: ReactNode;
   onLocate: (index: number) => void;
 }) {
   const { verdict, claim, evidence, reason } = entry;
@@ -132,7 +135,10 @@ export function FindingCard({
             练习建议 · {actionLabels[entry.action.type]}
             <ChevronDown className="ml-auto size-4 group-open:rotate-180" aria-hidden />
           </summary>
-          <p className="text-body pb-4 wrap-anywhere">{entry.action.instruction}</p>
+          <div className="grid gap-2 pb-4">
+            <p className="text-body wrap-anywhere">{entry.action.instruction}</p>
+            {lessonEntry}
+          </div>
         </details>
       )}
     </article>

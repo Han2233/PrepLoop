@@ -9,6 +9,7 @@ import { registerJobHandlers, runNextJob } from '../jobs/worker';
 import { createProject } from './projects';
 import { createLessonHandler } from './lesson-job';
 import { lessonJobType, readLesson, requestLesson } from './lessons';
+import { lessonWorkspace } from './lesson-workspace';
 import { enqueueJob } from './jobs';
 
 databaseTest(
@@ -36,6 +37,17 @@ databaseTest(
       requestLesson(ctx, projectId, source),
     ]);
     expect(duplicate).toBe(id);
+    expect(await lessonWorkspace(ctx, projectId, id)).toMatchObject({
+      kind: 'job',
+      status: 'queued',
+      source,
+    });
+    expect(await lessonWorkspace(outsider, projectId, id)).toBeNull();
+    const otherProject = await createProject(ctx, randomUUID(), {
+      title: '第二个项目',
+      roleId: 'ai_app',
+    });
+    expect(await lessonWorkspace(ctx, otherProject.id, id)).toBeNull();
     const execute = (fake: FakeLLM) =>
       runNextJob(
         db,
@@ -49,6 +61,10 @@ databaseTest(
       );
     await execute(new FakeLLM({ 'lesson.generate': [{ content: '{}' }, { content: '{}' }] }));
     expect(await readLesson(ctx, projectId, id)).toBeNull();
+    expect(await lessonWorkspace(ctx, projectId, id)).toMatchObject({
+      kind: 'job',
+      status: 'failed',
+    });
     expect(await requestLesson(ctx, projectId, source)).toBe(id);
     await execute(new FakeLLM());
     expect(await readLesson(ctx, projectId, id)).toMatchObject({

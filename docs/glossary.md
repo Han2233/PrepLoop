@@ -79,6 +79,7 @@
 | 后续行动 | next action | `NextActionType` | `learn`、`re_answer`、`supply_facts`、`clarify` |
 | 学习任务 | learning task | `learning_tasks` | `origin`：`checklist`、`finding`。复盘生成的任务初始状态为 `pending`（待处理） |
 | 随堂题 | embedded question | `Lesson.steps[].check` | 穿插在讲解步骤中的单选或简答题，附参考答案和解析。课后练习存入 `Lesson.practice`。 |
+| 随堂作答 | step answer | `lesson_step_answers` | 学员在某一课程步骤的最近一次正式提交，用于回看或修改。 |
 | 短课来源 | lesson source | `LessonSource` | `skill` 记录面试前选定的岗位技能，`finding` 记录有已核验回答证据的复盘反馈。 |
 | 短课 | lesson | `lessons` | 分步讲解 + 图示 + 语音 + 互动题 |
 | 课程步骤 | lesson step | `LessonStep` | |

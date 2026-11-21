@@ -1,3 +1,4 @@
+import { StartLesson } from '@/components/lessons/start-lesson';
 import { ArrowLeft, BookOpen } from 'lucide-react';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
@@ -67,9 +68,7 @@ export default async function SkillLearningPage({
                 {item.reference.title} · {item.reference.sourceTitle}
               </a>
             )}
-            <p className="border-border-subtle text-caption text-muted-foreground border-t pt-3">
-              可以先按这条建议练习。互动短课将在这里开放。
-            </p>
+            <StartLesson projectId={projectId} source={{ kind: 'skill', skillId }} />
           </Card>
           <Card className="grid min-w-0 gap-3">
             <h2 className="text-title font-semibold">准备依据</h2>

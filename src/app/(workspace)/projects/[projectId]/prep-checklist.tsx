@@ -1,3 +1,4 @@
+import { StartLesson } from '@/components/lessons/start-lesson';
 import { BookOpen, ChevronRight, ListChecks } from 'lucide-react';
 import Link from 'next/link';
 import { RefreshWhilePending } from '@/components/common/refresh-while-pending';
@@ -71,6 +72,7 @@ function ChecklistItems({
           {item.progress.status === 'demonstrated' && (
             <AnswerQuote quote={item.progress.answer.quote} />
           )}
+          <StartLesson projectId={projectId} source={{ kind: 'skill', skillId: item.skillId }} />
           <EvidenceDisclosure count={item.evidence.length} skillTitle={item.skillTitle}>
             <ChecklistEvidence
               projectId={projectId}

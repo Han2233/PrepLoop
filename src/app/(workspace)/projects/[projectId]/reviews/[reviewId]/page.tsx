@@ -72,6 +72,8 @@ export default async function ReportPage({
         </div>
       </header>
       <ReportReader
+        projectId={projectId}
+        reviewId={reviewId}
         recordingId={report.recordingId}
         key={reviewId}
         questions={report.questions}

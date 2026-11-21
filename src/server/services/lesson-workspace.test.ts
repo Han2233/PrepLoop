@@ -1,0 +1,126 @@
+import { randomUUID } from 'node:crypto';
+import { expect, vi } from 'vitest';
+import { defaultNarration } from '../../lib/narration';
+import { lessons, lessonStepAnswers, skillObservations, users } from '../db/schema';
+import { databaseTest } from '../db/testing/database-test';
+import { createProject } from './projects';
+import { lessonWorkspace, saveStepAnswer } from './lesson-workspace';
+import { resolveLesson } from './lessons';
+import { createNarrator } from './narration';
+
+databaseTest(
+  'restores submitted choices and short answers for the owning learner and narrates saved steps',
+  async ({ db }) => {
+    const [owner, other] = await db
+      .insert(users)
+      .values(
+        ['learner', 'visitor'].map((name) => ({
+          email: name + '@example.test',
+          displayName: name,
+        })),
+      )
+      .returning({ ownerId: users.id });
+    const ctx = { db, ...owner! },
+      outsider = { db, ...other! };
+    const { id: projectId } = await createProject(ctx, randomUUID(), {
+      title: '学习',
+      roleId: 'backend',
+    });
+    const wrongProject = await createProject(ctx, randomUUID(), {
+      title: '其他',
+      roleId: 'backend',
+    });
+    const source = { kind: 'skill', skillId: 'backend.cache.invalidation' } as const;
+    const resolved = await resolveLesson(ctx, projectId, source);
+    const shared = { body: '观察请求。', narration: '请看开始的请求。', sourcePassageIds: [] };
+    const check = {
+      kind: 'single_choice',
+      prompt: '读到哪个值？',
+      options: ['旧值', '新值'],
+      answer: '旧值',
+      explanation: '读在提交前。',
+    } as const;
+    const written = {
+      kind: 'short_answer',
+      prompt: '为什么？',
+      answer: '看读取时刻。',
+      explanation: '对照提交时刻。',
+    } as const;
+    const [row] = await db
+      .insert(lessons)
+      .values({
+        ownerId: ctx.ownerId,
+        projectId,
+        skillId: source.skillId,
+        source,
+        roleConfigVersion: resolved.roleVersion,
+        retrieval: resolved.input.retrieval,
+        promptRef: 'lesson.fixture',
+        model: 'fake',
+        idempotencyKey: randomUUID(),
+        content: {
+          skillId: source.skillId,
+          title: '读取顺序',
+          objectives: ['判断旧值'],
+          steps: [
+            {
+              ...shared,
+              id: 'step-1',
+              title: '选择',
+              check: { ...check, options: [...check.options] },
+            },
+            { ...shared, id: 'step-2', title: '解释', check: written },
+            { ...shared, id: 'step-3', title: '回顾' },
+          ],
+          practice: [written],
+          sourcePassageIds: [],
+        },
+      })
+      .returning({ id: lessons.id });
+    const target = { projectId, lessonId: row!.id, stepId: 'step-1' };
+    expect(await lessonWorkspace(ctx, projectId, row!.id)).toMatchObject({
+      kind: 'ready',
+      answers: {},
+    });
+    await expect(saveStepAnswer(ctx, target, '其他选项')).rejects.toMatchObject({
+      code: 'validation',
+    });
+    await expect(
+      saveStepAnswer(ctx, { ...target, stepId: 'step-3' }, '文字'),
+    ).rejects.toMatchObject({ code: 'not_found' });
+    await expect(saveStepAnswer(outsider, target, '旧值')).rejects.toMatchObject({
+      code: 'not_found',
+    });
+    await expect(
+      saveStepAnswer(ctx, { ...target, projectId: wrongProject.id }, '旧值'),
+    ).rejects.toMatchObject({ code: 'not_found' });
+    await saveStepAnswer(ctx, target, '新值');
+    await saveStepAnswer(ctx, target, '旧值');
+    const second = { ...target, stepId: 'step-2' };
+    await expect(saveStepAnswer(ctx, second, '  ')).rejects.toMatchObject({ code: 'validation' });
+    await saveStepAnswer(ctx, second, '  读取先发生。  ');
+    expect(await lessonWorkspace(ctx, projectId, row!.id)).toMatchObject({
+      kind: 'ready',
+      answers: { 'step-1': '旧值', 'step-2': '读取先发生。' },
+    });
+    expect(await lessonWorkspace(outsider, projectId, row!.id)).toBeNull();
+    expect(await db.select().from(lessonStepAnswers)).toHaveLength(2);
+    expect(await db.select().from(skillObservations)).toHaveLength(0);
+
+    const speak = vi.fn(async () => Buffer.from('wav'));
+    const narrate = createNarrator(speak);
+    const request = { kind: 'lesson', ...target } as const;
+    await narrate(ctx, request);
+    await narrate(ctx, request);
+    expect(speak).toHaveBeenCalledTimes(1);
+    expect(speak).toHaveBeenCalledWith(
+      shared.narration,
+      expect.objectContaining({ voice: defaultNarration.voice, speed: defaultNarration.speed }),
+    );
+    await expect(narrate(outsider, request)).rejects.toMatchObject({ code: 'not_found' });
+    await expect(narrate(ctx, { ...request, stepId: 'missing' })).rejects.toMatchObject({
+      code: 'not_found',
+    });
+    expect(speak).toHaveBeenCalledTimes(1);
+  },
+);
