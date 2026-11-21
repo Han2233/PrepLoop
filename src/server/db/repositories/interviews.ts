@@ -1,8 +1,8 @@
 import { randomUUID } from 'node:crypto';
-import { and, desc, eq, isNull } from 'drizzle-orm';
+import { and, desc, eq, isNull, sql } from 'drizzle-orm';
 import type { InterviewState } from '../../domain/interview-state';
 import type { ServiceContext } from '../../services/context';
-import { interviews, projects, qaItems, transcriptRevisions, utterances } from '../schema';
+import { interviews, projects, reviews, qaItems, transcriptRevisions, utterances } from '../schema';
 
 function scope(ownerId: string, projectId: string, id: string) {
   return and(
@@ -26,6 +26,31 @@ export async function readInterview(
   return row;
 }
 
+function newestReport(
+  ctx: ServiceContext,
+  projectId: string | typeof interviews.projectId,
+  interviewId: string | typeof interviews.id,
+) {
+  return ctx.db
+    .select({ id: reviews.id })
+    .from(reviews)
+    .where(
+      and(
+        eq(reviews.ownerId, ctx.ownerId),
+        eq(reviews.projectId, projectId),
+        eq(reviews.interviewId, interviewId),
+        eq(reviews.status, 'completed'),
+      ),
+    )
+    .orderBy(desc(reviews.completedAt), desc(reviews.id))
+    .limit(1);
+}
+
+export async function latestReportId(ctx: ServiceContext, projectId: string, interviewId: string) {
+  const [row] = await newestReport(ctx, projectId, interviewId);
+  return row?.id ?? null;
+}
+
 export function listInterviews({ db, ownerId }: ServiceContext, projectId?: string) {
   return db
     .select({
@@ -34,6 +59,9 @@ export function listInterviews({ db, ownerId }: ServiceContext, projectId?: stri
       projectTitle: projects.title,
       status: interviews.status,
       startedAt: interviews.startedAt,
+      reviewId: sql<
+        string | null
+      >`(${newestReport({ db, ownerId }, interviews.projectId, interviews.id)})`,
     })
     .from(interviews)
     .innerJoin(

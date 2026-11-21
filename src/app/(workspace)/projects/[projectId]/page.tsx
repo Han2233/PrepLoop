@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { begin } from '@/app/(workspace)/interviews/actions';
 import { SubmitButton } from '@/components/common/submit-button';
+import { reviewPath } from '@/lib/review-detail';
 import { interviewPath } from '@/lib/interviews';
 import { listInterviews } from '@/server/services/interviews';
 import { BriefcaseBusiness, FileText, Plus, Settings2 } from 'lucide-react';
@@ -27,6 +28,7 @@ export default async function ProjectPage({ params }: PageProps<'/projects/[proj
     preparationView(ctx, project, role?.version),
     listInterviews(ctx, project.id),
   ]);
+  const latestReview = sessions.find((s) => s.reviewId)?.reviewId;
   const active = sessions.find((row) => row.status !== 'completed' && row.status !== 'abandoned');
   return (
     <>
@@ -54,6 +56,11 @@ export default async function ProjectPage({ params }: PageProps<'/projects/[proj
               面试设置
             </Link>
           </Button>
+          {latestReview && (
+            <Button asChild variant="secondary" size="sm">
+              <Link href={reviewPath(project.id, latestReview)}>查看最近复盘</Link>
+            </Button>
+          )}
           {active && (
             <Button asChild size="sm">
               <Link href={interviewPath(project.id, active.id)}>继续面试</Link>

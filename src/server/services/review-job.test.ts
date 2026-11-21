@@ -1,3 +1,5 @@
+import { reviewDetail } from './review-detail';
+import { latestReportId, listInterviews } from '../db/repositories/interviews';
 import { randomUUID } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import { expect } from 'vitest';
@@ -171,6 +173,7 @@ databaseTest(
       promptRefs: reviewPromptRefs,
     });
     expect(await readCompletedReview(ctx, source.projectId, reserved!.id)).toBeNull();
+    expect(await reviewDetail(ctx, source.projectId, reserved!.id)).toBeNull();
     expect(await db.select().from(learningTasks)).toHaveLength(0);
     expect(await db.select().from(skillObservations)).toHaveLength(0);
     expect(JSON.parse(drafts[0]!)).toMatchObject({
@@ -249,6 +252,35 @@ databaseTest(
         originFindingId: verified.find((f) => f.verdict === 'revise')!.id,
       },
     ]);
+    const detail = await reviewDetail(ctx, source.projectId, reserved!.id);
+    expect(detail?.questions.map((q) => [q.main, q.followUp, q.answered])).toEqual([
+      [1, 0, true],
+      [1, 1, true],
+      [2, 0, false],
+    ]);
+    const feedback = detail!.questions[0]!.findings;
+    expect(feedback.map((f) => f.verdict)).toEqual([
+      'keep',
+      'revise',
+      'insufficient_evidence',
+      'withdraw',
+    ]);
+    expect(feedback[0]!.criterion).toBe(criterion.description);
+    expect(feedback[0]!.evidence[0]).toMatchObject({
+      revisionId: source.revisionId,
+      utteranceId: first.answerUtteranceIds[0],
+      quote: answers[0],
+    });
+    expect(feedback[1]!.action?.type).toBe('re_answer');
+    expect(feedback[2]).toMatchObject({ claim: '', evidence: [], action: null });
+    expect(feedback[3]).toMatchObject({ claim: '', evidence: [], action: null });
+    expect(await reviewDetail(other, source.projectId, reserved!.id)).toBeNull();
+    expect(await reviewDetail(ctx, randomUUID(), reserved!.id)).toBeNull();
+    expect(await latestReportId(other, source.projectId, source.interviewId)).toBeNull();
+    expect(
+      (await listInterviews(ctx, source.projectId)).find((r) => r.id === source.interviewId)
+        ?.reviewId,
+    ).toBe(reserved!.id);
     expect(await readCompletedReview(other, source.projectId, reserved!.id)).toBeNull();
     expect(await readCompletedReview(ctx, randomUUID(), reserved!.id)).toBeNull();
     expect(await queueReview(ctx, source, role.rubricVersion)).toBe(job.id);

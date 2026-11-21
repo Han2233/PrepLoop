@@ -18,7 +18,11 @@ export async function readReviewArchive(
 ) {
   const { projectId, interviewId, revisionId } = source;
   const [row] = await db
-    .select({ interview: interviews, kind: transcriptRevisions.kind })
+    .select({
+      interview: interviews,
+      kind: transcriptRevisions.kind,
+      revisionNo: transcriptRevisions.revisionNo,
+    })
     .from(transcriptRevisions)
     .innerJoin(
       interviews,

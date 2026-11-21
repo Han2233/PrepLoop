@@ -4,6 +4,7 @@ import { loadRoleConfig } from '../content/load-role-config';
 import {
   archiveMockTranscript,
   insertInterview,
+  latestReportId,
   readInterview,
   updateState,
   type SavedInterview,
@@ -168,6 +169,7 @@ export async function interviewView(ctx: ServiceContext, projectId: string, id: 
   }));
   return {
     projectTitle: project.title,
+    reviewId: row.endedAt ? await latestReportId(ctx, projectId, id) : null,
     status: row.status,
     ended: !!row.endedAt,
     version: row.version,

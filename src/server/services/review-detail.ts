@@ -1,0 +1,99 @@
+import type { ReportFinding, ReportQuestion } from '../../lib/review-detail';
+import { readProject } from '../db/repositories/projects';
+import { readCompletedReview, readReviewArchive } from '../db/repositories/reviews';
+import { locateAnswerEvidence } from '../domain/skill-status';
+import type { ServiceContext } from './context';
+
+export async function reviewDetail(ctx: ServiceContext, projectId: string, reviewId: string) {
+  const [project, saved] = await Promise.all([
+    readProject(ctx, projectId),
+    readCompletedReview(ctx, projectId, reviewId),
+  ]);
+  if (!project || !saved) return null;
+  const { report, items, findings } = saved;
+  const archive = await readReviewArchive(ctx, report);
+  if (!archive) return null;
+  const speechById = new Map(archive.speech.map((u) => [u.id, u]));
+  const mainNumbers = new Map(
+    items.filter(({ qa }) => !qa.parentQaItemId).map(({ qa }, i) => [qa.id, i + 1]),
+  );
+  const skillNames = new Map(
+    archive.interview.state.plan.flatMap((t) => t.skillIds.map((id) => [id, t.focus] as const)),
+  );
+  const questions: ReportQuestion[] = items.map(({ item, qa }) => {
+    const entries = findings
+      .filter((f) => f.qaItemId === qa.id && f.stage === 'verified')
+      .sort((a, b) => (a.decision?.draftId ?? 0) - (b.decision?.draftId ?? 0));
+    const main = mainNumbers.get(qa.parentQaItemId ?? qa.id) ?? qa.seq;
+    const feedback = entries.flatMap((entry): ReportFinding[] => {
+      if (!entry.verdict) return [];
+      const f = entry.finding;
+      // Unverified draft claims must never appear as established feedback.
+      const accepted = entry.verdict === 'keep' || entry.verdict === 'revise';
+      const finding = accepted ? f : null;
+      const evidence = (finding?.evidence ?? [])
+        .flatMap(({ revisionId, utteranceId, charStart, charEnd, quote }) => {
+          const u = speechById.get(utteranceId);
+          const span =
+            u && locateAnswerEvidence(u, { revisionId, utteranceId, charStart, charEnd, quote });
+          return span ? [span] : [];
+        })
+        .sort(
+          (a, b) =>
+            Number(qa.answerUtteranceIds.includes(b.utteranceId)) -
+            Number(qa.answerUtteranceIds.includes(a.utteranceId)),
+        );
+      return [
+        {
+          id: entry.id,
+          verdict: entry.verdict,
+          issueType: finding?.issueType ?? null,
+          claim: finding?.claim ?? '',
+          skill: finding ? (skillNames.get(finding.skillId) ?? null) : null,
+          criterion:
+            item.criteria.find((c) => c.criterionId === finding?.criterionId)?.description ?? null,
+          evidence,
+          reason: entry.verdictReason,
+          action: finding ? entry.nextAction : null,
+          sources: (finding?.references ?? []).flatMap((ref) => {
+            const hit = item.retrievalSnapshot.hits.find(
+              (h) =>
+                h.passageId === ref.passageId &&
+                h.cardId === ref.cardId &&
+                h.cardVersion === ref.cardVersion,
+            );
+            return hit
+              ? [{ id: hit.passageId, title: hit.sourceTitle, url: hit.sourceUrl, text: hit.text }]
+              : [];
+          }),
+        },
+      ];
+    });
+    return {
+      id: qa.id,
+      main,
+      followUp: qa.followUpIndex,
+      focus: archive.interview.state.plan[main - 1]?.focus ?? null,
+      questionIds: qa.questionUtteranceIds,
+      answerIds: qa.answerUtteranceIds,
+      answered: item.status === 'reviewed',
+      findings: feedback,
+    };
+  });
+  return {
+    projectTitle: project.title,
+    projectId,
+    interviewId: report.interviewId,
+    revision: archive.revisionNo,
+    rubric: report.rubricVersion,
+    roleVersion: report.roleConfigVersion,
+    completedAt: report.completedAt,
+    models: [
+      ...new Set(
+        items.flatMap(({ item }) => item.calls.map((c) => c.responseModel ?? c.requestedModel)),
+      ),
+    ],
+    questions,
+    speech: archive.speech.map((u) => ({ id: u.id, role: u.speakerRole, text: u.text })),
+  };
+}

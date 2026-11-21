@@ -9,6 +9,7 @@ import { AnswerForm, EndControl } from '@/components/interviews/answer-form';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { interviewIds, questionLabel } from '@/lib/interviews';
+import { reviewPath } from '@/lib/review-detail';
 import { requireOwner } from '@/server/next/auth';
 import { interviewView } from '@/server/services/interviews';
 
@@ -38,8 +39,17 @@ export default async function InterviewPage({
               已提交 {count} 个回答
             </h2>
             <p className="text-body text-muted-foreground">
-              {count ? '问答记录已保存，已加入复盘队列。' : '本场未作答。你可以回到项目重新开始。'}
+              {view.reviewId
+                ? '复盘已完成，可以逐题查看反馈和回答原话。'
+                : count
+                  ? '问答记录已保存，已加入复盘队列。'
+                  : '本场未作答。你可以回到项目重新开始。'}
             </p>
+            {view.reviewId && (
+              <Button asChild className="mt-1 justify-self-start">
+                <Link href={reviewPath(projectId, view.reviewId)}>查看面试复盘</Link>
+              </Button>
+            )}
           </Card>
           {turns.length > 0 && (
             <Card>

@@ -4,6 +4,7 @@ import { EmptyState } from '@/components/common/page-state';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { interviewPath } from '@/lib/interviews';
+import { reviewPath } from '@/lib/review-detail';
 import { requireOwner } from '@/server/next/auth';
 import { listInterviews } from '@/server/services/interviews';
 
@@ -37,7 +38,11 @@ export default async function InterviewsPage() {
                 <li key={row.id}>
                   <Link
                     className="hover:bg-muted flex flex-wrap items-center justify-between gap-3 rounded-lg px-2 py-3"
-                    href={interviewPath(row.projectId, row.id)}
+                    href={
+                      row.reviewId
+                        ? reviewPath(row.projectId, row.reviewId)
+                        : interviewPath(row.projectId, row.id)
+                    }
                   >
                     <span className="grid gap-1">
                       <span className="text-body font-semibold">{row.projectTitle}</span>
@@ -49,7 +54,7 @@ export default async function InterviewsPage() {
                       </time>
                     </span>
                     <span className="text-meta text-primary-soft-foreground flex items-center gap-1">
-                      {ended ? '查看问答' : '继续面试'}
+                      {row.reviewId ? '查看复盘' : ended ? '查看问答' : '继续面试'}
                       <ChevronRight aria-hidden className="size-4" />
                     </span>
                   </Link>
