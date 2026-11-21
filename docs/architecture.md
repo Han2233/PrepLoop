@@ -209,7 +209,8 @@ not_started ─► asking ─► awaiting_answer ─► deciding ─┬─► as
 
 核验保留或修改的条目须通过全部引用检查。修改后重新定位所有证据；引用问题仍在时，最终裁决为信息不足，另保留模型的原始裁决。后续行动由有效问题类型决定。正向证据以 `issueType: null` 表示；正向、撤回及信息不足的裁决均不创建学习行动。一个已核验的具体上下文问题可给出澄清建议。
 
-- 直接提示基线（评测对照）实现在 `agents/reviewer/` 下的独立函数，输出归一化为同一 findings 结构（没有引用字段），便于盲评。
+- [直接提示基线](../src/server/agents/reviewer/direct-baseline.ts) 与 `runReview` 接收同一 `ReviewInput`，共用岗位、简历、JD、当轮问答边界和对话。基线通过 `review.direct_baseline` 直接调用一次模型；评价要点、检索和独立核验由完整流程使用。两组遇到空白或未经确认的候选人回答均跳过调用，失败尝试由适配层记录。
+- 两个入口都返回 `findings`，每项含 `issueType`、`claim`、`suggestion`；正向反馈的问题类型和后续建议为空。完整流程只从核验后有效的判断提取这三个字段，原始草稿、裁决、引用及检索快照另行保留。基线的指纹、PromptRef、参数和用量同样可回查。
 - 复盘任务带幂等键（`review:<revisionId>:<rubricVersion>:<promptRefs>`），重试不会重复创建报告。
 - 开发环境可通过 `DEEPSEEK_REVIEW_MAX_TOKENS` 调整输出上限，默认 4096。生成、核验和直接提示基线共用同一设置。逐题调用保留实际参数，便于区分本地恢复时采用的不同上限。
 - Worker 也接收早期文字面试入队的三个来源 ID。首次执行时固定 PromptRef 和评价规则版本，新旧入口按同一幂等键归档。逐题提交的检索快照、调用和判断可在重试时复用；某题在调用完成前中断时，从该题重新执行。

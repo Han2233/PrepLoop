@@ -169,6 +169,9 @@ it('validates the entire replacement and routes the revised issue rather than th
       { ...keep, verdict: 'revise', replacement: revised },
     ],
   ).result;
+  expect(report.findings).toEqual([
+    { issueType: revised.issueType, claim: revised.claim, suggestion: revised.suggestion },
+  ]);
   expect(report.draft[0]?.validationErrors).toContain('criterion_skill_mismatch');
   expect(report.verified[0]).toMatchObject({
     draftId: 1,

@@ -1,4 +1,5 @@
 import { generateReviewDraft, verifyReviewDraft } from '../../agents/reviewer';
+import type { ComparisonFinding } from '../../agents/reviewer/schema';
 import type { generateStructured } from '../../ai';
 import type { CallContext } from '../../ai/call-record';
 import { generationParams } from '../../ai/config';
@@ -21,16 +22,7 @@ export async function runReview(
 ) {
   signal?.throwIfAborted();
   const context = prepareReview(input, role, cards);
-  const { qa, materials, retrieval } = context;
-  const source = {
-    qaItemId: qa.qaItemId,
-    revisionId: qa.revisionId,
-    roleId: qa.roleId,
-    roleConfigVersion: qa.roleConfigVersion,
-    rubricVersion: qa.rubricVersion,
-    resumeId: qa.resume?.id ?? null,
-    jdId: qa.jobDescription?.id ?? null,
-  };
+  const { source, materials, retrieval } = context;
   if (!context.hasAnswer)
     return {
       status: 'no_candidate_answer' as const,
@@ -39,6 +31,7 @@ export async function runReview(
       retrieval,
       draft: [],
       verified: [],
+      findings: [],
       calls: [],
     };
 
@@ -104,6 +97,11 @@ export async function runReview(
     retrieval,
     draft,
     verified,
+    findings: verified.flatMap<ComparisonFinding>(({ finding }) =>
+      finding
+        ? [{ claim: finding.claim, issueType: finding.issueType, suggestion: finding.suggestion }]
+        : [],
+    ),
     calls,
   };
 }

@@ -18,6 +18,14 @@ export const proposalSchema = z.strictObject({
 export type ReviewProposal = z.infer<typeof proposalSchema>;
 export const draftSchema = z.strictObject({ findings: z.array(proposalSchema) });
 
+export const comparisonFindingSchema = proposalSchema
+  .pick({ issueType: true, claim: true, suggestion: true })
+  .refine((f) => (f.issueType === null) === (f.suggestion === null), {
+    message: 'Give one action for a problem and no action for a demonstrated point.',
+  });
+export type ComparisonFinding = z.infer<typeof comparisonFindingSchema>;
+export const directFeedbackSchema = z.strictObject({ findings: z.array(comparisonFindingSchema) });
+
 const decision = z.strictObject({ draftId: z.int().positive(), reason: text });
 export const verificationSchema = z.strictObject({
   decisions: z.array(
