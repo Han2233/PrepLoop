@@ -70,12 +70,16 @@ it.each([
       .mockResolvedValueOnce(Response.json({ output: { task_id: 'recorded-id' } }));
     expect(await getAsrAdapter(real, request).submit(wav, mode)).toBe('recorded-id');
     expect(request.mock.calls[0]![0]).toBe(
-      'https://test-workspace.cn-beijing.maas.aliyuncs.com/api/v1/uploads?action=getPolicy&model=paraformer-v2',
+      'https://test-workspace.cn-beijing.maas.aliyuncs.com/api/v1/uploads?action=getPolicy&model=qwen-audio-3.1-asr-flash-filetrans',
     );
     const [, options] = request.mock.calls[2]!;
     const body = JSON.parse(String(options?.body));
-    expect(body.model).toBe('paraformer-v2');
-    expect(body.parameters.diarization_enabled).toBe(diarization);
+    expect(body.model).toBe('qwen-audio-3.1-asr-flash-filetrans');
+    expect(body.parameters).toEqual({
+      channel_id: [0],
+      language_hints: ['zh', 'en'],
+      diarization_enabled: diarization,
+    });
     expect(body.parameters).not.toHaveProperty('speaker_count');
     expect((request.mock.calls[1]![1]?.body as FormData).get('file')).toHaveProperty(
       'size',

@@ -6,6 +6,7 @@ import { z } from 'zod';
 import {
   SpeechSubmissionRejected,
   speechTrial,
+  bailianTrialVoice,
   taskId,
   trialProvider,
   trialSegments,
@@ -21,7 +22,8 @@ pnpm smoke:speech asr-short <样本名> [首次提交的单声道WAV]
 pnpm smoke:speech submit-file aliyun <样本名> <本地WAV>
 pnpm smoke:speech submit <aliyun|azure> <样本名> <临时录音URL文件>
 pnpm smoke:speech collect <aliyun|azure> <样本名> [已有任务ID]
-pnpm smoke:speech tts <aliyun|azure> <试听名>
+pnpm smoke:speech tts aliyun <试听名> [音色ID]
+pnpm smoke:speech tts azure <试听名>
 pnpm smoke:speech inspect <aliyun|azure> <原始结果JSON> <新样本名>
 pnpm smoke:speech compare <人工参考JSON> <转写片段JSON>`;
 const localName = z
@@ -118,6 +120,7 @@ async function main() {
     console.info(result);
     return;
   }
+  loadEnvConfig(process.cwd());
   const trial = speechTrial(provider);
   if ((cmd === 'submit' || cmd === 'submit-file') && args.length === 3) {
     if (cmd === 'submit-file' && provider !== 'aliyun') throw new Error(usage);
@@ -143,11 +146,12 @@ async function main() {
     }
     await save(result, report.segments);
     console.info(result);
-  } else if (cmd === 'tts' && args.length === 2) {
+  } else if (cmd === 'tts' && (args.length === 2 || (provider === 'aliyun' && args.length === 3))) {
+    const voice = bailianTrialVoice.optional().parse(args[2]);
     const audio = join(dir, 'question.wav');
     const file = await open(audio, 'wx', 0o600);
     try {
-      const bytes = await trial.speak();
+      const bytes = await trial.speak(voice);
       await file.writeFile(bytes);
     } catch (error) {
       await file.close();

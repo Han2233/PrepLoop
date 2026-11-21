@@ -7,6 +7,12 @@ export { SpeechSubmissionRejected, taskId } from './transport';
 
 export const trialProvider = z.enum(['aliyun', 'azure']);
 export type TrialProvider = z.infer<typeof trialProvider>;
+export const bailianTrialVoice = z.enum([
+  'longanlingxin_v3.1',
+  'xunanchuan_v3.1',
+  'longanhuan_v3.1',
+  'longanfengyue_v3.1',
+]);
 export const trialQuestion = '如果 Redis 缓存失效，大量请求同时打到 MySQL，你会如何保护数据库？';
 const integer = z.int().nonnegative();
 const speaker = z.union([integer, z.string().min(1)]).nullish();
@@ -168,12 +174,12 @@ export function speechTrial(
       segments: trialSegments(provider, await (await send(resultUrl(link))).json()),
     };
   }
-  async function speak() {
+  async function speak(voice: z.infer<typeof bailianTrialVoice> = 'longanlingxin_v3.1') {
     let response: Response;
     if (ali) {
-      const r = await post(base + '/services/aigc/multimodal-generation/generation', {
-        model: 'qwen3-tts-flash',
-        input: { text: trialQuestion, voice: 'Cherry', language_type: 'Chinese' },
+      const r = await post(base + '/services/audio/tts/SpeechSynthesizer', {
+        model: 'qwen-audio-3.1-tts-plus',
+        input: { text: trialQuestion, voice, format: 'wav', sample_rate: 24000 },
       });
       const audio = z
         .object({ output: z.object({ audio: z.object({ url: z.string() }) }) })

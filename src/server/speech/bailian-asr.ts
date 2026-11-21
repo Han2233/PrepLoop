@@ -3,6 +3,7 @@ import type { Env } from '../env';
 import { bailianBase, httpsUrl, speechHttp, SpeechSubmissionRejected, taskId } from './transport';
 import type { AsrTask, AsrUtterance } from './types';
 
+const asrModel = 'qwen-audio-3.1-asr-flash-filetrans';
 const time = z.int().nonnegative().nullish();
 export const bailianSentence = z.object({
   text: z.string(),
@@ -79,7 +80,7 @@ export function createBailianAsr(env: Env, request: typeof fetch = fetch) {
       })
       .parse(
         await (
-          await send(base + '/uploads?action=getPolicy&model=paraformer-v2', { headers })
+          await send(base + '/uploads?action=getPolicy&model=' + asrModel, { headers })
         ).json(),
       ).data;
     if (wav.size > policy.max_file_size_mb * 1024 * 1024) throw new Error('超过本次临时上传容量');
@@ -121,14 +122,13 @@ export function createBailianAsr(env: Env, request: typeof fetch = fetch) {
     const response = await post(
       base + '/services/audio/asr/transcription',
       {
-        model: 'paraformer-v2',
+        model: asrModel,
         input: { file_urls: [audioUrl] },
         parameters: {
           channel_id: [0],
           diarization_enabled: mode !== 'answer',
           ...(speakerCount ? { speaker_count: speakerCount } : {}),
           language_hints: ['zh', 'en'],
-          timestamp_alignment_enabled: true,
         },
       },
       {

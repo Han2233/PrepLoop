@@ -1,6 +1,6 @@
 import { expect, it, vi } from 'vitest';
 import { parseEnv } from '../env';
-import { speechTrial, trialSegments } from './trial';
+import { speechTrial, trialQuestion, trialSegments } from './trial';
 
 const env = parseEnv({
   DASHSCOPE_API_KEY: 'test-a',
@@ -109,7 +109,15 @@ it('surfaces task failures, missing credentials and invalid synthesis responses'
     { output: { audio: { url: 'http://bucket.oss-cn-beijing.aliyuncs.com/out.wav' } } },
     new Response(audio),
   );
-  expect((await speechTrial('aliyun', env, request).speak()).length).toBe(100);
+  expect((await speechTrial('aliyun', env, request).speak('xunanchuan_v3.1')).length).toBe(100);
+  const [endpoint, options] = request.mock.calls[0]!;
+  expect(endpoint).toBe(
+    'https://dashscope.aliyuncs.com/api/v1/services/audio/tts/SpeechSynthesizer',
+  );
+  expect(JSON.parse(String(options?.body))).toEqual({
+    model: 'qwen-audio-3.1-tts-plus',
+    input: { text: trialQuestion, voice: 'xunanchuan_v3.1', format: 'wav', sample_rate: 24000 },
+  });
   expect(String(request.mock.calls[1]![0])).toMatch(/^https:/);
   expect(request.mock.calls[1]![1]!.headers).toBeUndefined();
 });
