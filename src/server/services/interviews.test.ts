@@ -1,6 +1,16 @@
 import { randomUUID } from 'node:crypto';
 import { eq } from 'drizzle-orm';
-import { expect } from 'vitest';
+import { expect, vi } from 'vitest';
+import { pcmWav } from '../../lib/answer-recording';
+import { answerClips } from '../db/schema';
+import { MemoryFileStorage } from '../storage/memory-file-storage';
+import { getAsrAdapter } from '../speech/asr';
+import { SpeechSubmissionRejected } from '../speech/transport';
+import { createReviewHandler } from './review-job';
+import { reviewJobType } from './reviews';
+import { reviewDetail } from './review-detail';
+import { getMediaDownload } from './media';
+import { pollAnswerClip, uploadAnswerClip } from './answer-clips';
 import { createModelAdapter } from '../ai/model';
 import { FakeLLM } from '../ai/fake';
 import type { AppDatabase } from '../db/client';
@@ -218,5 +228,115 @@ databaseTest(
     const saved = await readInterview(ctx, project, next);
     expect(saved?.state.plan).toHaveLength(10);
     expect(saved?.state.maxFollowUps).toBe(5);
+  },
+);
+
+databaseTest(
+  'resumes one transcription and archives only the selected recording and corrected answer',
+  async ({ db }) => {
+    const { ctx, other, project, id, step, view } = await setup(db);
+    await saveInterviewSettings(ctx, { mainQuestionCount: 1, maxFollowUps: 0 });
+    await startInterview(ctx, project, id);
+    await step();
+    const target = { projectId: project, interviewId: id, seq: 1, clipId: randomUUID() };
+    const wav = pcmWav(new Float32Array([0, 1, -1]), 16000);
+    const storage = new MemoryFileStorage();
+    const offline = getAsrAdapter();
+    const asr = { submit: vi.fn(offline.submit), collect: vi.fn(offline.collect) };
+    const upload = () => uploadAnswerClip(ctx, target, wav.stream(), wav.size, storage, asr);
+    const result = await upload();
+    expect(result.status).toBe('pending');
+    expect(await upload()).toEqual(result);
+    expect(asr.submit).toHaveBeenCalledTimes(1);
+    await expect(
+      submitInterviewAnswer(ctx, project, id, 1, '草稿', target.clipId),
+    ).rejects.toMatchObject({ code: 'conflict' });
+    for (const wrong of [
+      { ...target, seq: 2 },
+      { ...target, interviewId: randomUUID() },
+    ]) {
+      await expect(pollAnswerClip(ctx, wrong, asr)).rejects.toMatchObject({ code: 'not_found' });
+    }
+    await expect(pollAnswerClip(other, target, asr)).rejects.toMatchObject({ code: 'not_found' });
+    await expect(
+      uploadAnswerClip(other, target, wav.stream(), wav.size, storage, asr),
+    ).rejects.toMatchObject({ code: 'not_found' });
+    asr.collect.mockRejectedValueOnce(new Error('Temporary error'));
+    await expect(pollAnswerClip(ctx, target, asr)).rejects.toMatchObject({
+      code: 'provider_error',
+    });
+    asr.collect.mockResolvedValueOnce({ state: 'pending' });
+    expect(await pollAnswerClip(ctx, target, asr)).toEqual(result);
+    const ready = await pollAnswerClip(ctx, target, asr);
+    expect(ready.status).toBe('ready');
+    expect(await pollAnswerClip(ctx, target, asr)).toEqual(ready);
+    expect(asr.submit).toHaveBeenCalledTimes(1);
+    const replacement = { ...target, clipId: randomUUID() };
+    const chosen = await uploadAnswerClip(ctx, replacement, wav.stream(), wav.size, storage, asr);
+    await pollAnswerClip(ctx, replacement, asr);
+    const answer = '我会先去核对请求编号。';
+    await submitInterviewAnswer(ctx, project, id, 1, answer, replacement.clipId);
+    await submitInterviewAnswer(ctx, project, id, 1, answer, replacement.clipId);
+    await expect(
+      submitInterviewAnswer(ctx, project, id, 1, answer, target.clipId),
+    ).rejects.toMatchObject({ code: 'conflict' });
+    await step();
+    expect(await view()).toMatchObject({
+      ended: true,
+      turns: [{ answer, answerAudioId: chosen.assetId }],
+    });
+    const [saved] = await db
+      .select()
+      .from(answerClips)
+      .where(eq(answerClips.assetId, chosen.assetId));
+    expect(saved).toMatchObject({
+      transcript: '这是用于离线开发的模拟转写。',
+      rawResult: { fake: true },
+      status: 'ready',
+    });
+    expect(
+      await db.select().from(utterances).where(eq(utterances.speakerRole, 'candidate')),
+    ).toMatchObject([{ text: answer, timingPrecision: 'none' }]);
+    expect(await getMediaDownload(other, chosen.assetId, storage)).toBeNull();
+    const review = createReviewHandler(
+      createModelAdapter(new FakeLLM(), 'fake').generateStructured,
+    );
+    await runNextJob(db, 'review', registerJobHandlers([[reviewJobType, review]]));
+    const report = await reviewDetail(ctx, project, (await view())!.reviewId!);
+    expect(report?.speech.filter((row) => row.audioId)).toMatchObject([
+      { role: 'candidate', text: answer, audioId: chosen.assetId },
+    ]);
+    const clip = await getMediaDownload(ctx, chosen.assetId, storage);
+    expect(await new Response(await clip!.read({ start: 0, end: 3 })).text()).toBe('RIFF');
+  },
+);
+
+databaseTest(
+  'terminal and ambiguous submission failures can never resubmit the same clip',
+  async ({ db }) => {
+    const { ctx, project, id, step } = await setup(db);
+    await startInterview(ctx, project, id);
+    await step();
+    const wav = pcmWav(new Float32Array([0, 1]), 16000);
+    const storage = new MemoryFileStorage();
+    const submit = vi.fn(getAsrAdapter().submit);
+    const asr = { submit, collect: vi.fn(getAsrAdapter().collect) };
+    const target = { projectId: project, interviewId: id, seq: 1, clipId: randomUUID() };
+    const upload = (clipId: string) =>
+      uploadAnswerClip(ctx, { ...target, clipId }, wav.stream(), wav.size, storage, asr);
+    submit.mockRejectedValueOnce(new SpeechSubmissionRejected('Unsupported'));
+    expect((await upload(target.clipId)).status).toBe('failed');
+    expect((await upload(target.clipId)).status).toBe('failed');
+    const unknown = randomUUID();
+    submit.mockRejectedValueOnce(new Error('Lost response'));
+    await expect(upload(unknown)).rejects.toMatchObject({ code: 'provider_error' });
+    expect((await upload(unknown)).status).toBe('pending');
+    await db
+      .update(answerClips)
+      .set({ createdAt: new Date(Date.now() - 200_000) })
+      .where(eq(answerClips.id, unknown));
+    expect((await pollAnswerClip(ctx, { ...target, clipId: unknown }, asr)).status).toBe('failed');
+    expect(submit).toHaveBeenCalledTimes(2);
+    expect(asr.collect).not.toHaveBeenCalled();
   },
 );

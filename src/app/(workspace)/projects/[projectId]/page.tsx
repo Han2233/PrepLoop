@@ -42,7 +42,7 @@ export default async function ProjectPage({ params }: PageProps<'/projects/[proj
       </header>
       <Card className="flex flex-wrap items-center justify-between gap-3">
         <div className="grid gap-1">
-          <h2 className="text-title font-semibold">文字模拟面试</h2>
+          <h2 className="text-title font-semibold">模拟面试</h2>
           <p className="text-meta text-muted-foreground">
             {active
               ? '上一场面试还在进行，可以从上次停下的地方继续。'

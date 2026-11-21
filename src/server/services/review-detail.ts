@@ -20,7 +20,15 @@ export async function reviewDetail(ctx: ServiceContext, projectId: string, revie
   const skillNames = new Map(
     archive.interview.state.plan.flatMap((t) => t.skillIds.map((id) => [id, t.focus] as const)),
   );
+  const clipsByUtterance = new Map<string, string>();
   const questions: ReportQuestion[] = items.map(({ item, qa }) => {
+    const turn = archive.interview.state.turns.find((t) => t.seq === qa.seq);
+    if (
+      turn?.answerAudioId &&
+      qa.answerUtteranceIds.length === 1 &&
+      archive.interview.source === 'mock'
+    )
+      clipsByUtterance.set(qa.answerUtteranceIds[0]!, turn.answerAudioId);
     const entries = findings
       .filter((f) => f.qaItemId === qa.id && f.stage === 'verified')
       .sort((a, b) => (a.decision?.draftId ?? 0) - (b.decision?.draftId ?? 0));
@@ -94,6 +102,11 @@ export async function reviewDetail(ctx: ServiceContext, projectId: string, revie
       ),
     ],
     questions,
-    speech: archive.speech.map((u) => ({ id: u.id, role: u.speakerRole, text: u.text })),
+    speech: archive.speech.map((u) => ({
+      id: u.id,
+      role: u.speakerRole,
+      text: u.text,
+      audioId: clipsByUtterance.get(u.id),
+    })),
   };
 }

@@ -1,3 +1,4 @@
+import { findClip } from '../db/repositories/answer-clips';
 import { interviewAnswer, interviewSeq } from '../../lib/interviews';
 import { plannerPrompt } from '../agents/planner/prompts';
 import { loadRoleConfig } from '../content/load-role-config';
@@ -111,6 +112,7 @@ export async function submitInterviewAnswer(
   id: string,
   seq: number,
   text: string,
+  clipId?: string,
 ) {
   if (!interviewAnswer.safeParse(text).success || !interviewSeq.safeParse(seq).success)
     throw new AppError('validation');
@@ -118,13 +120,26 @@ export async function submitInterviewAnswer(
     const tx = { ...ctx, db };
     const row = await readInterview(tx, projectId, id, true);
     if (!row) throw new AppError('not_found');
-    if (row.state.turns[seq - 1]?.answer === text) return;
+    let answerAudioId: string | undefined;
+    if (clipId) {
+      const clip = await findClip(tx, { projectId, interviewId: id, seq, clipId });
+      if (!clip) throw new AppError('not_found');
+      if (clip.status !== 'ready') throw new AppError('conflict');
+      answerAudioId = clip.assetId;
+    }
+    const previous = row.state.turns[seq - 1];
+    if (previous?.answer === text && previous.answerAudioId === answerAudioId) return;
     if (row.status !== 'awaiting_answer' || row.state.turns.at(-1)?.seq !== seq)
       throw new AppError('conflict');
     await persistTransition(
       tx,
       row,
-      advanceInterview(row.state, { type: 'answer', text, answeredAt: new Date().toISOString() }),
+      advanceInterview(row.state, {
+        type: 'answer',
+        text,
+        answerAudioId,
+        answeredAt: new Date().toISOString(),
+      }),
     );
   });
 }
@@ -160,13 +175,16 @@ export async function interviewView(ctx: ServiceContext, projectId: string, id: 
   if (!project || !row) return null;
   const pending = row.status === 'asking' || row.status === 'deciding';
   const job = pending ? await findJobByKey(ctx, interviewJobType, key(id, row.version)) : null;
-  const turns = row.state.turns.map(({ seq, mainIndex, followUpIndex, question, answer }) => ({
-    seq,
-    mainIndex,
-    followUpIndex,
-    question,
-    answer,
-  }));
+  const turns = row.state.turns.map(
+    ({ seq, mainIndex, followUpIndex, question, answer, answerAudioId }) => ({
+      seq,
+      mainIndex,
+      followUpIndex,
+      question,
+      answer,
+      answerAudioId,
+    }),
+  );
   return {
     projectTitle: project.title,
     reviewId: row.endedAt ? await latestReportId(ctx, projectId, id) : null,

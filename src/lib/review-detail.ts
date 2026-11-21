@@ -27,6 +27,7 @@ export interface ReportQuestion {
   findings: ReportFinding[];
 }
 export interface ReportSpeech {
+  audioId?: string;
   id: string;
   role: string;
   text: string;

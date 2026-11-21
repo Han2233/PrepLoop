@@ -22,7 +22,7 @@ export default async function AccountPage() {
         <header className="grid gap-1">
           <h2 className="text-title font-semibold">面试设置</h2>
           <p className="text-meta text-muted-foreground">
-            用于之后新开的文字面试。面试官会根据回答决定是否追问。
+            用于之后新开的模拟面试。面试官会根据回答决定是否追问。
           </p>
         </header>
         <InterviewSettingsForm initial={settings} action={updateInterviewSettings} />

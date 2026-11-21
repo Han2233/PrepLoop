@@ -49,7 +49,12 @@ export async function answer(
   const text = interviewAnswer.safeParse(form.get('answer'));
   if (!text.success || !interviewSeq.safeParse(seq).success) return '请输入 1 到 8000 字的回答。';
   try {
-    await submitInterviewAnswer(ctx, projectId, id, seq, text.data);
+    const clip = z
+      .uuid()
+      .optional()
+      .safeParse(form.get('clipId') || undefined);
+    if (!clip.success) return '录音信息无效，请重新录制。';
+    await submitInterviewAnswer(ctx, projectId, id, seq, text.data, clip.data);
   } catch (error) {
     return answerError(error);
   }

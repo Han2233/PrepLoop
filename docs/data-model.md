@@ -60,6 +60,7 @@
 | --- | --- | --- |
 | `interviews` | `owner_id`, `project_id`, `source`(`mock`/`upload`/`retake`), `status`, `resume_id?`, `jd_id?`, `state jsonb`, `version`, `started_at`, `ended_at?` | 文字面试在 state 中保存岗位、模板和评价规则版本、考察计划及每轮问答。version 用于并发写入检查 |
 | `media_assets` | `owner_id`, `project_id`, `interview_id?`, `kind`（`recording` / `answer_clip` / `tts` / `document`）, `storage_key`, `mime_type`, `size_bytes`, `duration_ms?`, `sha256`, `consent_confirmed_at?` | `(owner_id, project_id)` 指向同一用户的项目。`storage_key` 唯一，大小为正，SHA-256 根据文件字节计算。录音记录授权时间，资料原件通过鉴权下载为附件。 |
+| `answer_clips` | `id`, `owner_id`, `project_id`, `interview_id`, `seq`, `asset_id`, `provider`, `provider_task_id?`, `status`, `transcript?`, `raw_result?` | 一次录制对应一个请求 ID 和一份私有音频。同一题可重录。确认提交后，面试轮次的 `answerAudioId` 指向选中的媒体，`answer` 保存校对后的文字。原始转写单独保留。 |
 | `transcripts` | `owner_id`, `media_asset_id`(**唯一**), `provider`, `provider_task_id?`, `status`, `raw_result jsonb` | 每个录音只转写一次；原始结果永久保留 |
 | `transcript_revisions` | `owner_id`, `interview_id`, `transcript_id?`, `revision_no`, `kind`(`raw`/`corrected`/`mock`), `based_on_revision_id?`, `confirmed_for_review_at?` | 不可变；校对产生新版本 |
 | `utterances` | `revision_id`, `seq`, `speaker_label`, `speaker_role`, `text`, `start_ms?`, `end_ms?`, `timing_precision`, `media_asset_id?` | 属于某个版本；`speaker_role` 需用户确认后才为 `candidate`/`interviewer` |

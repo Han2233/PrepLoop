@@ -108,6 +108,15 @@ export function TranscriptView({
                   neutral={finding?.issueType === 'insufficient_context'}
                 />
               </p>
+              {u.audioId && (
+                <audio
+                  controls
+                  preload="none"
+                  aria-label="回放这次回答"
+                  className="w-full"
+                  src={'/api/media/' + u.audioId}
+                />
+              )}
             </div>
           );
         })}

@@ -23,7 +23,7 @@ export default async function InterviewsPage() {
           <EmptyState
             icon={History}
             title="还没有面试记录"
-            description="从准备项目开始一次文字模拟面试。"
+            description="从准备项目开始一次模拟面试。"
             action={
               <Button asChild variant="soft">
                 <Link href="/projects">查看准备项目</Link>
@@ -50,7 +50,7 @@ export default async function InterviewsPage() {
                         className="text-caption text-muted-foreground"
                         dateTime={row.startedAt.toISOString()}
                       >
-                        {date.format(row.startedAt)} · 文字面试
+                        {date.format(row.startedAt)} · 模拟面试
                       </time>
                     </span>
                     <span className="text-meta text-primary-soft-foreground flex items-center gap-1">

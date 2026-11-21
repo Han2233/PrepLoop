@@ -29,7 +29,7 @@ export default async function InterviewPage({
     <div className="mx-auto grid w-full max-w-[720px] gap-4">
       <header className="grid gap-1">
         <p className="text-meta text-muted-foreground">{view.projectTitle}</p>
-        <h1 className="text-heading font-semibold">{ended ? '面试已结束' : '文字模拟面试'}</h1>
+        <h1 className="text-heading font-semibold">{ended ? '面试已结束' : '模拟面试'}</h1>
       </header>
       {ended ? (
         <>
@@ -64,6 +64,15 @@ export default async function InterviewPage({
                     <p className="text-body text-muted-foreground wrap-anywhere whitespace-pre-wrap">
                       {t.answer ?? '未作答'}
                     </p>
+                    {t.answerAudioId && (
+                      <audio
+                        controls
+                        preload="none"
+                        className="w-full"
+                        aria-label="回放这次回答"
+                        src={'/api/media/' + t.answerAudioId}
+                      />
+                    )}
                   </li>
                 ))}
               </ol>
@@ -88,6 +97,7 @@ export default async function InterviewPage({
               </h2>
               <div className="border-border-subtle border-t pt-4">
                 <AnswerForm
+                  target={{ projectId, interviewId: id, seq: current.seq }}
                   key={current.seq}
                   action={answer.bind(null, projectId, id, current.seq)}
                   draftKey={'preploop:answer:' + id + ':' + current.seq}
