@@ -62,13 +62,15 @@
 | `media_assets` | `owner_id`, `project_id`, `interview_id?`, `kind`（`recording` / `answer_clip` / `tts` / `document`）, `storage_key`, `mime_type`, `size_bytes`, `duration_ms?`, `sha256`, `consent_confirmed_at?` | `(owner_id, project_id)` 指向同一用户的项目。`storage_key` 唯一，大小为正，SHA-256 根据文件字节计算。录音记录授权时间，资料原件通过鉴权下载为附件。 |
 | `answer_clips` | `id`, `owner_id`, `project_id`, `interview_id`, `seq`, `asset_id`, `provider`, `provider_task_id?`, `status`, `transcript?`, `raw_result?` | 一次录制对应一个请求 ID 和一份私有音频。同一题可重录。确认提交后，面试轮次的 `answerAudioId` 指向选中的媒体，`answer` 保存校对后的文字。原始转写单独保留。 |
 | `transcripts` | `owner_id`, `media_asset_id`(**唯一**), `provider`, `provider_task_id?`, `status`, `raw_result jsonb` | 每个录音只转写一次；原始结果永久保留 |
-| `transcript_revisions` | `owner_id`, `interview_id`, `transcript_id?`, `revision_no`, `kind`(`raw`/`corrected`/`mock`), `based_on_revision_id?`, `confirmed_for_review_at?` | 不可变；校对产生新版本 |
+| `transcript_revisions` | `owner_id`, `interview_id`, `transcript_id?`, `revision_no`, `kind`(`raw`/`corrected`/`mock`), `based_on_revision_id?`, `edit_hash?`, `confirmed_for_review_at?` | 每次确认校对都追加版本，记录所依据版本及校对内容摘要。重复提交同一份校对返回原先保存的版本。 |
 | `utterances` | `revision_id`, `seq`, `speaker_label`, `speaker_role`, `text`, `start_ms?`, `end_ms?`, `timing_precision`, `media_asset_id?` | 属于某个版本；`speaker_role` 需用户确认后才为 `candidate`/`interviewer` |
 | `qa_items` | `owner_id`, `interview_id`, `revision_id`, `seq`, `parent_qa_item_id?`, `follow_up_index`, `skill_ids text[]`, `question_template_id?`, `question_utterance_ids uuid[]`, `answer_utterance_ids uuid[]`, `retake_of_qa_item_id?` | 问答边界属于版本，调整边界即产生新版本 |
 
 外部录音的 `transcripts` 和上传场次一一对应。原始结果和首份 raw 版本在同一事务写入。发言的服务商标签保存在 `speaker_label`；角色为 `unknown`，原始版本的确认时间为空。每段发言通过版本关联到同一份录音。
 
 文字面试结束时，在同一事务内追加首个 mock 版本，按出现顺序保存发言与问答，将有回答的版本送入复盘队列。问答中的发言 ID 由服务端从该版本生成，追问外键限定在同一版本。未提交的回答对应空的发言 ID 数组。说话人由交互角色确定，纯文字记录的时间精度为 `none`，音频起止位置为空。回答提交的服务器时间保存在场次对应轮次的 `answeredAt`。
+
+校对确认在一个事务中保存发言、问答边界和复盘任务。第一次确认同时结束这场录音等待校对的后台任务。后续校对从最新版本开始，旧版仍可直接查看。拆分共用原发言的可用时间范围，合并使用所含发言的范围；两者均按分块精度保存。只要有来源缺少时间，就留空。
 
 ### 2.4 复盘与反馈
 

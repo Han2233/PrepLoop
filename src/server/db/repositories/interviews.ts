@@ -34,6 +34,14 @@ function newestReport(
   return ctx.db
     .select({ id: reviews.id })
     .from(reviews)
+    .innerJoin(
+      transcriptRevisions,
+      and(
+        eq(transcriptRevisions.id, reviews.revisionId),
+        eq(transcriptRevisions.interviewId, reviews.interviewId),
+        eq(transcriptRevisions.ownerId, ctx.ownerId),
+      ),
+    )
     .where(
       and(
         eq(reviews.ownerId, ctx.ownerId),
@@ -42,7 +50,7 @@ function newestReport(
         eq(reviews.status, 'completed'),
       ),
     )
-    .orderBy(desc(reviews.completedAt), desc(reviews.id))
+    .orderBy(desc(transcriptRevisions.revisionNo), desc(reviews.completedAt), desc(reviews.id))
     .limit(1);
 }
 

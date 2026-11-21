@@ -89,11 +89,18 @@ export const transcriptRevisions = pgTable(
     interviewId: uuid().notNull(),
     transcriptId: uuid(),
     revisionNo: integer().notNull(),
+    basedOnRevisionId: uuid(),
+    editHash: text(),
     kind: text().notNull(),
     confirmedForReviewAt: timestamp({ withTimezone: true }),
     createdAt: timestamp({ withTimezone: true }).defaultNow().notNull(),
   },
-  (t) => [
+  (t): PgTableExtraConfigValue[] => [
+    foreignKey({
+      name: 'revision_parent',
+      columns: [t.ownerId, t.interviewId, t.basedOnRevisionId],
+      foreignColumns: [t.ownerId, t.interviewId, t.id],
+    }),
     foreignKey({
       columns: [t.ownerId, t.interviewId],
       foreignColumns: [interviews.ownerId, interviews.id],

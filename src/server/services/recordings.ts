@@ -2,7 +2,8 @@ import { loadRoleConfig } from '../content/load-role-config';
 import { insertMediaAsset } from '../db/repositories/media-assets';
 import { findJobByKey, retryFailedJob } from '../db/repositories/jobs';
 import { readProject } from '../db/repositories/projects';
-import { findRecording, insertUploadedInterview, rawSpeech } from '../db/repositories/recordings';
+import { findRecording, insertUploadedInterview } from '../db/repositories/recordings';
+import { correctionView } from './transcript-correction';
 import { type mediaAssets, transcripts } from '../db/schema';
 import { createInterviewState } from '../domain/interview-state';
 import { getEnv } from '../env';
@@ -57,7 +58,12 @@ export async function publishRecording(
   });
 }
 
-export async function recordingView(ctx: ServiceContext, projectId: string, interviewId: string) {
+export async function recordingView(
+  ctx: ServiceContext,
+  projectId: string,
+  interviewId: string,
+  revisionId?: string,
+) {
   const [project, recording, task] = await Promise.all([
     readProject(ctx, projectId),
     findRecording(ctx, projectId, interviewId),
@@ -66,8 +72,11 @@ export async function recordingView(ctx: ServiceContext, projectId: string, inte
   if (!project || !recording || !task) return null;
   const job = await getJobStatus(ctx, task.id);
   if (!job) return null;
-  const speech =
-    recording.status === 'ready' ? await rawSpeech(ctx, interviewId, recording.id) : [];
+  const version =
+    recording.status === 'ready'
+      ? await correctionView(ctx, projectId, interviewId, recording.id, revisionId)
+      : null;
+  if (revisionId && !version) return null;
   return {
     projectTitle: project.title,
     assetId: recording.mediaAssetId,
@@ -76,7 +85,8 @@ export async function recordingView(ctx: ServiceContext, projectId: string, inte
       job.status === 'failed' && recording.status === 'submitting'
         ? { ...job, lastError: 'asr_submission_unknown' }
         : job,
-    speech,
+    version,
+    speech: version?.rows ?? [],
     canRetry:
       job.status === 'failed' &&
       recording.status !== 'submitting' &&

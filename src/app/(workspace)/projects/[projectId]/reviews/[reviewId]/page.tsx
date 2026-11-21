@@ -4,6 +4,7 @@ import { notFound } from 'next/navigation';
 import { z } from 'zod';
 import { ReportReader } from '@/components/review/report-reader';
 import { Button } from '@/components/ui/button';
+import { recordingPath } from '@/lib/recordings';
 import { interviewPath } from '@/lib/interviews';
 import { requireOwner } from '@/server/next/auth';
 import { reviewDetail } from '@/server/services/review-detail';
@@ -33,9 +34,17 @@ export default async function ReportPage({
             <h1 className="text-heading font-semibold">面试复盘</h1>
           </div>
           <Button asChild variant="secondary" size="sm">
-            <Link href={interviewPath(projectId, report.interviewId)}>
+            <Link
+              href={
+                report.recordingRevisionId
+                  ? recordingPath(projectId, report.interviewId) +
+                    '?version=' +
+                    report.recordingRevisionId
+                  : interviewPath(projectId, report.interviewId)
+              }
+            >
               <History aria-hidden />
-              本场面试
+              {report.recordingRevisionId ? '本版转写' : '本场面试'}
             </Link>
           </Button>
         </div>

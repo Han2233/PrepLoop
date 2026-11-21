@@ -37,6 +37,7 @@ function relatedSpeech(archive: Archive, item: Item): ReviewInput['utterances'] 
       revisionId: u.revisionId,
       speakerRole: z.enum(['candidate', 'interviewer', 'unknown']).parse(u.speakerRole),
       text: u.text,
+      mediaAssetId: archive.mediaAssetId,
       timingPrecision: z.enum(['none', 'chunk', 'segment']).parse(u.timingPrecision),
       startMs: u.startMs,
       endMs: u.endMs,

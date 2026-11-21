@@ -3,7 +3,7 @@ import { eq } from 'drizzle-orm';
 import { expect, vi } from 'vitest';
 import { pcmWav } from '../../lib/answer-recording';
 import type { AppDatabase } from '../db/client';
-import { jobs, transcripts, transcriptRevisions, utterances, users } from '../db/schema';
+import { jobs, reviews, transcripts, transcriptRevisions, utterances, users } from '../db/schema';
 import { databaseTest } from '../db/testing/database-test';
 import { claimNextJob, saveCheckpoint } from '../jobs/queue';
 import { registerJobHandlers, runNextJob } from '../jobs/worker';
@@ -13,6 +13,13 @@ import { createProject } from './projects';
 import { uploadRecording } from './media';
 import { recordingView, retryRecording, transcriptionJobType } from './recordings';
 import { createTranscriptionHandler } from './transcription-job';
+import { latestReportId } from '../db/repositories/interviews';
+import { createModelAdapter } from '../ai/model';
+import { FakeLLM } from '../ai/fake';
+import { reviewJobType } from './reviews';
+import { reviewDetail } from './review-detail';
+import { createReviewHandler } from './review-job';
+import { confirmCorrection } from './transcript-correction';
 import { interviewView } from './interviews';
 
 async function setup(db: AppDatabase) {
@@ -137,5 +144,71 @@ databaseTest(
     expect(await step()).toBe(false);
     expect(submit).toHaveBeenCalledTimes(1);
     expect(collect).not.toHaveBeenCalled();
+  },
+);
+
+databaseTest(
+  'confirms an owned upload atomically and keeps both completed reports on their original revisions',
+  async ({ db }) => {
+    const { ctx, other, projectId, interviewId, upload, step } = await setup(db);
+    await upload();
+    await step();
+    const raw = await recordingView(ctx, projectId, interviewId);
+    const baseId = raw!.version!.revisionId,
+      token = raw!.job.waitToken;
+    const first = [
+      { from: 1, to: 1, role: 'interviewer', part: 'main', text: '问什么？' },
+      { from: 1, to: 1, role: 'candidate', part: 'answer', text: '第一版回答。' },
+    ];
+    const confirm = (base: string, rows: unknown, wait = token) =>
+      confirmCorrection(ctx, projectId, interviewId, base, rows, wait);
+    await expect(
+      confirmCorrection(other, projectId, interviewId, baseId, first, token),
+    ).rejects.toMatchObject({ code: 'not_found' });
+    await expect(
+      confirmCorrection(ctx, randomUUID(), interviewId, baseId, first, token),
+    ).rejects.toMatchObject({ code: 'not_found' });
+    await expect(confirm(baseId, first, randomUUID())).rejects.toMatchObject({ code: 'conflict' });
+    expect(await db.select().from(transcriptRevisions)).toHaveLength(1);
+    const [v2, retry] = await Promise.all([confirm(baseId, first), confirm(baseId, first)]);
+    expect(retry).toBe(v2);
+    const model = createModelAdapter(new FakeLLM(), 'fake');
+    const handlers = registerJobHandlers([
+      [reviewJobType, createReviewHandler(model.generateStructured)],
+    ]);
+    expect(await runNextJob(db, 'reviewer', handlers)).toBe(true);
+    const second = [{ ...first[0]! }, { ...first[1]!, from: 2, to: 2, text: '第二版回答。' }];
+    await expect(confirm(baseId, second)).rejects.toMatchObject({ code: 'conflict' });
+    const v3 = await confirm(v2, second, null);
+    expect(await runNextJob(db, 'reviewer', handlers)).toBe(true);
+    expect(await confirm(baseId, first)).toBe(v2);
+    expect(await runNextJob(db, 'reviewer', handlers)).toBe(false);
+    for (const [id, text, number] of [
+      [v2, '第一版回答。', 2],
+      [v3, '第二版回答。', 3],
+    ] as const) {
+      const view = await recordingView(ctx, projectId, interviewId, id);
+      expect(view?.job.status).toBe('succeeded');
+      const detail = await reviewDetail(ctx, projectId, view!.version!.reportId!);
+      expect(detail).toMatchObject({
+        recordingRevisionId: id,
+        revision: number,
+        speech: [{ text: '问什么？' }, { text }],
+      });
+      expect(view?.version?.rows.map((r) => r.part)).toEqual(['main', 'answer']);
+      expect(await recordingView(other, projectId, interviewId, id)).toBeNull();
+    }
+    // A slow worker may finish an older review after the newest version is already reviewed.
+    await db
+      .update(reviews)
+      .set({ completedAt: new Date('2100-01-01') })
+      .where(eq(reviews.revisionId, v2));
+    const newest = await recordingView(ctx, projectId, interviewId, v3);
+    expect(await latestReportId(ctx, projectId, interviewId)).toBe(newest!.version!.reportId);
+    const original = await recordingView(ctx, projectId, interviewId, baseId);
+    expect(original?.version).toMatchObject({ raw: true, rows: raw!.speech });
+    expect(original?.version?.reportId).toBeUndefined();
+    expect(await db.select().from(transcripts)).toMatchObject([{ rawResult: { test: true } }]);
+    expect(await recordingView(ctx, projectId, interviewId, randomUUID())).toBeNull();
   },
 );

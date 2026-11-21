@@ -8,6 +8,7 @@ import {
   qaItems,
   reviewItems,
   reviews,
+  transcripts,
   transcriptRevisions,
   utterances,
 } from '../schema';
@@ -21,9 +22,19 @@ export async function readReviewArchive(
     .select({
       interview: interviews,
       kind: transcriptRevisions.kind,
+      mediaAssetId: transcripts.mediaAssetId,
       revisionNo: transcriptRevisions.revisionNo,
     })
     .from(transcriptRevisions)
+    .leftJoin(
+      transcripts,
+      and(
+        eq(transcripts.id, transcriptRevisions.transcriptId),
+        eq(transcripts.ownerId, ownerId),
+        eq(transcripts.interviewId, interviewId),
+        eq(transcripts.projectId, projectId),
+      ),
+    )
     .innerJoin(
       interviews,
       and(

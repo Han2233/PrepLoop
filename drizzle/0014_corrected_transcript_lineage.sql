@@ -1,0 +1,3 @@
+ALTER TABLE "transcript_revisions" ADD COLUMN "based_on_revision_id" uuid;--> statement-breakpoint
+ALTER TABLE "transcript_revisions" ADD COLUMN "edit_hash" text;--> statement-breakpoint
+ALTER TABLE "transcript_revisions" ADD CONSTRAINT "revision_parent" FOREIGN KEY ("owner_id","interview_id","based_on_revision_id") REFERENCES "public"."transcript_revisions"("owner_id","interview_id","id") ON DELETE no action ON UPDATE no action;

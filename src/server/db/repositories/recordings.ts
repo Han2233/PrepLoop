@@ -1,4 +1,4 @@
-import { and, asc, eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import type { AsrTask } from '../../speech/types';
 import type { ServiceContext } from '../../services/context';
 import { interviews, mediaAssets, transcripts, transcriptRevisions, utterances } from '../schema';
@@ -37,36 +37,6 @@ export async function findRecording(ctx: ServiceContext, projectId: string, inte
     )
     .where(recordingScope(ctx, projectId, interviewId));
   return row;
-}
-
-export async function rawSpeech(ctx: ServiceContext, interviewId: string, transcriptId: string) {
-  return ctx.db
-    .select({
-      seq: utterances.seq,
-      speakerLabel: utterances.speakerLabel,
-      text: utterances.text,
-      startMs: utterances.startMs,
-      endMs: utterances.endMs,
-      timingPrecision: utterances.timingPrecision,
-    })
-    .from(transcriptRevisions)
-    .innerJoin(
-      utterances,
-      and(
-        eq(utterances.revisionId, transcriptRevisions.id),
-        eq(utterances.ownerId, ctx.ownerId),
-        eq(utterances.interviewId, interviewId),
-      ),
-    )
-    .where(
-      and(
-        eq(transcriptRevisions.ownerId, ctx.ownerId),
-        eq(transcriptRevisions.interviewId, interviewId),
-        eq(transcriptRevisions.transcriptId, transcriptId),
-        eq(transcriptRevisions.kind, 'raw'),
-      ),
-    )
-    .orderBy(asc(utterances.seq));
 }
 
 export async function saveRawTranscript(
