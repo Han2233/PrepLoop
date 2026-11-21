@@ -1,5 +1,6 @@
 import { sql } from 'drizzle-orm';
 import {
+  boolean,
   check,
   foreignKey,
   index,
@@ -12,6 +13,7 @@ import {
   uuid,
   type PgTableExtraConfigValue,
 } from 'drizzle-orm/pg-core';
+import { defaultNarration, type NarrationSettings } from '../../../lib/narration';
 import { followUpRange, mainQuestionRange } from '../../../lib/interviews';
 import type { InterviewState, InterviewStatus } from '../../domain/interview-state';
 import { idColumn } from './columns';
@@ -185,6 +187,9 @@ export const interviewSettings = pgTable(
     ownerId: ownerIdColumn().primaryKey(),
     mainQuestionCount: integer().notNull(),
     maxFollowUps: integer().notNull(),
+    voice: text().$type<NarrationSettings['voice']>().default(defaultNarration.voice).notNull(),
+    speed: text().$type<NarrationSettings['speed']>().default(defaultNarration.speed).notNull(),
+    autoRead: boolean().default(defaultNarration.autoRead).notNull(),
   },
   (t) => [
     check(

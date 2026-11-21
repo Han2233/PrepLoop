@@ -5,6 +5,7 @@ type RequestOperation =
   | 'project.document.save'
   | 'project.preparation.generate'
   | 'account.read'
+  | 'speech.narrate'
   | 'speech.collect'
   | 'media.upload'
   | 'media.download'

@@ -17,8 +17,12 @@ export function AnswerForm({
   action,
   draftKey,
   target,
+  onCapture,
+  onSubmitAnswer,
 }: {
   action: (previous: string, form: FormData) => Promise<string>;
+  onCapture: (active: boolean) => void;
+  onSubmitAnswer: () => void;
   draftKey: string;
   target: Omit<ClipTarget, 'clipId'>;
 }) {
@@ -38,6 +42,7 @@ export function AnswerForm({
   const [voiceReady, setVoiceReady] = useState(false);
   const input = useRef<HTMLTextAreaElement>(null);
   const [error, submit, pending] = useActionState(async (previous: string, form: FormData) => {
+    onSubmitAnswer();
     const result = await action(previous, form);
     if (!result) {
       try {
@@ -108,6 +113,7 @@ export function AnswerForm({
           draftKey={draftKey}
           disabled={pending}
           onReady={setVoiceReady}
+          onCapture={onCapture}
         />
       ) : (
         <textarea

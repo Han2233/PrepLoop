@@ -30,4 +30,5 @@
 | [0008](0008-demonstrated-skill-status.md) | 首次回答提供正向证据时显示「已展现」 | 已接受 |
 | [0009](0009-interview-settings.md) | 个人练习可配置主问题数与追问上限 | 已接受 |
 | [0010](0010-speech-provider-trial.md) | 中文面试的录音转写与播题试验 | 模型选型已被 ADR-0011 替代 |
-| [0011](0011-bailian-qwen-audio.md) | 百炼北京区录音转写与面试播题模型 | 已接受，音色待挑 |
+| [0011](0011-bailian-qwen-audio.md) | 百炼北京区录音转写与面试播题模型 | 已接受 |
+| [0012](0012-interview-narration-settings.md) | 按账号保存面试官朗读偏好 | 已接受 |

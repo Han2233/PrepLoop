@@ -1,3 +1,5 @@
+import { type VoiceOptions, previewText as trialQuestion } from '../../lib/narration';
+import { finalizeWav, synthesizeBailian } from './tts';
 import { z } from 'zod';
 import { getEnv } from '../env';
 import { bailianSentence, sentenceUtterance, createBailianAsr } from './bailian-asr';
@@ -7,13 +9,10 @@ export { SpeechSubmissionRejected, taskId } from './transport';
 
 export const trialProvider = z.enum(['aliyun', 'azure']);
 export type TrialProvider = z.infer<typeof trialProvider>;
-export const bailianTrialVoice = z.enum([
-  'longanlingxin_v3.1',
-  'xunanchuan_v3.1',
-  'longanhuan_v3.1',
-  'longanfengyue_v3.1',
-]);
-export const trialQuestion = '如果 Redis 缓存失效，大量请求同时打到 MySQL，你会如何保护数据库？';
+export {
+  narrationVoice as bailianTrialVoice,
+  previewText as trialQuestion,
+} from '../../lib/narration';
 const integer = z.int().nonnegative();
 const speaker = z.union([integer, z.string().min(1)]).nullish();
 const azureResult = z.object({
@@ -66,30 +65,6 @@ export function trialSegments(provider: TrialProvider, raw: unknown): Segment[] 
         endMs: timed ? Math.round((start + duration) / 10000) : null,
       };
     });
-}
-
-export function finalizeTrialWav(bytes: Buffer) {
-  if (
-    bytes.length <= 44 ||
-    bytes.toString('ascii', 0, 4) !== 'RIFF' ||
-    bytes.toString('ascii', 8, 12) !== 'WAVE'
-  )
-    throw new Error('合成结果缺少 WAV 音频');
-  // Qwen returns this fixed-length PCM header even for a finished non-streaming download.
-  if (
-    bytes.readUInt32LE(4) === 0x7fffffbf &&
-    bytes.toString('ascii', 12, 16) === 'fmt ' &&
-    bytes.readUInt32LE(16) === 16 &&
-    bytes.readUInt16LE(20) === 1 &&
-    bytes.toString('ascii', 36, 40) === 'data' &&
-    bytes.readUInt32LE(40) === 0x7fffff9b
-  ) {
-    const blockAlign = bytes.readUInt16LE(32);
-    if (!blockAlign || (bytes.length - 44) % blockAlign) throw new Error('合成 WAV 音频帧不完整');
-    bytes.writeUInt32LE(bytes.length - 8, 4);
-    bytes.writeUInt32LE(bytes.length - 44, 40);
-  }
-  return bytes;
 }
 
 function toTrialSegment(u: AsrUtterance): Segment {
@@ -174,36 +149,25 @@ export function speechTrial(
       segments: trialSegments(provider, await (await send(resultUrl(link))).json()),
     };
   }
-  async function speak(voice: z.infer<typeof bailianTrialVoice> = 'longanlingxin_v3.1') {
-    let response: Response;
-    if (ali) {
-      const r = await post(base + '/services/audio/tts/SpeechSynthesizer', {
-        model: 'qwen-audio-3.1-tts-plus',
-        input: { text: trialQuestion, voice, format: 'wav', sample_rate: 24000 },
-      });
-      const audio = z
-        .object({ output: z.object({ audio: z.object({ url: z.string() }) }) })
-        .parse(await r.json()).output.audio;
-      response = await send(resultUrl(audio.url));
-    } else {
-      response = await send(
-        'https://' + env.AZURE_SPEECH_REGION + '.tts.speech.microsoft.com/cognitiveservices/v1',
-        {
-          method: 'POST',
-          headers: {
-            ...headers,
-            'Content-Type': 'application/ssml+xml',
-            'X-Microsoft-OutputFormat': 'riff-24khz-16bit-mono-pcm',
-            'User-Agent': 'PrepLoop-Speech-Trial',
-          },
-          body:
-            '<speak version="1.0" xml:lang="zh-CN"><voice name="zh-CN-XiaoxiaoNeural">' +
-            trialQuestion +
-            '</voice></speak>',
+  async function speak(voice: VoiceOptions['voice'] = 'longanlingxin_v3.1') {
+    if (ali) return synthesizeBailian(trialQuestion, { voice, speed: 'standard' }, env, request);
+    const response = await send(
+      'https://' + env.AZURE_SPEECH_REGION + '.tts.speech.microsoft.com/cognitiveservices/v1',
+      {
+        method: 'POST',
+        headers: {
+          ...headers,
+          'Content-Type': 'application/ssml+xml',
+          'X-Microsoft-OutputFormat': 'riff-24khz-16bit-mono-pcm',
+          'User-Agent': 'PrepLoop-Speech-Trial',
         },
-      );
-    }
-    return finalizeTrialWav(Buffer.from(await response.arrayBuffer()));
+        body:
+          '<speak version="1.0" xml:lang="zh-CN"><voice name="zh-CN-XiaoxiaoNeural">' +
+          trialQuestion +
+          '</voice></speak>',
+      },
+    );
+    return finalizeWav(Buffer.from(await response.arrayBuffer()));
   }
   return { submit, collect, speak };
 }

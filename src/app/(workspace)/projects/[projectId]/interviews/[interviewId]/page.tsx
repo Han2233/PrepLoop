@@ -1,11 +1,13 @@
-import { MessageCircle, Check } from 'lucide-react';
+import { Check } from 'lucide-react';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { answer, end, retry } from '@/app/(workspace)/interviews/actions';
 import { JobProgress } from '@/components/common/job-progress';
 import { RefreshWhilePending } from '@/components/common/refresh-while-pending';
 import { SubmitButton } from '@/components/common/submit-button';
-import { AnswerForm, EndControl } from '@/components/interviews/answer-form';
+import { getNarrationSettings } from '@/server/services/account';
+import { SpokenQuestion } from '@/components/interviews/spoken-question';
+import { EndControl } from '@/components/interviews/answer-form';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { interviewIds, questionLabel } from '@/lib/interviews';
@@ -88,21 +90,13 @@ export default async function InterviewPage({
         <>
           {view.status === 'awaiting_answer' && current ? (
             <Card className="grid gap-5">
-              <div className="text-meta text-muted-foreground flex items-center gap-2">
-                <MessageCircle aria-hidden className="text-primary size-4" />
-                面试官
-              </div>
-              <h2 className="text-title leading-relaxed font-semibold wrap-anywhere">
-                {current.question}
-              </h2>
-              <div className="border-border-subtle border-t pt-4">
-                <AnswerForm
-                  target={{ projectId, interviewId: id, seq: current.seq }}
-                  key={current.seq}
-                  action={answer.bind(null, projectId, id, current.seq)}
-                  draftKey={'preploop:answer:' + id + ':' + current.seq}
-                />
-              </div>
+              <SpokenQuestion
+                key={current.seq}
+                target={{ projectId, interviewId: id, seq: current.seq }}
+                question={current.question}
+                settings={await getNarrationSettings(ctx)}
+                answer={answer.bind(null, projectId, id, current.seq)}
+              />
             </Card>
           ) : (
             <Card aria-live="polite">

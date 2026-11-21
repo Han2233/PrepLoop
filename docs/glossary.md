@@ -57,6 +57,7 @@
 | 主问题 | main question | `parentQaItemId = null` | |
 | 追问 | follow-up | `followUpIndex` 1..N | |
 | 面试状态 | interview status | `InterviewStatus` | 未开始 `not_started`、出题中 `asking`、等待回答 `awaiting_answer`、判断中 `deciding`、正常结束 `completed`、用户放弃 `abandoned` |
+| 朗读偏好 | narration settings | `NarrationSettings` | `voice` 是百炼音色 ID，`speed` 取 slow、standard 或 fast，`autoRead` 控制新题自动播放 |
 | 面试设置 | interview settings | `InterviewSettings` | `mainQuestionCount` 为每场主问题总数，`maxFollowUps` 为每道主问题的追问上限 |
 | 考察方向 | interview topic | `InterviewTopic` | 计划中的一个主问题方向。`mainIndex` 从 0 开始；问答序号 `seq` 从 1 开始，追问的 `parentSeq` 指向所属主问题 |
 | 对话状态 | interview state | `InterviewState` | 程序控制的状态机，见 architecture.md |

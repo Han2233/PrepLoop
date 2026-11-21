@@ -23,7 +23,7 @@
 | 表 | 关键字段 | 说明 |
 | --- | --- | --- |
 | `users` | `id`, `email`, `email_verified`, `display_name`, `image?`, `role`, `created_at`, `updated_at` | 登录邮箱唯一，注册时从邮箱生成显示名，`email_verified` 默认 `false`。`user_role` 取 `member`（默认）或 `admin`。`users.id` 即账户的 `ownerId`。 |
-| `interview_settings` | `owner_id`（主键）、`main_question_count`、`max_follow_ups` | 每个账户一份。主问题 1–10 道，每题追问 0–5 次。尚未保存设置的账户使用 3 道主问题和最多 2 次追问。开场时场次保存完整计划和上限。 |
+| `interview_settings` | `owner_id`（主键）、`main_question_count`、`max_follow_ups`、`voice`、`speed`、`auto_read` | 每个账户一份。朗读默认温柔女声、标准语速、关闭自动播放。保存朗读偏好与题量分别更新对应列。主问题 1–10 道，每题追问 0–5 次。尚未保存设置的账户使用 3 道主问题和最多 2 次追问。开场时场次保存完整计划和上限。 |
 | `accounts` | `id`, `owner_id`, `provider_id`, `account_id`, `password_hash?`, 凭据字段、时间戳 | Better Auth 的认证凭据。`(provider_id, account_id)` 唯一，邮箱密码方式保存密码哈希。 |
 | `sessions` | `id`, `owner_id`, `token`, `expires_at`, `ip_address?`, `user_agent?`, 时间戳 | `token` 唯一。认证库验证会话后，服务端使用它所属用户的 UUID。退出时撤销当前会话。 |
 | `verifications` | `id`, `identifier`, `value`, `expires_at`, 时间戳 | 认证库内部的临时验证记录，按 `identifier` 检索，可在用户建立前产生。 |

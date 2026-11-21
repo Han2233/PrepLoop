@@ -1,6 +1,6 @@
 # ADR-0011 百炼北京区录音转写与面试播题模型
 
-- 状态：已接受，面试官音色待挑
+- 状态：模型选型已接受。后续音色选择见 [ADR-0012](0012-interview-narration-settings.md)。
 - 日期：2026-11-21
 - 相关任务：M4-01、M4-02、M4-03
 
@@ -35,7 +35,7 @@ board-ai 中两位说话人仍被合并为一位。外部录音在进入复盘�
 | 龙安欢 | `longanhuan_v3.1` | 6.08 秒 |
 | 龙安风悦 | `longanfengyue_v3.1` | 6.40 秒 |
 
-以上为此模型的系统音色。可用冒烟脚本复现试听。正式音色及网页播题仍在 M4-03 跟踪。[百炼音色表](https://help.aliyun.com/zh/model-studio/qwen-audio-tts-voice-list)
+以上为此模型的系统音色。可用冒烟脚本复现试听。后续网页播题接入方式见 [ADR-0012](0012-interview-narration-settings.md)。[百炼音色表](https://help.aliyun.com/zh/model-studio/qwen-audio-tts-voice-list)
 
 ~~~sh
 pnpm smoke:speech tts aliyun interview-voice-sample xunanchuan_v3.1

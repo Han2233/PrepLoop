@@ -116,7 +116,13 @@ it('surfaces task failures, missing credentials and invalid synthesis responses'
   );
   expect(JSON.parse(String(options?.body))).toEqual({
     model: 'qwen-audio-3.1-tts-plus',
-    input: { text: trialQuestion, voice: 'xunanchuan_v3.1', format: 'wav', sample_rate: 24000 },
+    input: {
+      text: trialQuestion,
+      voice: 'xunanchuan_v3.1',
+      rate: 1,
+      format: 'wav',
+      sample_rate: 24000,
+    },
   });
   expect(String(request.mock.calls[1]![0])).toMatch(/^https:/);
   expect(request.mock.calls[1]![1]!.headers).toBeUndefined();

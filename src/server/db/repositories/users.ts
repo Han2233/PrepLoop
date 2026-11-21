@@ -1,3 +1,4 @@
+import { defaultNarration, type NarrationSettings } from '../../../lib/narration';
 import { defaultInterviewSettings, type InterviewSettings } from '../../../lib/interviews';
 import type { ServiceContext } from '../../services/context';
 import { eq } from 'drizzle-orm';
@@ -33,5 +34,30 @@ export async function writeInterviewSettings(
   await db
     .insert(interviewSettings)
     .values({ ownerId, ...settings })
+    .onConflictDoUpdate({ target: interviewSettings.ownerId, set: settings });
+}
+
+export async function readNarrationSettings({
+  db,
+  ownerId,
+}: ServiceContext): Promise<NarrationSettings> {
+  const [row] = await db
+    .select({
+      voice: interviewSettings.voice,
+      speed: interviewSettings.speed,
+      autoRead: interviewSettings.autoRead,
+    })
+    .from(interviewSettings)
+    .where(eq(interviewSettings.ownerId, ownerId));
+  return row ?? { ...defaultNarration };
+}
+
+export async function writeNarrationSettings(
+  { db, ownerId }: ServiceContext,
+  settings: NarrationSettings,
+) {
+  await db
+    .insert(interviewSettings)
+    .values({ ownerId, ...defaultInterviewSettings, ...settings })
     .onConflictDoUpdate({ target: interviewSettings.ownerId, set: settings });
 }

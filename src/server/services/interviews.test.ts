@@ -28,7 +28,14 @@ import {
   startInterview,
   submitInterviewAnswer,
 } from './interviews';
-import { getInterviewSettings, saveInterviewSettings } from './account';
+import { defaultNarration } from '../../lib/narration';
+import { createNarrator } from './narration';
+import {
+  getInterviewSettings,
+  saveInterviewSettings,
+  getNarrationSettings,
+  saveNarrationSettings,
+} from './account';
 import { createProject } from './projects';
 import { saveProjectDocument } from './project-documents';
 
@@ -338,5 +345,44 @@ databaseTest(
     expect((await pollAnswerClip(ctx, { ...target, clipId: unknown }, asr)).status).toBe('failed');
     expect(submit).toHaveBeenCalledTimes(2);
     expect(asr.collect).not.toHaveBeenCalled();
+  },
+);
+
+databaseTest(
+  'remembers narration per account, independently of question counts, and reads only the current owned turn',
+  async ({ db }) => {
+    const { ctx, other, project, id, step, view } = await setup(db);
+    const settings = { voice: 'xunanchuan_v3.1', speed: 'slow', autoRead: true } as const;
+    await saveNarrationSettings(ctx, settings);
+    await saveInterviewSettings(ctx, { mainQuestionCount: 2, maxFollowUps: 1 });
+    expect(await getNarrationSettings(ctx)).toEqual(settings);
+    expect(await getNarrationSettings(other)).toEqual(defaultNarration);
+    await saveNarrationSettings(ctx, settings);
+    expect(await getInterviewSettings(ctx)).toEqual({ mainQuestionCount: 2, maxFollowUps: 1 });
+    await startInterview(ctx, project, id);
+    await step();
+    const speak = vi.fn(async () => Buffer.from('sample'));
+    const narrate = createNarrator(speak);
+    const first = { kind: 'question', projectId: project, interviewId: id, seq: '1' } as const;
+    const main = (await view())!.turns[0]!;
+    await Promise.all([narrate(ctx, first), narrate(ctx, first)]);
+    expect(speak).toHaveBeenCalledTimes(1);
+    expect(speak).toHaveBeenCalledWith(main.question, settings);
+    for (const [owner, target] of [
+      [other, first],
+      [ctx, { ...first, projectId: randomUUID() }],
+      [ctx, { ...first, seq: '2' }],
+    ] as const) {
+      await expect(narrate(owner, target)).rejects.toMatchObject({ code: 'not_found' });
+    }
+    expect(speak).toHaveBeenCalledTimes(1);
+    await submitInterviewAnswer(ctx, project, id, 1, '我会按请求标识记录。');
+    await step();
+    await step();
+    const follow = (await view())!.turns[1]!;
+    expect(follow.followUpIndex).toBe(1);
+    await expect(narrate(ctx, first)).rejects.toMatchObject({ code: 'not_found' });
+    await narrate(ctx, { ...first, seq: '2' });
+    expect(speak).toHaveBeenLastCalledWith(follow.question, settings);
   },
 );

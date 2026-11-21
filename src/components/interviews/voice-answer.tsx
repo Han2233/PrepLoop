@@ -13,11 +13,13 @@ export function VoiceAnswer({
   draftKey,
   disabled,
   onReady,
+  onCapture,
 }: {
   target: Target;
   draftKey: string;
   disabled: boolean;
   onReady: (r: boolean) => void;
+  onCapture: (active: boolean) => void;
 }) {
   const key = draftKey + ':clip';
   const [clipId, setClipId] = useState(() => {
@@ -42,8 +44,9 @@ export function VoiceAnswer({
     return () => {
       lifecycle.version++;
       capture.current?.cancel();
+      onCapture(false);
     };
-  }, []);
+  }, [onCapture]);
   useEffect(() => {
     onReady(phase === 'ready');
     return () => onReady(false);
@@ -102,6 +105,7 @@ export function VoiceAnswer({
   async function record() {
     const current = ++generation.current.version;
     setError('');
+    onCapture(true);
     setPhase('requesting');
     setElapsed(0);
     try {
@@ -132,6 +136,7 @@ export function VoiceAnswer({
                 ? e.message
                 : '无法开始录音。',
         );
+        onCapture(false);
         setPhase('error');
       }
     }
@@ -160,6 +165,7 @@ export function VoiceAnswer({
     try {
       const data = await mic.finish();
       if (current !== generation.current.version) return;
+      onCapture(false);
       const id = crypto.randomUUID();
       setClipId(id);
       wav.current = data;
@@ -171,6 +177,7 @@ export function VoiceAnswer({
       await upload(id, data, current);
     } catch (e) {
       if (current === generation.current.version) {
+        onCapture(false);
         setError(
           e instanceof Error && !(e instanceof DOMException)
             ? e.message

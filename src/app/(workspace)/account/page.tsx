@@ -3,16 +3,22 @@ import { notFound } from 'next/navigation';
 import { SubmitButton } from '@/components/common/submit-button';
 import { Card } from '@/components/ui/card';
 import { requireOwner } from '@/server/next/auth';
-import { getAccountProfile, getInterviewSettings } from '@/server/services/account';
+import {
+  getAccountProfile,
+  getInterviewSettings,
+  getNarrationSettings,
+} from '@/server/services/account';
 import { InterviewSettingsForm } from '@/components/interviews/settings-form';
-import { updateInterviewSettings } from './actions';
+import { NarrationSettingsForm } from '@/components/interviews/narration-settings';
+import { updateInterviewSettings, updateNarrationSettings } from './actions';
 import { logout } from '@/app/(auth)/actions';
 
 export default async function AccountPage() {
   const ctx = await requireOwner();
-  const [profile, settings] = await Promise.all([
+  const [profile, settings, narration] = await Promise.all([
     getAccountProfile(ctx, ctx.ownerId),
     getInterviewSettings(ctx),
+    getNarrationSettings(ctx),
   ]);
   if (!profile) notFound();
   return (
@@ -26,6 +32,10 @@ export default async function AccountPage() {
           </p>
         </header>
         <InterviewSettingsForm initial={settings} action={updateInterviewSettings} />
+      </Card>
+      <Card id="voice-settings" className="grid max-w-2xl scroll-mt-4 gap-4">
+        <h2 className="text-title font-semibold">朗读设置</h2>
+        <NarrationSettingsForm initial={narration} action={updateNarrationSettings} />
       </Card>
       <Card className="grid max-w-2xl gap-5">
         <div className="flex items-center gap-3">

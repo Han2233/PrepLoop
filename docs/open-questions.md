@@ -8,7 +8,7 @@
 | --- | --- | --- | --- | --- |
 | Q1 | 使用哪个大模型服务和型号？ | M0-04 真实接入、M3 开发集调试、全部实验 | **已决定（2026-11-19）：只用 DeepSeek，不需要切换服务商。** 使用 `deepseek-flash`、开启思考模式，见 [ADR-0003](decisions/0003-llm-deepseek.md)。API key 由组员在 `.env.local` 中自行配置 | 已决定 |
 | Q2 | 录音转写（ASR）服务：需要异步任务、说话人标签、逐段时间戳、中文夹杂英文术语 | M4 全部、录音诊断实验 | **已决定（2026-11-21）：百炼北京 Qwen-Audio-3.1-ASR-Flash-Filetrans。** 外部录音需核对说话人。[新旧模型同样本对比](decisions/0011-bailian-qwen-audio.md) | 已决定 |
-| Q3 | 语音合成（TTS）服务：播题和课程讲解 | M4-03、M5-03 | 已确定百炼北京 Qwen-Audio-3.1-TTS-Plus，默认音色待试听决定。[本代四种候选音色](decisions/0011-bailian-qwen-audio.md#播题试听) | 音色待挑 |
+| Q3 | 语音合成（TTS）服务：播题和课程讲解 | M4-03、M5-03 | 已确定百炼北京 Qwen-Audio-3.1-TTS-Plus。模拟面试的四种音色由用户试听选择，首次使用温柔女声。[账户朗读设置](decisions/0012-interview-narration-settings.md) | 已决定 |
 | Q4 | 常驻部署服务器：机器、系统、域名、HTTPS、谁维护 | M6 | 单机 Docker Compose（app + worker + postgres + 持久卷） | 待决 |
 | Q5 | 开发期间如何开通试用账户？ | M0-03、M6-02 | 2026-11-20 决定开发阶段开放邮箱与密码自助注册。生产模式默认关闭开放注册，正式试用的账户发放在 M6-02 实施。见 [ADR-0005](decisions/0005-development-registration.md)。 | 已决定 |
 | Q6 | 首次回答就讲清楚的技能显示什么状态？ | M2-03、M5-05、glossary | 2026-11-21 负责人决定显示「已展现」，并附上经核验的这次回答原话。见 [ADR-0008](decisions/0008-demonstrated-skill-status.md)。 | 已决定 |
