@@ -1,4 +1,6 @@
 import { resolveLesson, requestLesson, readLesson, lessonJobType } from './lessons';
+import { projectSkillMap } from './skill-map';
+import { completeLesson } from './classroom';
 import { createLessonHandler } from './lesson-job';
 import { reviewDetail } from './review-detail';
 import { latestReportId, listInterviews } from '../db/repositories/interviews';
@@ -405,6 +407,49 @@ databaseTest(
     expect((await readCompletedReview(ctx, source.projectId, reserved!.id))?.findings).toHaveLength(
       14,
     );
+    // The map keeps links to the exact supporting report even after a newer report was published.
+    const map = () => projectSkillMap(ctx, source.projectId, criterion.skillId);
+    const gapRecord = (await map())!.selected!;
+    expect(gapRecord).toMatchObject({ status: 'gap_found', quote: answers[0] });
+    expect(
+      verified
+        .filter((f) => f.finding?.issueType && f.verdict !== 'withdraw')
+        .map((f) => '/projects/' + source.projectId + '/reviews/' + reserved!.id + '#f-' + f.id),
+    ).toContain(gapRecord.link?.href);
+    await completeLesson(ctx, { projectId: source.projectId, lessonId });
+    expect((await map())?.selected).toMatchObject({
+      status: 'studied',
+      link: {
+        href: '/projects/' + source.projectId + '/lessons/' + lessonId + '?step=practice#practice',
+      },
+    });
+    // Exercise the reader for a reviewed retake with a distinct, archived candidate utterance.
+    const later = new Date(Date.now() + 1000);
+    await db.insert(skillObservations).values({
+      ownerId: ctx.ownerId,
+      projectId: source.projectId,
+      skillId: criterion.skillId,
+      kind: 'retake_reviewed',
+      sourceType: 'review',
+      sourceId: reserved!.id,
+      summary: '复测回答记录。',
+      answeredAt: later,
+      createdAt: later,
+      answerEvidence: {
+        revisionId: source.revisionId,
+        utteranceId: follow.answerUtteranceIds[0]!,
+        charStart: 0,
+        charEnd: answers[1]!.length,
+        quote: answers[1]!,
+      },
+    });
+    expect((await map())?.selected).toMatchObject({
+      status: 'reassessed',
+      quote: answers[1],
+      link: {
+        href: '/projects/' + source.projectId + '/reviews/' + reserved!.id + '#q-' + follow.id,
+      },
+    });
   },
 );
 
@@ -436,3 +481,58 @@ databaseTest(
     );
   },
 );
+
+databaseTest('links a first demonstrated answer to its exact verified finding', async ({ db }) => {
+  const { ctx, source, first, answers } = await archive(db);
+  const criterion = (await loadRoleConfig('backend')).criteria.find(
+    (c) => first.skillIds.includes(c.skillId) && !c.deprecated,
+  )!;
+  const model = createModelAdapter(
+    new FakeLLM({
+      'review.generate': [
+        {
+          content: JSON.stringify({
+            findings: [
+              {
+                skillId: criterion.skillId,
+                criterionId: criterion.criterionId,
+                issueType: null,
+                claim: '说明了先检查输入。',
+                evidence: [
+                  { utteranceId: first.answerUtteranceIds[0], quote: answers[0]!.slice(0, 7) },
+                ],
+                passageIds: [],
+                suggestion: null,
+              },
+            ],
+          }),
+        },
+        { content: JSON.stringify({ findings: [] }) },
+      ],
+      'review.verify': [
+        {
+          content: JSON.stringify({
+            decisions: [{ draftId: 1, verdict: 'keep', reason: '可以从发言定位。' }],
+          }),
+        },
+        { content: JSON.stringify({ decisions: [] }) },
+      ],
+    }),
+    'fake',
+  );
+  await runNextJob(
+    db,
+    'review',
+    registerJobHandlers([[reviewJobType, createReviewHandler(model.generateStructured)]]),
+  );
+  const [report] = await db.select().from(reviews);
+  const detail = await reviewDetail(ctx, source.projectId, report!.id);
+  const entry = detail!.questions[0]!.findings[0]!;
+  expect((await projectSkillMap(ctx, source.projectId, criterion.skillId))?.selected).toMatchObject(
+    {
+      status: 'demonstrated',
+      quote: answers[0]!.slice(0, 7),
+      link: { href: '/projects/' + source.projectId + '/reviews/' + report!.id + '#f-' + entry.id },
+    },
+  );
+});

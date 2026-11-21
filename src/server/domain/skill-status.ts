@@ -98,51 +98,64 @@ export function reviewedRetakeAnswer(observation: SkillObservation) {
   return parsed.success ? parsed.data : null;
 }
 
-/** A later verified gap opens a new learning cycle, even after a previous retake. */
-export function deriveSkillProgress(observations: readonly SkillObservation[]): SkillProgress {
-  let lastGap = -Infinity;
-  let latestAnswer: { time: number; evidence: AnswerEvidence } | null = null;
-  for (const observation of observations) {
-    const time = observation.createdAt.getTime();
-    if (isVerifiedGap(observation)) lastGap = Math.max(lastGap, time);
-    const evidence = demonstratedAnswer(observation);
-    if (
-      evidence &&
-      (!latestAnswer ||
-        time > latestAnswer.time ||
-        (time === latestAnswer.time && evidence.utteranceId > latestAnswer.evidence.utteranceId))
-    )
-      latestAnswer = { time, evidence };
+/** Return the observation that established the current state, so evidence links follow the same cycle. */
+export function skillStateBasis<T extends SkillObservation>(
+  observations: readonly T[],
+): {
+  progress: SkillProgress;
+  basis: T | null;
+} {
+  const ordered = [...observations].sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
+  const gap = ordered.findLast(isVerifiedGap);
+  if (!gap) {
+    let best: { row: T; evidence: AnswerEvidence } | null = null;
+    for (const row of ordered) {
+      const evidence = demonstratedAnswer(row);
+      if (
+        evidence &&
+        (!best ||
+          row.createdAt > best.row.createdAt ||
+          (row.createdAt.getTime() === best.row.createdAt.getTime() &&
+            evidence.utteranceId > best.evidence.utteranceId))
+      ) {
+        best = { row, evidence };
+      }
+    }
+    if (best)
+      return { progress: { status: 'demonstrated', answer: best.evidence }, basis: best.row };
+    const basis = ordered.findLast(
+      (o) =>
+        (o.sourceType === 'project_document' &&
+          (o.kind === 'resume_claim' || o.kind === 'jd_requirement')) ||
+        (o.sourceType === 'lesson' && o.kind === 'lesson_completed'),
+    );
+    return { progress: { status: 'unverified' }, basis: basis ?? null };
   }
-  if (lastGap === -Infinity)
-    return latestAnswer
-      ? { status: 'demonstrated', answer: latestAnswer.evidence }
-      : { status: 'unverified' };
 
-  let firstLesson = Infinity;
-  for (const observation of observations) {
-    const time = observation.createdAt.getTime();
-    if (
-      observation.kind === 'lesson_completed' &&
-      observation.sourceType === 'lesson' &&
-      time > lastGap
-    )
-      firstLesson = Math.min(firstLesson, time);
-  }
-  if (firstLesson === Infinity) return { status: 'gap_found' };
-  const earlierTurns = new Set(
-    observations
-      .filter((entry) => entry.createdAt.getTime() <= firstLesson)
-      .map((entry) => entry.answerEvidence?.utteranceId),
+  const lesson = ordered.find(
+    (o) =>
+      o.kind === 'lesson_completed' && o.sourceType === 'lesson' && o.createdAt > gap.createdAt,
   );
-  const reviewed = observations.some((entry) => {
-    const answer = reviewedRetakeAnswer(entry);
+  if (!lesson) return { progress: { status: 'gap_found' }, basis: gap };
+  const earlierTurns = new Set(
+    ordered
+      .filter((o) => o.createdAt <= lesson.createdAt)
+      .map((o) => o.answerEvidence?.utteranceId),
+  );
+  const retake = ordered.findLast((row) => {
+    const answer = reviewedRetakeAnswer(row);
     return (
       answer &&
-      entry.answeredAt &&
-      entry.answeredAt.getTime() > firstLesson &&
+      row.answeredAt &&
+      row.answeredAt > lesson.createdAt &&
       !earlierTurns.has(answer.utteranceId)
     );
   });
-  return { status: reviewed ? 'reassessed' : 'studied' };
+  return retake
+    ? { progress: { status: 'reassessed' }, basis: retake }
+    : { progress: { status: 'studied' }, basis: lesson };
+}
+
+export function deriveSkillProgress(observations: readonly SkillObservation[]): SkillProgress {
+  return skillStateBasis(observations).progress;
 }

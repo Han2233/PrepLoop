@@ -37,7 +37,10 @@ export function WorkspaceHeader() {
       crumbs.push({ label: kind === 'new' ? '上传录音' : '录音转写', href: path });
     if (resource === 'reviews') crumbs.push({ label: '面试复盘', href: path });
     if (resource === 'lessons') crumbs.push({ label: '短课', href: path });
-    if (resource === 'skills') crumbs.push({ label: '技能学习', href: path });
+    if (resource === 'skills') {
+      crumbs.push({ label: '技能地图', href: '/projects/' + projectId + '/skills' });
+      if (kind) crumbs.push({ label: '技能学习', href: path });
+    }
   }
   return (
     <header className="border-border bg-card border-b">

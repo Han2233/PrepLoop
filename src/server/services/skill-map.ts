@@ -1,0 +1,185 @@
+import { and, asc, eq, inArray, sql } from 'drizzle-orm';
+import { lessonPath } from '../../lib/lesson';
+import { documentLabels } from '../../lib/project-documents';
+import { reviewPath } from '../../lib/review-detail';
+import type { AnswerEvidence, SkillObservationKind } from '../../lib/review-status';
+import { loadRoleConfig } from '../content/load-role-config';
+import { readDocument } from '../db/repositories/project-documents';
+import { readProject } from '../db/repositories/projects';
+import { readSkillObservations } from '../db/repositories/skill-observations';
+import { findings, reviews } from '../db/schema';
+import { skillStateBasis } from '../domain/skill-status';
+import type { ServiceContext } from './context';
+import { readLesson } from './lessons';
+import { reviewDetail } from './review-detail';
+
+type Observation = Awaited<ReturnType<typeof readSkillObservations>>[number];
+const sourceNames: Record<SkillObservationKind, string> = {
+  resume_claim: '简历',
+  jd_requirement: '岗位描述',
+  finding: '复盘反馈',
+  answer_evidence: '面试回答',
+  lesson_completed: '短课完成记录',
+  retake_reviewed: '复测回答',
+};
+type SourceLink = { href: string; label: string };
+
+async function reviewSource(
+  ctx: ServiceContext,
+  projectId: string,
+  row: Observation,
+  span: AnswerEvidence,
+): Promise<SourceLink | null> {
+  if (row.kind !== 'retake_reviewed') {
+    // Positive observations point to an utterance; resolve its verified finding in this revision.
+    const match =
+      row.kind === 'finding'
+        ? eq(findings.id, row.sourceId)
+        : sql`${findings.finding} @> ${JSON.stringify({ skillId: row.skillId, issueType: null, claim: row.summary, evidence: [span] })}::jsonb`;
+    const [record] = await ctx.db
+      .select({ reviewId: reviews.id, findingId: findings.id })
+      .from(findings)
+      .innerJoin(reviews, and(eq(reviews.id, findings.reviewId), eq(reviews.ownerId, ctx.ownerId)))
+      .where(
+        and(
+          eq(findings.ownerId, ctx.ownerId),
+          eq(reviews.projectId, projectId),
+          eq(reviews.revisionId, span.revisionId),
+          eq(reviews.status, 'completed'),
+          eq(findings.stage, 'verified'),
+          inArray(findings.verdict, ['keep', 'revise']),
+          match,
+        ),
+      )
+      .orderBy(asc(reviews.completedAt), findings.id)
+      .limit(1);
+    if (!record) return null;
+    const reportId = record.reviewId;
+    const report = await reviewDetail(ctx, projectId, reportId);
+    const finding = report?.questions
+      .flatMap((q) => q.findings)
+      .find((f) => f.id === record.findingId);
+    const index =
+      finding?.evidence.findIndex(
+        (e) =>
+          e.utteranceId === span.utteranceId &&
+          e.revisionId === span.revisionId &&
+          e.charStart === span.charStart &&
+          e.charEnd === span.charEnd &&
+          e.quote === span.quote,
+      ) ?? -1;
+    if (index < 0) return null;
+    return {
+      href: reviewPath(projectId, reportId) + '#f-' + record.findingId + (index ? '/' + index : ''),
+      label: '查看复盘原话',
+    };
+  }
+  const reportId = row.sourceId;
+  const report = await reviewDetail(ctx, projectId, reportId);
+  if (report?.revisionId !== span.revisionId) return null;
+  const speech = report.speech.find((s) => s.id === span.utteranceId && s.role === 'candidate');
+  const question = report.questions.find((q) => q.answerIds.includes(span.utteranceId));
+  if (!question || speech?.text.slice(span.charStart, span.charEnd) !== span.quote) return null;
+  return { href: reviewPath(projectId, reportId) + '#q-' + question.id, label: '查看复测问答' };
+}
+
+async function sourceLink(
+  ctx: ServiceContext,
+  projectId: string,
+  row: Observation,
+): Promise<SourceLink | null> {
+  if (row.kind === 'lesson_completed') {
+    const course = await readLesson(ctx, projectId, row.sourceId);
+    return course?.skillId === row.skillId
+      ? {
+          href: lessonPath(projectId, course.id) + '?step=practice#practice',
+          label: '查看短课与练习',
+        }
+      : null;
+  }
+  if (row.kind === 'resume_claim' || row.kind === 'jd_requirement') {
+    const kind = row.kind === 'resume_claim' ? 'resume' : 'job_description';
+    const doc = await readDocument(ctx, projectId, kind, row.sourceId);
+    if (!doc) return null;
+    const query = new URLSearchParams({ version: row.sourceId });
+    const start = doc.text.indexOf(row.summary);
+    const precise =
+      row.summary.length > 0 && start >= 0 && start === doc.text.lastIndexOf(row.summary);
+    if (precise) {
+      query.set('start', String(start));
+      query.set('end', String(start + row.summary.length));
+    }
+    return {
+      href:
+        '/projects/' +
+        projectId +
+        '/documents/' +
+        kind +
+        '?' +
+        query +
+        (precise ? '#source-excerpt' : ''),
+      label: '查看' + documentLabels[kind] + ' V' + doc.versionNo,
+    };
+  }
+  return row.answerEvidence ? reviewSource(ctx, projectId, row, row.answerEvidence) : null;
+}
+
+export async function projectSkillMap(ctx: ServiceContext, projectId: string, skillId?: string) {
+  const project = await readProject(ctx, projectId);
+  if (!project) return null;
+  const role = await loadRoleConfig(project.roleId);
+  const observations = await readSkillObservations(
+    ctx,
+    projectId,
+    role.skills.flatMap((a) => a.topics.map((t) => t.skillId)),
+  );
+  const areas = role.skills
+    .map((area) => ({
+      id: area.areaId,
+      title: area.title,
+      topics: area.topics.flatMap((topic) => {
+        const history = observations.filter((o) => o.skillId === topic.skillId);
+        if (topic.deprecated && !history.length) return [];
+        const { progress, basis } = skillStateBasis(history);
+        return [
+          {
+            id: topic.skillId,
+            active: !topic.deprecated,
+            title: topic.title,
+            status: progress.status,
+            source: basis ? sourceNames[basis.kind] : '岗位知识点',
+            basis,
+          },
+        ];
+      }),
+    }))
+    .filter((a) => a.topics.length);
+  const topic = areas.flatMap((a) => a.topics).find((t) => t.id === skillId);
+  if (skillId && !topic) return null;
+  const basis = topic?.basis;
+  const selected = topic
+    ? {
+        title: topic.title,
+        status: topic.status,
+        source: topic.source,
+        skillId: topic.id,
+        active: topic.active,
+        summary: basis?.summary,
+        quote: basis?.answerEvidence?.quote,
+        date: basis?.createdAt,
+        link: basis ? await sourceLink(ctx, projectId, basis) : null,
+        criteria: role.criteria
+          .filter((c) => c.skillId === topic.id && !c.deprecated)
+          .map((c) => c.description),
+      }
+    : null;
+  return {
+    projectTitle: project.title,
+    roleName: role.name,
+    selected,
+    areas: areas.map((a) => ({
+      ...a,
+      topics: a.topics.map(({ id, title, status, source }) => ({ id, title, status, source })),
+    })),
+  };
+}

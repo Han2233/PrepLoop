@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   buildDemonstratedObservation,
   deriveSkillProgress,
+  skillStateBasis,
   type SkillObservation,
 } from './skill-status';
 
@@ -132,6 +133,19 @@ describe('evidence-based skill progress', () => {
     for (const answeredAt of [null, at(1), at(3), at(6)])
       expect(deriveSkillStatus([gap, lesson, { ...retake, answeredAt }])).toBe('studied');
     expect(deriveSkillStatus([retake, lesson, gap])).toBe('reassessed');
+  });
+  it('points to the record that established the current cycle even when the history is unordered', () => {
+    const laterLesson = { ...lesson, createdAt: at(8) };
+    const newGap = { ...gap, createdAt: at(7) };
+    const history = [laterLesson, retake, gap, positive, lesson, newGap];
+    expect(skillStateBasis(history)).toMatchObject({
+      progress: { status: 'studied' },
+      basis: laterLesson,
+    });
+    expect(skillStateBasis([retake, lesson, gap, positive]).basis).toBe(retake);
+    expect(skillStateBasis([retake, lesson, newGap, gap]).basis).toBe(newGap);
+    expect(skillStateBasis([positive]).basis).toBe(positive);
+    expect(skillStateBasis([])).toEqual({ progress: { status: 'unverified' }, basis: null });
   });
   it('starts a new cycle at a later verified gap and never uses equal timestamps to prove order', () => {
     const nextGap = { ...gap, createdAt: at(6) };

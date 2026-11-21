@@ -96,6 +96,7 @@ export async function reviewDetail(ctx: ServiceContext, projectId: string, revie
     projectId,
     interviewId: report.interviewId,
     revision: archive.revisionNo,
+    revisionId: report.revisionId,
     recordingRevisionId: archive.interview.source === 'upload' ? report.revisionId : null,
     rubric: report.rubricVersion,
     roleVersion: report.roleConfigVersion,

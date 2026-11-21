@@ -7,7 +7,7 @@ import { reviewPath } from '@/lib/review-detail';
 import { recordingPath } from '@/lib/recordings';
 import { interviewPath } from '@/lib/interviews';
 import { listInterviews } from '@/server/services/interviews';
-import { BriefcaseBusiness, FileText, Plus, Settings2 } from 'lucide-react';
+import { BriefcaseBusiness, FileText, Plus, Settings2, Map } from 'lucide-react';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { ProjectDate } from '@/components/projects/document-meta';
@@ -37,13 +37,21 @@ export default async function ProjectPage({ params }: PageProps<'/projects/[proj
   const active = sessions.find((row) => row.status !== 'completed' && row.status !== 'abandoned');
   return (
     <>
-      <header className="grid gap-1">
-        <h1 className="text-heading font-semibold wrap-anywhere">{project.title}</h1>
-        <p className="text-meta text-muted-foreground">
-          {role?.name ?? project.roleId} ·{' '}
-          {role && role.version !== project.roleConfigVersion ? '建项时岗位配置' : '岗位配置'}{' '}
-          {project.roleConfigVersion}
-        </p>
+      <header className="flex flex-wrap items-center justify-between gap-3">
+        <div className="grid gap-1">
+          <h1 className="text-heading font-semibold wrap-anywhere">{project.title}</h1>
+          <p className="text-meta text-muted-foreground">
+            {role?.name ?? project.roleId} ·{' '}
+            {role && role.version !== project.roleConfigVersion ? '建项时岗位配置' : '岗位配置'}{' '}
+            {project.roleConfigVersion}
+          </p>
+        </div>
+        <Button asChild size="sm" variant="secondary">
+          <Link href={'/projects/' + project.id + '/skills'}>
+            <Map aria-hidden />
+            查看技能地图
+          </Link>
+        </Button>
       </header>
       <Card className="flex flex-wrap items-center justify-between gap-3">
         <div className="grid gap-1">
