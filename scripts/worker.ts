@@ -10,7 +10,11 @@ import { createPrepHandler } from '../src/server/services/prepare-checklist-job'
 import { createReviewHandler } from '../src/server/services/review-job';
 import { reviewJobType } from '../src/server/services/reviews';
 
+import { createTranscriptionHandler } from '../src/server/services/transcription-job';
+import { transcriptionJobType } from '../src/server/services/recordings';
+
 const handlers = registerJobHandlers([
+  [transcriptionJobType, createTranscriptionHandler()],
   [interviewJobType, createInterviewHandler()],
   [prepJobType, createPrepHandler()],
   [reviewJobType, createReviewHandler()],

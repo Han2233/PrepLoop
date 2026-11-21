@@ -39,7 +39,7 @@ pnpm db:migrate
 pnpm dev                       # http://localhost:3000
 ```
 
-另开一个终端运行 `pnpm worker`，让后台进程使用同一数据库并处理准备清单、面试出题与追问。按 Ctrl+C 可让进程处理完当前任务后退出。
+另开一个终端运行 `pnpm worker`，让后台进程使用同一数据库并处理准备清单、面试出题与追问、复盘和录音转写。按 Ctrl+C 可让进程处理完当前任务后退出。
 
 从首页选择“查看我的账户”，在登录页选择“注册账户”，填写邮箱和密码。注册成功后会进入账户页。顶栏可以打开项目、学习空间和面试记录，账户页可以退出登录。
 
@@ -52,6 +52,8 @@ pnpm dev                       # http://localhost:3000
 本地开发默认开放注册，生产模式默认关闭。需要在预览环境开放注册时，在服务端设置 `AUTH_ALLOW_SIGNUP=true`。已有账户在两种模式下都可以登录。
 
 录音保存在 `STORAGE_DIR` 指定的私有目录，默认是 `./.data/storage`。录音接口接受 MP3、M4A、WAV、Ogg、WebM 和 FLAC，默认每个文件最多 128 MiB。可通过 `MEDIA_MAX_UPLOAD_BYTES` 调整字节上限。
+
+从项目主页进入「上传录音」并确认授权。上传完成后可关闭页面，通过「面试记录」查看转写和原始录音。worker 需要能运行 `ffmpeg` 来转换压缩格式或多声道录音，也可用 `FFMPEG_PATH` 指定可执行文件路径。标准 16 kHz 单声道 PCM WAV 可直接转写。转换后的 WAV 同样受文件大小上限约束。
 
 也可以在 `.env.local` 设置 `DEV_SEED_EMAIL` 和 `DEV_SEED_PASSWORD`，运行 `pnpm db:seed` 创建本地开发账户。重复运行会保留已有账户的密码。
 

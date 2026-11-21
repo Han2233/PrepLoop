@@ -92,6 +92,13 @@
       "when": 1795251084664,
       "tag": "0012_answer_clips",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1795252349391,
+      "tag": "0013_uploaded_recording_transcripts",
+      "breakpoints": true
     }
   ]
 }

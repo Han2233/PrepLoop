@@ -13,6 +13,7 @@ const envSchema = z
     AUTH_ALLOW_SIGNUP: z.enum(['true', 'false']).optional(),
     DEV_SEED_EMAIL: z.email().default('developer@example.test'),
     DEV_SEED_PASSWORD: z.string().min(8).max(128).optional(),
+    FFMPEG_PATH: z.string().min(1).default('ffmpeg'),
     STORAGE_DIR: z.string().min(1).default('./.data/storage'),
     MEDIA_MAX_UPLOAD_BYTES: z.coerce
       .number()

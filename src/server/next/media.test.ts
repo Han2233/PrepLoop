@@ -8,6 +8,8 @@ import { z } from 'zod';
 import { POST as authPost } from '@/app/api/auth/[...all]/route';
 import { GET, HEAD } from '@/app/api/media/[assetId]/route';
 import { POST } from '@/app/api/projects/[projectId]/media/route';
+import { PUT as scheduleRecording } from '@/app/api/projects/[projectId]/recordings/[interviewId]/route';
+import { recordingView } from '../services/recordings';
 import type { AppDatabase } from '../db/client';
 import { mediaAssets, projects } from '../db/schema';
 import { databaseTest } from '../db/testing/database-test';
@@ -193,6 +195,27 @@ databaseTest(
       expect(alien.headers.get('content-range')).toBeNull();
       expect(alien.headers.get('etag')).toBeNull();
     }
+    // The recording endpoint returns an address only after its background job exists.
+    const interviewId = randomUUID();
+    const schedule = (cookie: string, consent: string) =>
+      scheduleRecording(
+        new Request(origin + '/api/projects/' + projectId + '/recordings/' + interviewId, {
+          method: 'PUT',
+          headers: { cookie, 'x-recording-consent': consent, 'content-type': 'audio/wav' },
+          body: Uint8Array.from(wav),
+        }),
+        { params: Promise.resolve({ projectId, interviewId }) },
+      );
+    expect((await schedule(b.cookie, 'true')).status).toBe(404);
+    expect((await schedule(a.cookie, 'false')).status).toBe(400);
+    const scheduled = await schedule(a.cookie, 'true');
+    expect(scheduled.status).toBe(202);
+    expect(await scheduled.json()).toEqual({ interviewId });
+    expect((await schedule(a.cookie, 'true')).status).toBe(202);
+    expect(await recordingView({ db, ownerId: a.id }, projectId, interviewId)).toMatchObject({
+      ready: false,
+      job: { status: 'queued' },
+    });
     await rm(join(root, row!.storageKey));
     expect((await download(id, a.cookie)).status).toBe(404);
   },

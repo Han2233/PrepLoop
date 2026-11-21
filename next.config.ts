@@ -6,6 +6,7 @@ const nextConfig: NextConfig = {
   devIndicators: false,
   serverExternalPackages: ['pdfjs-dist'],
   outputFileTracingIncludes: {
+    '/api/projects/*/recordings/*': ['./content/roles/*/*.yaml'],
     '/projects{,/**}': ['./content/roles/*/*.yaml'],
     '/projects/*/documents/*': [
       './node_modules/pdfjs-dist/package.json',

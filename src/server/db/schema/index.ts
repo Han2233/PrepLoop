@@ -2,6 +2,7 @@ export {
   interviewSettings,
   interviews,
   qaItems,
+  transcripts,
   transcriptRevisions,
   utterances,
 } from './interviews';

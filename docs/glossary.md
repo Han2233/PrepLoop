@@ -132,6 +132,7 @@
 | `SkillObservationKind` | `resume_claim`、`jd_requirement`、`answer_evidence`（经核验的正向回答证据）、`finding`、`lesson_completed`、`retake_reviewed` | `skill_observations.kind` |
 | `MediaAssetKind` | `recording`（外部录音）、`answer_clip`（模拟面试回答音频）、`tts`（合成语音）、`document`（资料原文件） | `media_assets.kind` |
 | 回答录音状态 | `submitting`（正在提交）、`processing`（已取得任务 ID）、`ready`（已完成转写）、`failed`（转写失败） | `answer_clips.status` |
+| 外部录音转写任务 | `recording.transcribe` 保存原始发言后进入 `awaiting_user`，等待校对 | `jobs.type` |
 | 面试后台任务 | `interview.step` 负责一轮出题或判断；`review.generate` 接收已结束且有回答的转写版本 | `jobs.type` |
 | `JobStatus` | `queued`、`running`、`awaiting_user`、`succeeded`、`failed`、`cancelled` | `jobs.status` |
 | `FindingStage` | `draft`、`verified` | `findings.stage` |

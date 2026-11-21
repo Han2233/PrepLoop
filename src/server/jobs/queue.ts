@@ -124,6 +124,18 @@ export function saveCheckpoint(db: AppDatabase, job: ClaimedJob, progress: JobPr
 export function finishJob(db: AppDatabase, job: ClaimedJob, outcome: JobOutcome) {
   const parsed = jobOutcomeSchema.safeParse(outcome);
   if (!parsed.success) throw new JobFailure('invalid_job_outcome', false);
+  if (parsed.data.status === 'queued') {
+    const { step, state, delaySeconds } = parsed.data;
+    return updateClaim(db, job, {
+      ...released,
+      status: 'queued',
+      step,
+      state,
+      attempts: 0,
+      lastError: null,
+      runAfter: sql`${now} + ${delaySeconds} * interval '1 second'`,
+    });
+  }
   return updateClaim(db, job, {
     ...released,
     ...parsed.data,

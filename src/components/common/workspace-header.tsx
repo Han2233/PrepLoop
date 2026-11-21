@@ -33,6 +33,8 @@ export function WorkspaceHeader() {
     if (resource === 'documents' && documentKind.success)
       crumbs.push({ label: documentLabels[documentKind.data], href: path });
     if (resource === 'interviews') crumbs.push({ label: '模拟面试', href: path });
+    if (resource === 'recordings')
+      crumbs.push({ label: kind === 'new' ? '上传录音' : '录音转写', href: path });
     if (resource === 'reviews') crumbs.push({ label: '面试复盘', href: path });
     if (resource === 'skills') crumbs.push({ label: '技能学习', href: path });
   }

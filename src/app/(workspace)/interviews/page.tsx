@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { EmptyState } from '@/components/common/page-state';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
+import { recordingPath } from '@/lib/recordings';
 import { interviewPath } from '@/lib/interviews';
 import { reviewPath } from '@/lib/review-detail';
 import { requireOwner } from '@/server/next/auth';
@@ -33,6 +34,7 @@ export default async function InterviewsPage() {
         ) : (
           <ul className="divide-border-subtle divide-y">
             {rows.map((row) => {
+              const uploaded = row.source === 'upload';
               const ended = row.status === 'completed' || row.status === 'abandoned';
               return (
                 <li key={row.id}>
@@ -41,7 +43,9 @@ export default async function InterviewsPage() {
                     href={
                       row.reviewId
                         ? reviewPath(row.projectId, row.reviewId)
-                        : interviewPath(row.projectId, row.id)
+                        : uploaded
+                          ? recordingPath(row.projectId, row.id)
+                          : interviewPath(row.projectId, row.id)
                     }
                   >
                     <span className="grid gap-1">
@@ -50,11 +54,17 @@ export default async function InterviewsPage() {
                         className="text-caption text-muted-foreground"
                         dateTime={row.startedAt.toISOString()}
                       >
-                        {date.format(row.startedAt)} · 模拟面试
+                        {date.format(row.startedAt)} · {uploaded ? '外部录音' : '模拟面试'}
                       </time>
                     </span>
                     <span className="text-meta text-primary-soft-foreground flex items-center gap-1">
-                      {row.reviewId ? '查看复盘' : ended ? '查看问答' : '继续面试'}
+                      {row.reviewId
+                        ? '查看复盘'
+                        : uploaded
+                          ? '查看转写'
+                          : ended
+                            ? '查看问答'
+                            : '继续面试'}
                       <ChevronRight aria-hidden className="size-4" />
                     </span>
                   </Link>

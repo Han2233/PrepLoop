@@ -189,6 +189,8 @@ not_started ─► asking ─► awaiting_answer ─► deciding ─┬─► as
 - 提交和保存 `providerTaskId` 之间崩溃的窄窗口：服务商支持客户端请求 ID 时必须使用；否则记录告警，由人工处理，不自动重复提交。
 - 服务商只返回块级时间时，`timingPrecision='chunk'`，界面按块范围定位，不生成虚假的逐句时间。
 
+网页上传入口使用 `PUT /api/projects/[projectId]/recordings/[interviewId]`。同一次上传重试沿用同一 ID，媒体、场次、转写记录和后台任务在一个事务中保存。原录音保留供回放，worker 仅在需要时生成临时 WAV。服务商仍在处理时，任务按 2–30 秒退避释放 worker；已取得的任务 ID 始终用于续查。服务商提交结果不明时，任务停止并提示人工核对。原始发言完成入库后等待用户校对。
+
 #### 转写适配层
 
 服务和 worker 从 [asr.ts](../src/server/speech/asr.ts) 获取转写适配器。调用方传入已按用户权限取得的单声道 WAV。录音用 `submit` 提交一次并保存返回的 `providerTaskId`，后续请求或进程调用 `collect` 查询同一 ID。状态为处理中、已完成或终止失败。网络或结果下载暂时失败时，保留任务 ID 供续查。

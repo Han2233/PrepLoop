@@ -18,9 +18,10 @@ export const jobProgressSchema = z.strictObject({
 });
 export type JobProgress = z.infer<typeof jobProgressSchema>;
 
-export const jobOutcomeSchema = jobProgressSchema.extend({
-  status: z.enum(['succeeded', 'awaiting_user']),
-});
+export const jobOutcomeSchema = z.union([
+  jobProgressSchema.extend({ status: z.enum(['succeeded', 'awaiting_user']) }),
+  jobProgressSchema.extend({ status: z.literal('queued'), delaySeconds: z.int().min(1).max(300) }),
+]);
 export type JobOutcome = z.infer<typeof jobOutcomeSchema>;
 
 /** Only stable application error codes are persisted or shown by the status service. */

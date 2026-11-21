@@ -11,8 +11,10 @@ import { getEnv } from '../env';
 import { UploadError, type FileStorage } from '../storage/file-storage';
 import { LocalFileStorage } from '../storage/local-file-storage';
 import type { ServiceContext } from './context';
+import { publishRecording } from './recordings';
 
 interface RecordingUpload {
+  interviewId?: string;
   projectId: string;
   consentConfirmed: boolean;
   contentType: string | null;
@@ -47,16 +49,22 @@ export async function uploadRecording(
     },
   });
   try {
-    await insertMediaAsset(ctx, {
+    const asset = {
       id,
       projectId: input.projectId,
-      kind: 'recording',
+      kind: 'recording' as const,
       storageKey,
       mimeType: format.mime,
       sizeBytes,
       sha256,
       consentConfirmedAt,
-    });
+    };
+    if (input.interviewId) {
+      const published = await publishRecording(ctx, input.interviewId, asset);
+      if (published.id !== id) await storage.delete(storageKey);
+      return published;
+    }
+    await insertMediaAsset(ctx, asset);
   } catch (error) {
     // A lost acknowledgement can follow a successful database commit.
     if (!(await findMediaAsset(ctx, id))) {
@@ -64,7 +72,12 @@ export async function uploadRecording(
       throw error;
     }
   }
-  return { id, mimeType: format.mime, sizeBytes };
+  return {
+    id,
+    mimeType: format.mime,
+    sizeBytes,
+    ...(input.interviewId ? { interviewId: input.interviewId } : {}),
+  };
 }
 
 export async function getMediaDownload(

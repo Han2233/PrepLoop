@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { begin } from '@/app/(workspace)/interviews/actions';
 import { SubmitButton } from '@/components/common/submit-button';
 import { reviewPath } from '@/lib/review-detail';
+import { recordingPath } from '@/lib/recordings';
 import { interviewPath } from '@/lib/interviews';
 import { listInterviews } from '@/server/services/interviews';
 import { BriefcaseBusiness, FileText, Plus, Settings2 } from 'lucide-react';
@@ -28,6 +29,7 @@ export default async function ProjectPage({ params }: PageProps<'/projects/[proj
     preparationView(ctx, project, role?.version),
     listInterviews(ctx, project.id),
   ]);
+  const recording = sessions.find((row) => row.source === 'upload');
   const latestReview = sessions.find((s) => s.reviewId)?.reviewId;
   const active = sessions.find((row) => row.status !== 'completed' && row.status !== 'abandoned');
   return (
@@ -75,6 +77,22 @@ export default async function ProjectPage({ params }: PageProps<'/projects/[proj
               {active ? '另开一场' : '开始面试'}
             </SubmitButton>
           </form>
+        </div>
+      </Card>
+      <Card className="flex flex-wrap items-center justify-between gap-3">
+        <div className="grid gap-1">
+          <h2 className="text-title font-semibold">面试录音</h2>
+          <p className="text-meta text-muted-foreground">上传已有录音，查看按说话人分段的转写。</p>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          {recording && (
+            <Button asChild variant="ghost" size="sm">
+              <Link href={recordingPath(project.id, recording.id)}>最近一次转写</Link>
+            </Button>
+          )}
+          <Button asChild variant="secondary" size="sm">
+            <Link href={recordingPath(project.id, 'new')}>上传录音</Link>
+          </Button>
         </div>
       </Card>
       <div className="grid items-stretch gap-4 lg:grid-cols-2">

@@ -21,7 +21,7 @@ export async function readInterview(
   const query = db
     .select()
     .from(interviews)
-    .where(scope(ownerId, projectId, id));
+    .where(and(scope(ownerId, projectId, id), eq(interviews.source, 'mock')));
   const [row] = await (lock ? query.for('update') : query);
   return row;
 }
@@ -57,6 +57,7 @@ export function listInterviews({ db, ownerId }: ServiceContext, projectId?: stri
       id: interviews.id,
       projectId: projects.id,
       projectTitle: projects.title,
+      source: interviews.source,
       status: interviews.status,
       startedAt: interviews.startedAt,
       reviewId: sql<

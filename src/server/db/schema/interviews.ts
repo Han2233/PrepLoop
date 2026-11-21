@@ -15,6 +15,7 @@ import {
 import { followUpRange, mainQuestionRange } from '../../../lib/interviews';
 import type { InterviewState, InterviewStatus } from '../../domain/interview-state';
 import { idColumn } from './columns';
+import { mediaAssets } from './media-assets';
 import { projects } from './projects';
 import { projectDocuments } from './project-documents';
 import { ownerIdColumn } from './users';
@@ -51,12 +52,42 @@ export const interviews = pgTable(
   ],
 );
 
+export const transcripts = pgTable(
+  'transcripts',
+  {
+    id: idColumn(),
+    ownerId: ownerIdColumn(),
+    projectId: uuid().notNull(),
+    interviewId: uuid().notNull().unique(),
+    mediaAssetId: uuid().notNull().unique(),
+    provider: text().notNull(),
+    providerTaskId: text(),
+    status: text().$type<'queued' | 'submitting' | 'processing' | 'ready'>().notNull(),
+    rawResult: jsonb().$type<Record<string, unknown>>(),
+    createdAt: timestamp({ withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [
+    unique('transcripts_owner_interview_id').on(t.ownerId, t.interviewId, t.id),
+    foreignKey({
+      name: 'transcripts_interview',
+      columns: [t.ownerId, t.interviewId],
+      foreignColumns: [interviews.ownerId, interviews.id],
+    }),
+    foreignKey({
+      name: 'transcripts_recording',
+      columns: [t.ownerId, t.projectId, t.mediaAssetId],
+      foreignColumns: [mediaAssets.ownerId, mediaAssets.projectId, mediaAssets.id],
+    }),
+  ],
+);
+
 export const transcriptRevisions = pgTable(
   'transcript_revisions',
   {
     id: idColumn(),
     ownerId: ownerIdColumn(),
     interviewId: uuid().notNull(),
+    transcriptId: uuid(),
     revisionNo: integer().notNull(),
     kind: text().notNull(),
     confirmedForReviewAt: timestamp({ withTimezone: true }),
@@ -66,6 +97,11 @@ export const transcriptRevisions = pgTable(
     foreignKey({
       columns: [t.ownerId, t.interviewId],
       foreignColumns: [interviews.ownerId, interviews.id],
+    }),
+    foreignKey({
+      name: 'revision_transcript',
+      columns: [t.ownerId, t.interviewId, t.transcriptId],
+      foreignColumns: [transcripts.ownerId, transcripts.interviewId, transcripts.id],
     }),
     unique('transcript_revisions_number').on(t.interviewId, t.revisionNo),
     unique('transcript_revisions_owner_interview_id').on(t.ownerId, t.interviewId, t.id),
@@ -80,6 +116,7 @@ export const utterances = pgTable(
     interviewId: uuid().notNull(),
     revisionId: uuid().notNull(),
     seq: integer().notNull(),
+    speakerLabel: text(),
     speakerRole: text().notNull(),
     text: text().notNull(),
     timingPrecision: text().notNull(),
