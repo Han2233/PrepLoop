@@ -1,17 +1,18 @@
 import { z } from 'zod';
+import { capacityDiagramSchema, eventOrderDiagramSchema } from './interactive-lesson';
 
 const text = z.string().trim().min(1);
 const short = text.max(480);
 const choice = z.strictObject({
   kind: z.literal('single_choice'),
-  prompt: short,
+  prompt: text.max(1200),
   options: z.array(short).min(2).max(5),
   answer: short,
   explanation: text.max(1400),
 });
 const written = z.strictObject({
   kind: z.literal('short_answer'),
-  prompt: short,
+  prompt: text.max(1200),
   answer: text.max(1400),
   explanation: text.max(1400),
 });
@@ -24,11 +25,107 @@ export const practiceSchema = z
     'Use unique options and the exact correct option as the answer.',
   );
 export type PracticeItem = z.infer<typeof practiceSchema>;
-export const diagramSchema = z.strictObject({
+const mermaid = z.strictObject({
   kind: z.literal('mermaid'),
   code: text.max(2400),
   caption: short,
 });
+
+const chartLabel = text.max(50);
+const chart = z
+  .strictObject({
+    kind: z.literal('chart'),
+    chartType: z.enum(['line', 'bar']),
+    xLabel: chartLabel,
+    yLabel: chartLabel,
+    unit: text.max(24),
+    categories: z.array(chartLabel).min(2).max(10),
+    series: z
+      .array(
+        z.strictObject({
+          name: chartLabel,
+          values: z.array(z.number().min(-1e12).max(1e12)).min(2).max(10),
+        }),
+      )
+      .min(1)
+      .max(4),
+    caption: short,
+  })
+  .superRefine(({ categories, series }, ctx) => {
+    if (
+      new Set(categories).size !== categories.length ||
+      new Set(series.map((s) => s.name)).size !== series.length
+    )
+      ctx.addIssue({ code: 'custom', message: 'Use distinct category and series names.' });
+    if (series.some((s) => s.values.length !== categories.length))
+      ctx.addIssue({
+        code: 'custom',
+        path: ['series'],
+        message: 'Each series needs one value for every category in order.',
+      });
+  });
+
+const itemId = z.string().regex(/^[a-z][a-z0-9_-]{0,20}$/i);
+const variant = z.strictObject({
+  title: chartLabel,
+  layout: z.enum(['stack', 'sidebar']),
+  order: z.array(itemId).min(2).max(5),
+  emphasis: itemId,
+  emphasisStyle: z.enum(['size', 'contrast', 'space']),
+});
+const layoutComparison = z
+  .strictObject({
+    kind: z.literal('layout_comparison'),
+    items: z
+      .array(z.strictObject({ id: itemId, text: text.max(100) }))
+      .min(2)
+      .max(5),
+    variants: z.tuple([variant, variant]),
+    caption: short,
+  })
+  .superRefine(({ items, variants }, ctx) => {
+    const ids = new Set(items.map((item) => item.id));
+    if (ids.size !== items.length || new Set(items.map((item) => item.text)).size !== items.length)
+      ctx.addIssue({
+        code: 'custom',
+        path: ['items'],
+        message: 'Use distinct content items and identifiers.',
+      });
+    variants.forEach((v, i) => {
+      if (
+        v.order.length !== items.length ||
+        new Set(v.order).size !== items.length ||
+        v.order.some((id) => !ids.has(id)) ||
+        !ids.has(v.emphasis)
+      )
+        ctx.addIssue({
+          code: 'custom',
+          path: ['variants', i],
+          message: 'Show every shared item once and emphasize one of them.',
+        });
+    });
+    const [a, b] = variants;
+    if (
+      a.layout === b.layout &&
+      a.emphasis === b.emphasis &&
+      a.emphasisStyle === b.emphasisStyle &&
+      a.order.every((id, i) => id === b.order[i])
+    )
+      ctx.addIssue({
+        code: 'custom',
+        path: ['variants'],
+        message: 'The visual treatments must visibly differ.',
+      });
+  });
+
+export const diagramSchema = z.discriminatedUnion('kind', [
+  mermaid,
+  chart,
+  layoutComparison,
+  capacityDiagramSchema,
+  eventOrderDiagramSchema,
+]);
+export type LessonDiagram = z.infer<typeof diagramSchema>;
 export const stepSchema = z.strictObject({
   title: text.max(100),
   body: text.max(2400),
@@ -36,15 +133,22 @@ export const stepSchema = z.strictObject({
   diagram: diagramSchema.optional(),
   check: practiceSchema.optional(),
 });
+import { materialHintSchema } from './personal-materials';
+
 export const lessonSchema = z.strictObject({
   skillId: text,
+  independentJudgment: short.optional(),
+  personalReferences: z.array(materialHintSchema).max(2).optional(),
+  selectedTopic: materialHintSchema.optional(),
+  previousLesson: z.strictObject({ id: z.uuid(), title: text }).optional(),
+  target: z.strictObject({ exercise: text, criteria: z.array(text).min(1) }).optional(),
   title: text.max(100),
   objectives: z.array(short).min(1).max(4),
   steps: z
     .array(stepSchema.extend({ id: text, sourcePassageIds: z.array(text) }))
     .min(2)
     .max(6),
-  practice: z.array(practiceSchema).min(1).max(4),
+  practice: z.array(practiceSchema).max(4),
   sourcePassageIds: z.array(text),
 });
 export type Lesson = z.infer<typeof lessonSchema>;

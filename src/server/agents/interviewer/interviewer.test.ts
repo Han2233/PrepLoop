@@ -7,6 +7,7 @@ import { followUpSchema, mainQuestionSchema, type InterviewMaterials } from './s
 const materials: InterviewMaterials = {
   roleName: '岗位',
   focus: '数据访问',
+  round: { number: 1, total: 2 },
   documents: { resume: '我维护了报表。', job_description: '要求熟悉缓存。' },
   history: [{ mainIndex: 0, followUpIndex: 0, question: '怎样取数？', answer: '我会分开读写。' }],
   criteria: [{ criterionId: 'criterion', description: '说明选择理由' }],
@@ -91,7 +92,7 @@ describe('interviewer grounding', () => {
     expect(result).toMatchObject({
       output: draft,
       attempt: 2,
-      promptRef: expect.stringMatching(/^interview\.question@1#/),
+      promptRef: expect.stringMatching(/^interview\.question@2#/),
     });
     const [request] = spy.mock.calls[0]!;
     expect(request.system).not.toContain(materials.documents.resume);

@@ -3,12 +3,15 @@ import { eq } from 'drizzle-orm';
 import { expect } from 'vitest';
 import { FakeLLM } from '../ai/fake';
 import { createModelAdapter } from '../ai/model';
-import { jobs, lessons, llmCalls, users } from '../db/schema';
+import { jobs, lessons, llmCalls, projects, users } from '../db/schema';
 import { databaseTest } from '../db/testing/database-test';
 import { registerJobHandlers, runNextJob } from '../jobs/worker';
 import { createProject } from './projects';
+import { bankSnapshot } from './project-role';
+import { loadRoleConfig } from '../content/load-role-config';
 import { createLessonHandler } from './lesson-job';
-import { lessonJobType, readLesson, requestLesson } from './lessons';
+import { lessonProgressSchema } from '../pipelines/lesson';
+import { lessonJobType, readLesson, requestLesson, resolveLesson } from './lessons';
 import { lessonWorkspace } from './lesson-workspace';
 import { enqueueJob } from './jobs';
 
@@ -90,5 +93,325 @@ databaseTest(
     expect(
       await db.select().from(llmCalls).where(eq(llmCalls.ownerId, outsider.ownerId)),
     ).toHaveLength(0);
+  },
+);
+
+databaseTest(
+  'publishes the original open-role exercise and resumes an interrupted audit',
+  async ({ db }) => {
+    const [owner] = await db
+      .insert(users)
+      .values({ email: 'planner@example.test', displayName: 'planner' })
+      .returning({ ownerId: users.id });
+    const ctx = { db, ...owner! };
+    const { id: projectId } = await createProject(ctx, randomUUID(), {
+      title: '项目管理练习',
+      roleId: 'backend',
+    });
+    const task = {
+      title: '选择供应方案',
+      exercise: '对照两家供应商的交货期，写出选择和无法按时交付时要确认的条件。',
+      criteria: ['用交货期说明选择。', '指出能改变决定的约束。'],
+      catalogSkill: null,
+    };
+    await db
+      .update(projects)
+      .set({
+        intakeGoal: '准备项目经理面试，想先看示范。候选人履历节选。目标岗位职责节选。',
+        intakeSnapshot: {
+          plan: {
+            title: '项目经理练习',
+            roleName: '项目经理',
+            summary: '练习排定优先级和解释取舍。',
+            bank: null,
+            resumeExcerpt: '候选人履历节选。',
+            jdExcerpt: '目标岗位职责节选。',
+            areas: [
+              { title: '供应决策', topics: [task] },
+              { title: '风险判断', topics: [{ ...task, title: '决定是否改期' }] },
+            ],
+          },
+          bank: null,
+          promptRef: 'planner.intake@sample',
+          model: 'fake',
+        },
+      })
+      .where(eq(projects.id, projectId));
+    const id = await requestLesson(ctx, projectId, {
+      kind: 'skill',
+      skillId: 'open.practice1.topic1',
+    });
+    const handlers = (transport: FakeLLM) =>
+      registerJobHandlers([
+        [
+          lessonJobType,
+          createLessonHandler(createModelAdapter(transport, 'fake').generateStructured),
+        ],
+      ]);
+    await runNextJob(
+      db,
+      'interrupt',
+      handlers(new FakeLLM({ 'lesson.audit': [{ content: '{}' }, { content: '{}' }] })),
+    );
+    const [unfinished] = await db.select().from(jobs).where(eq(jobs.id, id));
+    expect(unfinished).toMatchObject({
+      status: 'queued',
+      step: 'auditing',
+      state: { initial: { output: { title: task.title + '练习' } } },
+    });
+    await db
+      .update(jobs)
+      .set({ runAfter: new Date(0) })
+      .where(eq(jobs.id, id));
+    await requestLesson(ctx, projectId, { kind: 'skill', skillId: 'open.practice1.topic1' });
+    await runNextJob(db, 'resume', handlers(new FakeLLM({ 'lesson.generate': [] })));
+    const lesson = await readLesson(ctx, projectId, id);
+    expect(lesson?.content.target).toEqual({ exercise: task.exercise, criteria: task.criteria });
+    expect(lesson?.retrieval.hits).toEqual([]);
+    const attempts = await db.select().from(llmCalls).where(eq(llmCalls.relatedId, id));
+    expect(attempts.filter((row) => row.purpose === 'lesson.generate')).toHaveLength(1);
+    expect(
+      attempts.filter((row) => row.purpose === 'lesson.audit' && row.status === 'succeeded'),
+    ).toHaveLength(1);
+
+    const source = { kind: 'skill', skillId: 'open.practice1.topic1' } as const;
+    expect((await resolveLesson(ctx, projectId, source)).input.materials.requirements).toEqual([]);
+    expect((await resolveLesson(ctx, projectId, source)).input.materials.learnerGoal).toBe(
+      '准备项目经理面试，想先看示范。',
+    );
+    const next = { kind: 'skill', skillId: 'open.practice2.topic1' } as const;
+    const noPredecessor = await resolveLesson(ctx, projectId, next, 4, null);
+    expect(noPredecessor.input.materials.sequence?.previous).toEqual({
+      title: task.title,
+      exercise: task.exercise,
+    });
+    const followingId = await requestLesson(ctx, projectId, next);
+    const [following] = await db.select().from(jobs).where(eq(jobs.id, followingId));
+    expect(following?.payload).toMatchObject({ version: 5, previousLessonId: id });
+    const pinned = await resolveLesson(ctx, projectId, next, 4, id);
+    expect(pinned.sourceHash).not.toBe(noPredecessor.sourceHash);
+    expect(pinned.input.materials.sequence?.previous?.lesson?.teaching[0]?.narration).toBe(
+      lesson?.content.steps[0]?.narration,
+    );
+    const oldPlan = await resolveLesson(ctx, projectId, next, 3);
+    expect(oldPlan.input.materials.sequence).toBeUndefined();
+    await expect(resolveLesson(ctx, projectId, next, 4, randomUUID())).rejects.toMatchObject({
+      code: 'not_found',
+    });
+    await runNextJob(db, 'following', handlers(new FakeLLM()));
+    const followingLesson = await readLesson(ctx, projectId, followingId);
+    expect(followingLesson?.content.previousLesson).toEqual({ id, title: task.title });
+    expect(await requestLesson(ctx, projectId, next)).toBe(followingId);
+
+    const prior = await resolveLesson(ctx, projectId, source, 2);
+    expect(prior.input.materials.learnerGoal).toBeUndefined();
+    expect(prior.sourceHash).not.toBe((await resolveLesson(ctx, projectId, source)).sourceHash);
+    const priorId = await enqueueJob(ctx, {
+      type: lessonJobType,
+      idempotencyKey: prior.basis,
+      payload: { projectId, source, basis: prior.basis, version: 2, sourceHash: prior.sourceHash },
+    });
+    await runNextJob(db, 'previous', handlers(new FakeLLM()));
+    expect((await readLesson(ctx, projectId, priorId))?.content.target).toEqual(
+      lesson?.content.target,
+    );
+    const legacy = await resolveLesson(ctx, projectId, source, 1);
+    const legacyId = await enqueueJob(ctx, {
+      type: lessonJobType,
+      idempotencyKey: legacy.basis,
+      payload: { projectId, source, basis: legacy.basis },
+    });
+    await runNextJob(db, 'legacy', handlers(new FakeLLM()));
+    expect((await readLesson(ctx, projectId, legacyId))?.content.target).toEqual(
+      lesson?.content.target,
+    );
+    expect((await resolveLesson(ctx, projectId, next, 4, id)).sourceHash).toBe(pinned.sourceHash);
+    expect((await resolveLesson(ctx, projectId, next, 4, null)).sourceHash).toBe(
+      noPredecessor.sourceHash,
+    );
+    const otherProject = await createProject(ctx, randomUUID(), {
+      title: '另一路线',
+      roleId: 'backend',
+    });
+    const [originalProject] = await db.select().from(projects).where(eq(projects.id, projectId));
+    await db
+      .update(projects)
+      .set({ intakeSnapshot: originalProject!.intakeSnapshot })
+      .where(eq(projects.id, otherProject.id));
+    await expect(resolveLesson(ctx, otherProject.id, next, 4, id)).rejects.toMatchObject({
+      code: 'not_found',
+    });
+  },
+);
+
+databaseTest(
+  'starts a fresh draft on manual retry after reaching the review limit',
+  async ({ db }) => {
+    const [owner] = await db
+      .insert(users)
+      .values({ email: 'quality@example.test', displayName: 'quality' })
+      .returning({ ownerId: users.id });
+    const ctx = { db, ...owner! };
+    const { id: projectId } = await createProject(ctx, randomUUID(), {
+      title: '练习',
+      roleId: 'backend',
+    });
+    const source = { kind: 'skill', skillId: 'backend.cache.invalidation' } as const;
+    const id = await requestLesson(ctx, projectId, source);
+    const run = (fake: FakeLLM) =>
+      runNextJob(
+        db,
+        'quality',
+        registerJobHandlers([
+          [lessonJobType, createLessonHandler(createModelAdapter(fake, 'fake').generateStructured)],
+        ]),
+      );
+    await run(new FakeLLM({ 'lesson.audit': [{ content: '{}' }, { content: '{}' }] }));
+    const [checkpoint] = await db.select().from(jobs).where(eq(jobs.id, id));
+    const draft = lessonProgressSchema.parse(checkpoint!.state).initial.output;
+    const { input } = await resolveLesson(ctx, projectId, source);
+    const rejecting = {
+      delivery: { condition: null, spoken: null },
+      reading: { opening: [], comparison: null },
+      timeCheck: null,
+      checks: input.materials.criteria.map((_, i) => ({
+        criterion: i + 1,
+        task: null,
+        evidence: '没有实际要求交出结果。',
+      })),
+      edits: [{ quote: draft.title, instruction: '补上一道要求学员交付成果的题。' }],
+    };
+    await db
+      .update(jobs)
+      .set({ runAfter: new Date(0) })
+      .where(eq(jobs.id, id));
+    await run(
+      new FakeLLM({
+        'lesson.audit': Array.from({ length: 3 }, () => ({ content: JSON.stringify(rejecting) })),
+      }),
+    );
+    const [rejected] = await db.select().from(jobs).where(eq(jobs.id, id));
+    expect(rejected).toMatchObject({
+      status: 'failed',
+      step: 'review_failed',
+      lastError: 'lesson_quality_review',
+    });
+    expect(lessonProgressSchema.parse(rejected!.state).revisions).toHaveLength(2);
+    expect(await readLesson(ctx, projectId, id)).toBeNull();
+    expect(await requestLesson(ctx, projectId, source)).toBe(id);
+    await run(new FakeLLM());
+    expect(await readLesson(ctx, projectId, id)).not.toBeNull();
+    const calls = await db.select().from(llmCalls).where(eq(llmCalls.relatedId, id));
+    expect(calls.filter((c) => c.purpose === 'lesson.generate')).toHaveLength(2);
+  },
+);
+
+databaseTest(
+  'selects cited passages for the lesson goal across public role libraries',
+  async ({ db }) => {
+    const [owner] = await db
+      .insert(users)
+      .values({ email: 'sources@example.test', displayName: 'sources' })
+      .returning({ ownerId: users.id });
+    const ctx = { db, ...owner! };
+    const { id: projectId } = await createProject(ctx, randomUUID(), {
+      title: '服务与助手',
+      roleId: 'backend',
+    });
+    const bank = await loadRoleConfig('backend');
+    const tool = {
+      title: '工具参数校验',
+      exercise: '工具缺少必填参数时，如何向用户追问并检查数据类型和业务约束？',
+      criteria: ['说出执行前需要核对的参数', '区分参数缺失和业务约束不满足'],
+      catalogSkill: null,
+    };
+    await db
+      .update(projects)
+      .set({
+        intakeGoal: '为一场综合面试做准备',
+        intakeSnapshot: {
+          bank: bankSnapshot(bank),
+          model: 'fake',
+          promptRef: 'planner.intake@sample',
+          plan: {
+            title: '服务与助手',
+            roleName: '服务开发',
+            summary: '练习两种判断',
+            bank: 'backend',
+            resumeExcerpt: null,
+            jdExcerpt: null,
+            areas: [
+              { title: '工具', topics: [tool] },
+              {
+                title: '数据库',
+                topics: [
+                  {
+                    ...tool,
+                    title: '事务边界',
+                    exercise:
+                      '在 PostgreSQL 事务块中执行两次更新，COMMIT 前连接断开，两次更新的结果是什么？',
+                    criteria: ['说出一起提交或回滚的边界', '区分未提交和提交后的读写'],
+                    catalogSkill: 'backend.database.transactions',
+                  },
+                ],
+              },
+            ],
+          },
+        },
+      })
+      .where(eq(projects.id, projectId));
+    const source = { kind: 'skill' as const, skillId: 'backend.practice1.topic1' };
+    const resolved = await resolveLesson(ctx, projectId, source);
+    const hit = 'card.ai_app.required-tool-arguments#p2';
+    const at = resolved.publicCandidates?.hits.findIndex((h) => h.passageId === hit) ?? -1;
+    expect(at).toBeGreaterThanOrEqual(0);
+    const legacy = await resolveLesson(ctx, projectId, source, 4);
+    expect(legacy.publicCandidates).toBeUndefined();
+    expect(legacy.input.retrieval.hits.every((h) => h.cardId.startsWith('card.backend.'))).toBe(
+      true,
+    );
+    const tagged = { kind: 'skill' as const, skillId: 'backend.database.transactions' };
+    expect((await resolveLesson(ctx, projectId, tagged)).basis).toBe(
+      (await resolveLesson(ctx, projectId, tagged, 4)).basis,
+    );
+    const id = await requestLesson(ctx, projectId, source);
+    const fake = new FakeLLM({
+      'lesson.select_sources': [{ content: JSON.stringify({ passages: [at + 1] }) }],
+      'lesson.audit': [{ content: '{}' }, { content: '{}' }],
+    });
+    await runNextJob(
+      db,
+      'sources',
+      registerJobHandlers([
+        [lessonJobType, createLessonHandler(createModelAdapter(fake, 'fake').generateStructured)],
+      ]),
+    );
+    const [paused] = await db.select().from(jobs).where(eq(jobs.id, id));
+    expect(paused).toMatchObject({
+      step: 'auditing',
+      payload: { version: 5, publicCandidates: resolved.publicCandidates },
+      state: { sourceSelection: { passages: [at + 1] } },
+    });
+    await db
+      .update(jobs)
+      .set({ runAfter: new Date(0) })
+      .where(eq(jobs.id, id));
+    const resume = createModelAdapter(
+      new FakeLLM({ 'lesson.select_sources': [], 'lesson.generate': [] }),
+      'fake',
+    ).generateStructured;
+    await runNextJob(
+      db,
+      'resume-sources',
+      registerJobHandlers([[lessonJobType, createLessonHandler(resume)]]),
+    );
+    const lesson = await readLesson(ctx, projectId, id);
+    expect(lesson?.content.sourcePassageIds).toEqual([hit]);
+    expect(lesson?.retrieval.hits.map((h) => h.passageId)).toEqual([hit]);
+    expect(lesson?.retrieval.hits[0]).toMatchObject({
+      cardVersion: expect.any(String),
+      sourceUrl: expect.stringContaining('https://'),
+    });
+    expect(await requestLesson(ctx, projectId, source)).toBe(id);
   },
 );

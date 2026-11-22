@@ -15,45 +15,38 @@ AI 面试练习 Web 应用，把面试前学习、模拟面试、录音复盘和
 - **原题复测**支持文字和录音。你可以重答某道主问题或追问，从复盘或技能地图查看两次回答、评价要点和对应引文。
 - **复盘后的行动建议**按针对性学习、重新回答、补充经历和澄清分组。在“学习空间”可以查看具体建议，点回报告核对回答原话。
 - **补充经历与澄清**可以在一条反馈下填写当时没说清的事实。报告会追加这条补充的分析，同题复测时可回看补充来源。
-- **面试短课**可从准备清单或复盘中的「针对性学习」进入。按步骤看图、听讲解，提交随堂答案后可查看解析。遇到疑问可以向课堂助教追问。课后自测会保留每次作答和反馈，回到项目页即可重看。
+- **面试短课**可从准备清单或复盘中的「针对性学习」进入。打开就能看图、听讲解，也可以向老师提问。想边学边练时，在课程或账户里打开「课堂练习」。从准备路线打开的课程可以对照原任务、讲解词和实际选做题。讲解已经把判断示范完整时，整节课可以没有题。有选做题时，答偏会先收到一条提示，可以重试或主动看解析。
+- **补充我的题库**支持上传面经或粘贴资料。整理后可查看原文、纠正考点，或选一条加入自己的练习路线。从「我的账户」进入。
 
-首页可以直接输入岗位目标，或添加简历与岗位描述。后端开发和 AI 应用开发会参考已有题库，其他岗位也能由 DeepSeek 生成练习路线、问题和评价要点。
+首页可以直接输入岗位目标，或添加简历与岗位描述。DeepSeek 先按目标安排具体练习，再匹配可选岗位资料。没有现成题库的岗位也能生成路线和短课。
 
 ## 本地运行
 
-前置条件：Node.js 22、pnpm 10、PostgreSQL 17（可用 Docker 启动）。
+安装 Node.js 22.12 或更高的 22.x 版本、pnpm 10 和 Docker。打开项目目录，执行下面的命令。首次启动使用离线演示模式，可以先体验注册、课堂和题库。
 
 ```bash
-pnpm install
-cp .env.example .env.local     # Windows PowerShell: Copy-Item .env.example .env.local
-```
-
-运行下面的命令生成本机的登录签名密钥，将输出保存为 `.env.local` 中的 `BETTER_AUTH_SECRET`。`BETTER_AUTH_URL` 填写浏览器访问应用的地址，默认是 `http://localhost:3000`。
-
-```bash
-node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"
-```
-
-使用 Docker 时，运行 `pnpm db:up` 启动 PostgreSQL。`.env.example` 中的 `DATABASE_URL` 与该容器的默认配置匹配。使用本机 PostgreSQL 17 时，启动数据库服务，创建应用数据库，并将 `.env.local` 中的 `DATABASE_URL` 设置为有权在该库创建表的用户连接串。
-
-数据库就绪后，应用迁移并启动开发服务器。
-
-```bash
+pnpm install --frozen-lockfile
+pnpm setup:local
+pnpm db:up
 pnpm db:migrate
-pnpm dev                       # http://localhost:3000
+pnpm dev
 ```
 
-另开一个终端运行 `pnpm worker`，让后台进程使用同一数据库并处理准备清单、面试出题与追问、复盘、短课生成和录音转写。按 Ctrl+C 可让进程处理完当前任务后退出。
+保持第一个终端运行，在同一目录另开一个终端，执行 `pnpm worker`。后台进程负责生成课程、整理题库、面试与复盘。打开注册页，使用自己的邮箱和密码创建账号，登录后即可输入准备目标。[本地注册页](http://localhost:3000/register)
 
-从首页选择“查看我的账户”，在登录页选择“注册账户”，填写邮箱和密码。注册成功后会进入账户页。顶栏可以打开项目、学习空间和面试记录，账户页可以退出登录。
+`pnpm setup:local` 根据通用模板创建仅供本机使用的 `.env.local`，并生成本机独有的登录签名密钥。网站和 worker 使用同一份配置。已有此文件时，命令直接沿用它。修改已有配置后请重启两个进程；更换 `BETTER_AUTH_SECRET` 后，用户需要重新保存个人 DeepSeek Key。
+
+已有 PostgreSQL 17 的用户可以跳过 `pnpm db:up`，先创建自己的数据库，再将 `.env.local` 中的 `DATABASE_URL` 指向它，然后执行迁移。应用默认使用 `http://localhost:3000`，更改访问地址时同步修改 `BETTER_AUTH_URL`。
+
+在「我的账户 → DeepSeek API Key」粘贴自己的 Key，点击「验证并保存」。验证会向 DeepSeek 发一条极短的请求。通过后，网页和后台生成都会使用该账号的 Key，费用由对应的 DeepSeek 账户承担。设置页只显示末四位，可随时更换或移除。每位用户请使用自己的 PrepLoop 账号。[获取 DeepSeek Key](https://platform.deepseek.com/api_keys)
 
 在顶栏选择“项目”，点击“新建项目”，填写名称并选定岗位方向。进入项目后分别添加简历和岗位描述。单份文件最多 5 MiB，正文最多 10 万个字符。扫描件或图片可改用粘贴文字。每次更新生成一个新版本，点击“版本记录”中的条目可查看当时的正文。
 
-在项目主页点击“生成准备清单”，完成后展开“查看依据”，可以对照每项建议引用的原文。更新资料后，可以按新版本再次生成。默认使用离线模拟，清单会标明来源。如需在线生成，在启动 worker 的进程环境中提供 `AI_PROVIDER=deepseek` 和 `DEEPSEEK_API_KEY`。
+在项目主页点击“生成准备清单”，完成后展开“查看依据”，可以对照每项建议引用的原文。更新资料后，可以按新版本再次生成。使用示例配置时，还未填写个人 Key 的用户可以体验离线模拟。网站和 worker 配置 `AI_PROVIDER=deepseek` 后，在线生成功能会提醒这些用户先添加 Key。已生成的内容可直接打开。
 
 运行 `pnpm dev` 后，可打开 [组件展示页](http://localhost:3000/dev/ui) 对照浅色、深色和窄屏布局，试用原话定位、状态切换和表单控件。这是开发预览，生产环境会返回 404。
 
-本地开发默认开放注册，生产模式默认关闭。需要在预览环境开放注册时，在服务端设置 `AUTH_ALLOW_SIGNUP=true`。已有账户在两种模式下都可以登录。
+本地模板显式设置 `AUTH_ALLOW_SIGNUP=true`，通过 `pnpm dev` 或在本机构建后用 `pnpm start` 都可注册。设为 `false` 即可关闭新用户注册，已有账户仍可登录。省略这个设置时，开发模式默认开放注册，生产模式默认关闭。
 
 录音保存在 `STORAGE_DIR` 指定的私有目录，默认是 `./.data/storage`。录音接口接受 MP3、M4A、WAV、Ogg、WebM 和 FLAC，默认每个文件最多 128 MiB。可通过 `MEDIA_MAX_UPLOAD_BYTES` 调整字节上限。
 
@@ -61,7 +54,7 @@ pnpm dev                       # http://localhost:3000
 
 也可以在 `.env.local` 设置 `DEV_SEED_EMAIL` 和 `DEV_SEED_PASSWORD`，运行 `pnpm db:seed` 创建本地开发账户。重复运行会保留已有账户的密码。
 
-默认使用离线模拟模型。验证真实接口时，在当前进程的环境中提供 `AI_PROVIDER=deepseek` 和 `DEEPSEEK_API_KEY`。运行 `pnpm smoke:deepseek` 可检查结构化输出，运行 `pnpm smoke:deepseek --stream` 可检查流式回复。两条命令都使用合成短消息，并显示用量和估算费用。
+单独运行命令行接口检查时，在该命令的进程环境中提供 `AI_PROVIDER=deepseek` 和自己的 `DEEPSEEK_API_KEY`。`pnpm smoke:deepseek` 检查结构化输出，`pnpm smoke:deepseek --stream` 检查流式回复。两条命令都使用合成短消息，并显示用量和估算费用。
 
 运行 `pnpm test` 时，每个数据库测试会创建独立的内存 PostgreSQL、应用仓库中的迁移，并在结束后关闭。仅运行测试可跳过本地数据库配置。
 
@@ -69,6 +62,7 @@ pnpm dev                       # http://localhost:3000
 
 | 命令 | 作用 |
 | --- | --- |
+| `pnpm setup:local` | 初始化本机配置并生成独立的登录签名密钥 |
 | `pnpm dev` | 本地开发 |
 | `pnpm worker` | 启动后台任务进程 |
 | `pnpm build` / `pnpm start` | 生产构建与运行 |

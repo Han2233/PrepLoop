@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { generateStructured } from '../../src/server/ai';
 import { FakeLLM } from '../../src/server/ai/fake';
 import { createModelAdapter } from '../../src/server/ai/model';
-import { getEnv } from '../../src/server/env';
+import { hasStandaloneDeepSeekKey } from '../../src/server/env';
 import { readCases } from '../dataset';
 import { readJson } from '../files';
 import { idSchema, splitPlanSchema } from '../schemas/case';
@@ -64,8 +64,8 @@ async function main() {
   if (saved && !saved.execution) throw new Error('此运行缺少续跑快照');
   const pool = poolSchema.parse(saved?.execution?.pool ?? values.pool ?? 'scratch');
   const provider = values.live ? 'deepseek' : 'fake';
-  if (provider === 'deepseek' && getEnv().AI_PROVIDER !== 'deepseek')
-    throw new Error('--live 需要配置 AI_PROVIDER=deepseek');
+  if (provider === 'deepseek' && !hasStandaloneDeepSeekKey())
+    throw new Error('--live 需要在当前进程配置 AI_PROVIDER=deepseek 和 DEEPSEEK_API_KEY');
   if (pool === 'formal' && provider !== 'deepseek') throw new Error('正式运行需要 --live');
   const experiment = saved?.frozenConfigId ?? values.freeze;
   if (Boolean(experiment) !== (pool === 'formal'))

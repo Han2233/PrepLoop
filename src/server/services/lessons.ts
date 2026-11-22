@@ -1,26 +1,115 @@
 import { createHash } from 'node:crypto';
-import { and, eq, isNotNull } from 'drizzle-orm';
+import { and, desc, eq, isNotNull } from 'drizzle-orm';
 import { z } from 'zod';
 import { lessonSchema, lessonSourceSchema, type LessonSource } from '../../lib/lesson';
 import { generationParams } from '../ai/config';
-import { lessonPrompt } from '../agents/tutor/prompts';
+import {
+  lessonAuditPrompt,
+  lessonPrompt,
+  personalLessonVersion,
+  lessonRevisionPrompt,
+  lessonTimingAuditPrompt,
+} from '../agents/tutor/prompts';
+import {
+  choiceCheckPrompt,
+  choiceSolutionPrompt,
+  judgmentPrompt,
+  transferPrompt,
+} from '../agents/tutor/judgment';
+import { sourceSelectionPrompt } from '../agents/tutor/select-sources';
+import { findPublicLessonSources } from '../retrieval/search-knowledge-cards';
+import {
+  publicLessonSourcesSchema,
+  lessonRetrievalSnapshotSchema,
+  type PublicLessonSources,
+} from '../retrieval/retrieval-snapshot';
 import { loadKnowledgeCards } from '../content/load-knowledge-cards';
-import { roleForProject } from './project-role';
+import {
+  projectCurriculum,
+  personalTopicArea,
+  roleForProject,
+  snapshotSchema,
+} from './project-role';
 import { retryFailedJob } from '../db/repositories/jobs';
 import { readProject } from '../db/repositories/projects';
 import { learningTasks, lessons } from '../db/schema';
 import { AppError } from '../errors';
+import type { LessonSequence, RouteNeighbor } from '../agents/tutor';
 import { prepareLesson } from '../pipelines/lesson';
 import type { ServiceContext } from './context';
 import { enqueueJob } from './jobs';
 import { reviewDetail } from './review-detail';
 
+import { materialHintSchema, type MaterialHint } from '../../lib/personal-materials';
+import { materialCandidates } from './personal-materials';
+
 export const lessonJobType = 'lesson.generate';
-export const lessonJobPayload = z.strictObject({
+const payload = z.strictObject({
   projectId: z.uuid(),
   source: lessonSourceSchema,
   basis: z.string().length(64),
+  sourceHash: z.string().length(64).optional(),
 });
+
+const sequencedPayload = payload.extend({
+  previousLessonId: z.uuid().nullable(),
+  materialCandidates: z.array(materialHintSchema).max(12).optional(),
+});
+export const lessonJobPayload = z.union([
+  sequencedPayload.extend({ version: z.literal(5), publicCandidates: publicLessonSourcesSchema }),
+  sequencedPayload.extend({ version: z.literal(4) }),
+  payload.extend({ version: z.union([z.literal(2), z.literal(3)]).optional() }),
+]);
+
+async function lessonSequence(
+  ctx: ServiceContext,
+  projectId: string,
+  topics: (RouteNeighbor & { skillId: string })[],
+  index: number,
+  pinned: string | null | undefined,
+): Promise<LessonSequence | undefined> {
+  const previous = topics[index - 1];
+  const next = topics[index + 1];
+  if (!previous && !next) return;
+  const sequence: LessonSequence = {};
+  if (next) sequence.next = { title: next.title, exercise: next.exercise };
+  if (!previous) return sequence;
+  sequence.previous = { title: previous.title, exercise: previous.exercise };
+  // Null pins the absence of a published predecessor, including on a later retry.
+  if (pinned === null) return sequence;
+  const [row] = await ctx.db
+    .select({ id: lessons.id, content: lessons.content })
+    .from(lessons)
+    .where(
+      and(
+        eq(lessons.ownerId, ctx.ownerId),
+        eq(lessons.projectId, projectId),
+        eq(lessons.skillId, previous.skillId),
+        eq(lessons.source, { kind: 'skill', skillId: previous.skillId }),
+        pinned ? eq(lessons.id, pinned) : undefined,
+      ),
+    )
+    .orderBy(desc(lessons.createdAt), desc(lessons.id))
+    .limit(1);
+  if (pinned && !row) throw new AppError('not_found');
+  if (row) {
+    const course = lessonSchema.parse(row.content);
+    sequence.previous.lesson = {
+      id: row.id,
+      teaching: course.steps.map(({ title, body, narration, diagram }) => ({
+        title,
+        body,
+        narration,
+        diagram,
+      })),
+      questions: [
+        ...course.practice,
+        ...course.steps.flatMap((s) => (s.check ? [s.check] : [])),
+      ].map((q) => (q.kind === 'single_choice' ? [q.prompt, ...q.options].join('\n') : q.prompt)),
+    };
+  }
+  return sequence;
+}
 
 async function findingInput(
   ctx: ServiceContext,
@@ -71,45 +160,167 @@ async function findingInput(
   };
 }
 
-export async function resolveLesson(ctx: ServiceContext, projectId: string, source: LessonSource) {
+export async function resolveLesson(
+  ctx: ServiceContext,
+  projectId: string,
+  source: LessonSource,
+  inputVersion: 1 | 2 | 3 | 4 | 5 = 5,
+  previousLessonId?: string | null,
+  pinnedMaterials: MaterialHint[] | 'lookup' = 'lookup',
+  pinnedSources?: PublicLessonSources,
+) {
   const project = await readProject(ctx, projectId);
   if (!project) throw new AppError('not_found');
   const origin =
     source.kind === 'finding'
       ? await findingInput(ctx, projectId, source)
       : { skillId: source.skillId, taskId: null, feedback: null };
-  const role = await roleForProject(project);
-  const input = prepareLesson(
-    role,
-    await loadKnowledgeCards(role),
-    origin.skillId,
-    origin.feedback,
-  );
+  const snapshot = project.intakeSnapshot ? snapshotSchema.parse(project.intakeSnapshot) : null;
+  const curriculum =
+    snapshot && projectCurriculum(snapshot.plan, snapshot.bank, project.id, project.materialTopics);
+  const role = curriculum?.role ?? (await roleForProject(project, project.materialTopics));
+  const cards = pinnedSources ? [] : await loadKnowledgeCards(role);
+  const groups = curriculum?.areas ?? [personalTopicArea(role.roleId, project.materialTopics)];
+  // Adding an elective must not change the neighbors of an already requested core lesson.
+  const personal = source.kind === 'skill' && source.skillId.startsWith(role.roleId + '.personal.');
+  const topics = groups
+    .filter((a) => (personal ? a.areaId === 'personal' : a.areaId !== 'personal'))
+    .flatMap((a) => a.topics);
+  const index =
+    source.kind === 'skill' ? topics.findIndex((t) => t.skillId === origin.skillId) : -1;
+  const topic = topics[index];
+  const sequence =
+    topic && !personal && inputVersion >= 4
+      ? await lessonSequence(ctx, projectId, topics, index, previousLessonId)
+      : undefined;
+  let goal = inputVersion >= 3 ? project.intakeGoal?.trim() : undefined;
+  // Remove inline résumé and JD excerpts identified during intake from the learner's request.
+  for (const excerpt of [snapshot?.plan.resumeExcerpt, snapshot?.plan.jdExcerpt]) {
+    if (goal && excerpt) goal = goal.replaceAll(excerpt, '').trim();
+  }
+  const route = topic
+    ? {
+        ...topic,
+        learningGoal: personal ? topic.exercise : (snapshot?.plan.summary ?? role.name),
+        learnerGoal: goal,
+        sequence,
+        ...(personal && { selectedTopic: project.materialTopics[index] }),
+      }
+    : undefined;
+  let input = prepareLesson(role, cards, origin.skillId, origin.feedback, route);
   if (!input) throw new AppError('not_found');
-  const basis = createHash('sha256')
-    .update(
-      JSON.stringify([
-        projectId,
-        source,
-        role.version,
-        role.rubricVersion,
-        lessonPrompt.version,
-        generationParams('lesson.generate', 'json_object'),
-        input.materials,
-        input.retrieval,
-      ]),
-    )
-    .digest('hex');
-  return { input, basis, taskId: origin.taskId, roleVersion: role.version };
+  let publicCandidates = pinnedSources;
+  if (inputVersion === 5 && route && !pinnedSources) {
+    publicCandidates = await findPublicLessonSources(
+      role.roleId,
+      input.retrieval.query,
+      input.retrieval.skillIds.length ? input.retrieval.hits : [],
+    );
+    // The tutor establishes the judgment before seeing any candidate passages.
+    if (publicCandidates) input = prepareLesson(role, [], origin.skillId, origin.feedback, route)!;
+  }
+  const original =
+    inputVersion === 1 && route
+      ? prepareLesson(role, cards, origin.skillId, origin.feedback)
+      : input;
+  if (!original) throw new AppError('not_found');
+  const candidates =
+    pinnedMaterials === 'lookup'
+      ? source.kind === 'skill'
+        ? await materialCandidates(
+            ctx,
+            projectId,
+            [input.materials.skill, input.materials.exercise, ...input.materials.criteria].join(
+              ' ',
+            ),
+          )
+        : []
+      : pinnedMaterials;
+  const privateInputs = candidates.length ? [{ candidates, matcher: '1' }] : [];
+  const identifiers = [projectId, source, role.version, role.rubricVersion];
+  const digest = (parts: unknown[]) =>
+    createHash('sha256').update(JSON.stringify(parts)).digest('hex');
+  // V1 jobs predate route targets. Recompute their enqueue-time signature to authenticate the original inputs.
+  const basis = digest([
+    ...identifiers,
+    ...(publicCandidates
+      ? [
+          publicCandidates,
+          sourceSelectionPrompt.version,
+          generationParams('lesson.select_sources', 'json_object'),
+        ]
+      : []),
+    ...(input.materials.personalGoal ? [personalLessonVersion] : []),
+    ...(inputVersion === 1
+      ? ['5']
+      : [
+          ...(inputVersion === 2
+            ? ['8', '5', '5', '3']
+            : [
+                judgmentPrompt.version,
+                generationParams('lesson.plan', 'json_object'),
+                ...(inputVersion >= 4
+                  ? [
+                      choiceSolutionPrompt.version,
+                      generationParams('lesson.solve_choice', 'json_object'),
+                      choiceCheckPrompt.version,
+                      generationParams('lesson.check_choice', 'json_object'),
+                    ]
+                  : []),
+                transferPrompt.version,
+                generationParams('lesson.transfer', 'json_object'),
+                lessonPrompt.version,
+                lessonAuditPrompt.version,
+                lessonTimingAuditPrompt.version,
+                lessonRevisionPrompt.version,
+              ]),
+          generationParams('lesson.audit', 'json_object'),
+          generationParams('lesson.revise', 'json_object'),
+        ]),
+    generationParams('lesson.generate', 'json_object'),
+    original.materials,
+    original.retrieval,
+    ...privateInputs,
+  ]);
+  // An already authored draft can finish under a newer audit budget without silently switching its sources.
+  const sourceHash = digest([
+    ...identifiers,
+    input.materials,
+    input.retrieval,
+    ...privateInputs,
+    ...(publicCandidates ? [publicCandidates] : []),
+  ]);
+  return {
+    input,
+    basis,
+    sourceHash,
+    candidates,
+    publicCandidates,
+    previousLessonId: sequence?.previous?.lesson?.id ?? null,
+    taskId: origin.taskId,
+    roleVersion: role.version,
+  };
 }
 
 export async function requestLesson(ctx: ServiceContext, projectId: string, source: LessonSource) {
   source = lessonSourceSchema.parse(source);
-  const { basis } = await resolveLesson(ctx, projectId, source);
+  const { basis, sourceHash, previousLessonId, candidates, publicCandidates } = await resolveLesson(
+    ctx,
+    projectId,
+    source,
+  );
   const id = await enqueueJob(ctx, {
     type: lessonJobType,
     idempotencyKey: basis,
-    payload: { projectId, source, basis },
+    payload: {
+      projectId,
+      source,
+      basis,
+      ...(publicCandidates ? { version: 5, publicCandidates } : { version: 4 }),
+      sourceHash,
+      previousLessonId,
+      ...(candidates.length && { materialCandidates: candidates }),
+    },
     maxAttempts: 2,
   });
   await retryFailedJob(ctx, lessonJobType, id);
@@ -124,7 +335,13 @@ export async function readLesson(ctx: ServiceContext, projectId: string, id: str
     .where(
       and(eq(lessons.ownerId, ctx.ownerId), eq(lessons.projectId, projectId), eq(lessons.id, id)),
     );
-  return row ? { ...row, content: lessonSchema.parse(row.content) } : null;
+  return row
+    ? {
+        ...row,
+        content: lessonSchema.parse(row.content),
+        retrieval: lessonRetrievalSnapshotSchema.parse(row.retrieval),
+      }
+    : null;
 }
 
 export function remediationLessonIds(ctx: ServiceContext, projectId: string) {

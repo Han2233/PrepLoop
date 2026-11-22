@@ -66,7 +66,7 @@ export async function startInterview(ctx: ServiceContext, projectId: string, id:
   const existing = await readInterview(ctx, projectId, id);
   if (existing?.source === 'mock') return;
   if (existing) throw new AppError('not_found');
-  const role = await roleForProject(project);
+  const role = await roleForProject(project, project.materialTopics);
   const resumeId = project.currentResumeId,
     jdId = project.currentJdId;
   const basis =
@@ -93,7 +93,7 @@ export async function startInterview(ctx: ServiceContext, projectId: string, id:
       : [];
   const snapshot = project.intakeSnapshot ? snapshotSchema.parse(project.intakeSnapshot) : null;
   const initialTopics = snapshot
-    ? projectCurriculum(snapshot.plan, snapshot.bank, project.id)
+    ? projectCurriculum(snapshot.plan, snapshot.bank, project.id, project.materialTopics)
         .areas.map((area) => area.topics[0]!)
         .map((t) => ({ skillId: t.skillId, skillTitle: t.title, priority: 'high' as const }))
     : [];
@@ -102,7 +102,10 @@ export async function startInterview(ctx: ServiceContext, projectId: string, id:
     currentItems.length ? currentItems : initialTopics,
     settings.mainQuestionCount,
     parseInt(id.slice(0, 8), 16),
-  );
+  ).map((topic) => ({
+    ...topic,
+    skillIds: topic.skillIds.filter((s) => !s.startsWith(role.roleId + '.personal.')),
+  }));
   const state = advanceInterview(createInterviewState(role, topics, settings.maxFollowUps), {
     type: 'start',
   });
@@ -207,6 +210,7 @@ export async function interviewView(ctx: ServiceContext, projectId: string, id: 
     ended: !!row.endedAt,
     version: row.version,
     jobStatus: job?.status,
+    jobError: job?.lastError,
     failed: job?.status === 'failed' || job?.status === 'cancelled',
     turns,
   };

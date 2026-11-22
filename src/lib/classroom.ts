@@ -7,11 +7,13 @@ export const chatQuestion = z.strictObject({
   turnId: z.uuid(),
   stepId: lessonStepTarget.shape.stepId,
   question: z.string().trim().min(1).max(1600),
+  intent: z.literal('hint').optional(),
 });
 export type ChatQuestion = z.infer<typeof chatQuestion>;
 export const practiceSubmission = z.strictObject({
   attemptId: z.uuid(),
   itemIndex: z.int().min(0).max(3),
+  previousAttemptId: z.uuid().optional(),
   response: lessonResponse,
 });
 export type PracticeSubmission = z.infer<typeof practiceSubmission>;
@@ -38,8 +40,15 @@ export type PracticeAttempt = {
   itemIndex: number;
   response: string;
   isCorrect: boolean | null;
+  retrySuggested?: boolean;
+  previousAttemptId?: string | null;
   feedback: string;
 };
+
+// Older attempts already showed the solution. New first attempts can invite a retry instead.
+export function canShowSolution(attempts: readonly PracticeAttempt[]) {
+  return attempts.some((attempt) => !attempt.retrySuggested);
+}
 
 // The lesson body can also use adjacent references such as 资料[1][2].
 export function classroomCitationNumbers(text: string) {

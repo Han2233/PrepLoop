@@ -1,4 +1,4 @@
-import { and, desc, eq, sql } from 'drizzle-orm';
+import { and, desc, eq, isNull, sql } from 'drizzle-orm';
 import {
   classroomCitationNumbers,
   chatQuestion,
@@ -8,10 +8,12 @@ import {
   type ChatQuestion,
   type CourseTarget,
   type PracticeSubmission,
+  type PracticeAttempt,
 } from '../../lib/classroom';
 import { courseSources, practiceFeedback, tutorReply } from '../agents/tutor/classroom';
 import { projectScope } from '../db/repositories/projects';
 import {
+  lessonStepAnswers,
   lessonMessages,
   lessons,
   practiceAttempts,
@@ -20,6 +22,7 @@ import {
 } from '../db/schema';
 import { AppError } from '../errors';
 import type { ServiceContext } from './context';
+import { requireAccountModelAccess } from './deepseek-keys';
 import { readLesson } from './lessons';
 
 async function requireCourse(ctx: ServiceContext, target: CourseTarget) {
@@ -38,6 +41,9 @@ const messageFields = {
 const attemptFields = {
   attemptId: practiceAttempts.attemptId,
   itemIndex: practiceAttempts.itemIndex,
+  stepId: practiceAttempts.stepId,
+  previousAttemptId: practiceAttempts.previousAttemptId,
+  retrySuggested: practiceAttempts.retrySuggested,
   response: practiceAttempts.response,
   isCorrect: practiceAttempts.isCorrect,
   feedback: practiceAttempts.feedback,
@@ -81,7 +87,16 @@ export async function classroomRecords(
       .where(completionScope(ctx.ownerId, target))
       .limit(1),
   ]);
-  return { chat, attempts, completed: completion.length > 0 };
+  const stepAttempts: Record<string, PracticeAttempt[]> = Object.create(null);
+  for (const attempt of attempts) {
+    if (attempt.stepId !== null) (stepAttempts[attempt.stepId] ??= []).push(attempt);
+  }
+  return {
+    chat,
+    attempts: attempts.filter((attempt) => attempt.stepId === null),
+    stepAttempts,
+    completed: completion.length > 0,
+  };
 }
 
 export async function projectLessons(ctx: ServiceContext, projectId: string) {
@@ -99,7 +114,11 @@ export async function projectLessons(ctx: ServiceContext, projectId: string) {
       ),
       attempts: ctx.db.$count(
         practiceAttempts,
-        and(eq(practiceAttempts.ownerId, ctx.ownerId), eq(practiceAttempts.lessonId, lessons.id)),
+        and(
+          eq(practiceAttempts.ownerId, ctx.ownerId),
+          eq(practiceAttempts.lessonId, lessons.id),
+          isNull(practiceAttempts.stepId),
+        ),
       ),
     })
     .from(lessons)
@@ -135,44 +154,94 @@ export async function savePractice(
   const course = await requireCourse(ctx, target);
   const input = practiceSubmission.safeParse(submission);
   if (!input.success) throw new AppError('validation');
-  const { attemptId, itemIndex, response } = input.data;
-  const item = course.content.practice[itemIndex];
-  if (!item || (item.kind === 'single_choice' && !item.options.includes(response)))
+  return saveCourseAttempt(ctx, course, input.data, null);
+}
+
+// The course was read through the current owner and project before either caller reaches here.
+export async function saveCourseAttempt(
+  ctx: ServiceContext,
+  course: NonNullable<Awaited<ReturnType<typeof readLesson>>>,
+  input: PracticeSubmission,
+  stepId: string | null,
+) {
+  if (course.ownerId !== ctx.ownerId) throw new AppError('not_found');
+  const { attemptId, itemIndex, response, previousAttemptId } = input;
+  const item =
+    stepId === null ? course.content.practice[itemIndex] : course.content.steps[itemIndex]?.check;
+  if (
+    !item ||
+    (stepId !== null && course.content.steps[itemIndex]?.id !== stepId) ||
+    (item.kind === 'single_choice' && !item.options.includes(response))
+  )
     throw new AppError('validation');
-  const scope = and(
-    eq(practiceAttempts.ownerId, ctx.ownerId),
-    eq(practiceAttempts.lessonId, course.id),
-    eq(practiceAttempts.attemptId, attemptId),
-  );
+  const scope = (id: string) =>
+    and(
+      eq(practiceAttempts.ownerId, ctx.ownerId),
+      eq(practiceAttempts.lessonId, course.id),
+      eq(practiceAttempts.attemptId, id),
+    );
   async function existing() {
-    const [row] = await ctx.db.select(attemptFields).from(practiceAttempts).where(scope);
-    if (row && (row.itemIndex !== itemIndex || row.response !== response))
+    const [row] = await ctx.db.select(attemptFields).from(practiceAttempts).where(scope(attemptId));
+    if (
+      row &&
+      (row.stepId !== stepId ||
+        row.itemIndex !== itemIndex ||
+        row.response !== response ||
+        row.previousAttemptId !== (previousAttemptId ?? null))
+    )
       throw new AppError('conflict');
     return row;
   }
-  const previous = await existing();
-  if (previous) return previous;
+  const stored = await existing();
+  if (stored) return stored;
+  const [previous] = previousAttemptId
+    ? await ctx.db.select(attemptFields).from(practiceAttempts).where(scope(previousAttemptId))
+    : [];
+  // The retry must refer to a hint the server actually gave for this learner and question.
+  if (
+    previousAttemptId &&
+    (!previous ||
+      !previous.retrySuggested ||
+      previous.itemIndex !== itemIndex ||
+      previous.stepId !== stepId ||
+      previous.response === response)
+  )
+    throw new AppError('validation');
   const result = await practiceFeedback(
     { ...ctx, related: { type: 'practice_attempt', id: attemptId } },
     course,
     item,
     response,
+    previous && { response: previous.response, feedback: previous.feedback },
   );
-  const [saved] = await ctx.db
-    .insert(practiceAttempts)
-    .values({
-      ownerId: ctx.ownerId,
-      lessonId: course.id,
-      attemptId,
-      itemIndex,
-      response,
-      ...result,
-    })
-    .onConflictDoNothing()
-    .returning(attemptFields);
-  const row = saved ?? (await existing());
-  if (!row) throw new AppError('conflict');
-  return row;
+  const row = await ctx.db.transaction(async (tx) => {
+    const [saved] = await tx
+      .insert(practiceAttempts)
+      .values({
+        ownerId: ctx.ownerId,
+        lessonId: course.id,
+        stepId,
+        itemIndex,
+        attemptId,
+        previousAttemptId,
+        response,
+        ...result,
+      })
+      .onConflictDoNothing()
+      .returning(attemptFields);
+    if (saved && stepId !== null)
+      await tx
+        .insert(lessonStepAnswers)
+        .values({ ownerId: ctx.ownerId, lessonId: course.id, stepId, response })
+        .onConflictDoUpdate({
+          target: [lessonStepAnswers.ownerId, lessonStepAnswers.lessonId, lessonStepAnswers.stepId],
+          set: { response },
+        });
+    return saved;
+  });
+  const saved = row ?? (await existing());
+  if (!saved) throw new AppError('conflict');
+  return saved;
 }
 
 export async function askInClass(
@@ -211,8 +280,9 @@ export async function askInClass(
         controller.close();
       },
     });
+  await requireAccountModelAccess(ctx);
   const history = await messages(ctx, course.id, 12);
-  const stream = reply(
+  const stream = await reply(
     { ...ctx, related: { type: 'lesson_turn', id: turnId } },
     course,
     history,

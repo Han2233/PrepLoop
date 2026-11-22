@@ -3,7 +3,9 @@ import type { DocumentKind } from '../../../lib/project-documents';
 
 export interface InterviewMaterials {
   roleName: string;
+  personalAngles?: string[];
   focus: string;
+  round: { number: number; total: number };
   documents: Record<DocumentKind, string>;
   history: { mainIndex: number; followUpIndex: number; question: string; answer: string | null }[];
   criteria: { criterionId: string; description: string }[];

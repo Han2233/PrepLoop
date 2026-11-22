@@ -61,7 +61,7 @@ export async function reviewJob(
   revisionId?: string,
 ) {
   const [job] = await ctx.db
-    .select({ id: jobs.id, status: jobs.status })
+    .select({ id: jobs.id, status: jobs.status, lastError: jobs.lastError })
     .from(jobs)
     .where(
       and(

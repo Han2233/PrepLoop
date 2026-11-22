@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { isSignUpOpen, parseEnv, requireAuthSettings, requireDatabaseUrl } from './env';
+import {
+  hasStandaloneDeepSeekKey,
+  isSignUpOpen,
+  parseEnv,
+  requireAuthSettings,
+  requireDatabaseUrl,
+} from './env';
 
 describe('parseEnv', () => {
   it('accepts the blank optional model key from .env.example in fake mode', () => {
@@ -29,11 +35,14 @@ describe('parseEnv', () => {
     expect(() => parseEnv({ AI_PROVIDER: 'openai' })).toThrow(/AI_PROVIDER/);
   });
 
-  it('requires an API key when DeepSeek is selected', () => {
-    expect(() => parseEnv({ AI_PROVIDER: 'deepseek' })).toThrow(/DEEPSEEK_API_KEY/);
-    expect(parseEnv({ AI_PROVIDER: 'deepseek', DEEPSEEK_API_KEY: 'sk-test' }).AI_PROVIDER).toBe(
-      'deepseek',
-    );
+  it('runs the website with personal DeepSeek keys and no process API key', () => {
+    expect(parseEnv({ AI_PROVIDER: 'deepseek' }).DEEPSEEK_API_KEY).toBeUndefined();
+    expect(hasStandaloneDeepSeekKey(parseEnv({ AI_PROVIDER: 'deepseek' }))).toBe(false);
+    expect(
+      hasStandaloneDeepSeekKey(
+        parseEnv({ AI_PROVIDER: 'deepseek', DEEPSEEK_API_KEY: 'fixture-standalone' }),
+      ),
+    ).toBe(true);
   });
 });
 

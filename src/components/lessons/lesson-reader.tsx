@@ -8,20 +8,23 @@ import { Button } from '../ui/button';
 import { Card } from '../ui/card';
 
 type Chapter = { id: string; title: string };
-function stepUrl(id: string, anchor = 'lesson-step') {
-  return '?step=' + encodeURIComponent(id) + '#' + anchor;
+function stepUrl(id: string, anchor = 'lesson-step', explain = false) {
+  const reveal = explain ? '&explain=1' : '';
+  return '?step=' + encodeURIComponent(id) + reveal + '#' + anchor;
 }
 export function LessonReader({
   chapters,
   at,
-  firstDiagram,
+  diagramStepId,
+  practiceEnabled,
   panel,
   sources,
   chat,
 }: {
   chapters: Chapter[];
   at: number;
-  firstDiagram?: string;
+  diagramStepId?: string;
+  practiceEnabled: boolean;
   panel: ReactNode;
   sources: ReactNode;
   chat?: ReactNode;
@@ -29,12 +32,18 @@ export function LessonReader({
   useEffect(() => {
     // Keep the diagram and practice bookmarks from the original single-page reader.
     const url = new URL(window.location.href);
-    if (url.searchParams.has('step')) return;
-    if (url.hash === '#practice') window.location.replace(stepUrl('practice', 'practice'));
-    if (url.hash === '#lesson-diagram' && firstDiagram)
-      window.location.replace(stepUrl(firstDiagram, 'lesson-diagram'));
-  }, [firstDiagram]);
+    if (url.hash === '#practice' && !url.searchParams.has('step'))
+      window.location.replace(stepUrl('practice', 'practice'));
+    if (
+      url.hash === '#lesson-diagram' &&
+      diagramStepId &&
+      (url.searchParams.get('step') !== diagramStepId ||
+        (practiceEnabled && !url.searchParams.has('explain')))
+    )
+      window.location.replace(stepUrl(diagramStepId, 'lesson-diagram', practiceEnabled));
+  }, [diagramStepId, practiceEnabled]);
   const current = chapters[at]!;
+  const stepCount = chapters.filter((chapter) => chapter.id !== 'practice').length;
   const previous = chapters[at - 1];
   const next = chapters[at + 1];
   return (
@@ -55,9 +64,10 @@ export function LessonReader({
             </option>
           ))}
         </select>
-        {firstDiagram && (
+        {diagramStepId && (
           <Link
-            href={stepUrl(firstDiagram, 'lesson-diagram')}
+            href={stepUrl(diagramStepId, 'lesson-diagram', practiceEnabled)}
+            prefetch={false}
             className="text-primary-soft-foreground inline-flex min-h-6 shrink-0 items-center gap-1"
           >
             <BookOpen aria-hidden className="size-4" />
@@ -75,8 +85,8 @@ export function LessonReader({
           <header className="grid gap-1">
             <p className="text-caption text-muted-foreground">
               {current.id === 'practice'
-                ? '课后练习'
-                : '第 ' + (at + 1) + ' 步 · 共 ' + (chapters.length - 1) + ' 步'}
+                ? '课程结尾'
+                : '第 ' + (at + 1) + ' 步 · 共 ' + stepCount + ' 步'}
             </p>
             <h2 className="text-heading scroll-mt-5 font-semibold">{current.title}</h2>
           </header>
@@ -96,7 +106,7 @@ export function LessonReader({
             {next && (
               <Button asChild size="sm" className="ml-auto">
                 <Link href={stepUrl(next.id)}>
-                  {at === chapters.length - 2 ? '进入课后练习' : '下一步'}
+                  {next.id === 'practice' ? '进入课后练习' : '下一步'}
                   <ArrowRight aria-hidden />
                 </Link>
               </Button>
@@ -132,9 +142,10 @@ export function LessonReader({
             </Link>
           ))}
         </nav>
-        {firstDiagram && (
+        {diagramStepId && (
           <Link
-            href={stepUrl(firstDiagram, 'lesson-diagram')}
+            href={stepUrl(diagramStepId, 'lesson-diagram', practiceEnabled)}
+            prefetch={false}
             className="text-meta text-primary-soft-foreground inline-flex min-h-6 w-fit items-center gap-2"
           >
             <BookOpen aria-hidden className="size-4" />

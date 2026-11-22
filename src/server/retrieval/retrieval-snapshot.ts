@@ -28,28 +28,44 @@ const hitSchema = cardMetadataSchema
   });
 export type RetrievalHit = z.output<typeof hitSchema>;
 
-export const retrievalSnapshotSchema = z
-  .strictObject({
-    method: z.literal(retrievalDefaults.method),
-    roleId: roleIdSchema,
-    query: z.string(),
-    skillIds,
-    limit,
-    hits: z.array(hitSchema),
-  })
-  .superRefine((snapshot, ctx) => {
-    if (snapshot.hits.length > snapshot.limit)
-      ctx.addIssue({ code: 'custom', path: ['hits'], message: '段落数超过检索上限' });
-    const seen = new Set<string>();
-    snapshot.hits.forEach((hit, index) => {
-      if (!hit.cardId.startsWith('card.' + snapshot.roleId + '.') || seen.has(hit.passageId)) {
-        ctx.addIssue({
-          code: 'custom',
-          path: ['hits', index, 'passageId'],
-          message: '检索段落重复或不属于当前岗位',
-        });
-      }
-      seen.add(hit.passageId);
-    });
-  });
+const snapshot = z.strictObject({
+  method: z.literal(retrievalDefaults.method),
+  roleId: roleIdSchema,
+  query: z.string(),
+  skillIds,
+  limit,
+  hits: z.array(hitSchema),
+});
+
+function validateHits(hits: RetrievalHit[], limit: number, roles: string[], ctx: z.RefinementCtx) {
+  if (hits.length > limit)
+    ctx.addIssue({ code: 'custom', path: ['hits'], message: '段落数超过检索上限' });
+  const seen = new Set<string>();
+  for (const [index, hit] of hits.entries()) {
+    if (!roles.includes(hit.cardId.split('.')[1]!) || seen.has(hit.passageId))
+      ctx.addIssue({
+        code: 'custom',
+        path: ['hits', index, 'passageId'],
+        message: '检索段落重复或超出资料库范围',
+      });
+    seen.add(hit.passageId);
+  }
+}
+
+export const retrievalSnapshotSchema = snapshot.superRefine((s, ctx) =>
+  validateHits(s.hits, s.limit, [s.roleId], ctx),
+);
 export type RetrievalSnapshot = z.output<typeof retrievalSnapshotSchema>;
+
+export const publicLessonSourcesSchema = snapshot
+  .extend({
+    method: z.literal('lesson-bm25-v2'),
+    sourceRoleIds: z.array(roleIdSchema).refine((ids) => new Set(ids).size === ids.length),
+  })
+  .superRefine((s, ctx) => validateHits(s.hits, s.limit, s.sourceRoleIds, ctx));
+export type PublicLessonSources = z.output<typeof publicLessonSourcesSchema>;
+export const lessonRetrievalSnapshotSchema = z.union([
+  retrievalSnapshotSchema,
+  publicLessonSourcesSchema,
+]);
+export type LessonRetrievalSnapshot = z.output<typeof lessonRetrievalSnapshotSchema>;

@@ -1,3 +1,4 @@
+import { materialHintSchema, type MaterialHint } from '../../lib/personal-materials';
 import { z } from 'zod';
 import { intakePlanSchema, type IntakePlan } from '../agents/planner/intake';
 import { roleConfigSchema, type RoleConfig } from '../content/role-config';
@@ -19,8 +20,34 @@ export const snapshotSchema = z.strictObject({
   bank: roleConfigSchema.nullable(),
   promptRef: z.string(),
   model: z.string(),
+  matching: z.strictObject({ model: z.string(), promptRef: z.string() }).optional(),
 });
-export function projectCurriculum(plan: IntakePlan, bank: RoleConfig | null, projectId: string) {
+export function personalTopicArea(roleId: string, selected: MaterialHint[]) {
+  return {
+    title: '我加入的考点',
+    areaId: 'personal',
+    topics: z
+      .array(materialHintSchema)
+      .parse(selected)
+      .map((h) => ({
+        skillId: roleId + '.personal.t' + h.itemId.replaceAll('-', ''),
+        title: h.focus,
+        exercise: h.focus,
+        criteria: [
+          '说明哪些信息在什么条件下会改变这个判断',
+          '用这些信息解释能确定的结果。涉及几个步骤时，说清每个条件在哪一步起作用',
+        ],
+        catalogSkill: null,
+      })),
+  };
+}
+
+export function projectCurriculum(
+  plan: IntakePlan,
+  bank: RoleConfig | null,
+  projectId: string,
+  selected: MaterialHint[] = [],
+) {
   const roleId = bank?.roleId ?? 'open';
   const version = 'plan-' + projectId;
   const areas = plan.areas.map((area, i) => ({
@@ -31,6 +58,7 @@ export function projectCurriculum(plan: IntakePlan, bank: RoleConfig | null, pro
       skillId: t.catalogSkill ?? roleId + '.practice' + (i + 1) + '.topic' + (j + 1),
     })),
   }));
+  if (selected.length) areas.push(personalTopicArea(roleId, selected));
   const role: RoleConfig = {
     roleId,
     name: plan.roleName,
@@ -78,13 +106,35 @@ export function projectCurriculum(plan: IntakePlan, bank: RoleConfig | null, pro
   return { role, areas };
 }
 type Project = NonNullable<Awaited<ReturnType<typeof readProject>>>;
-export function roleForProject(project: Project) {
+export async function roleForProject(
+  project: Project,
+  selected: MaterialHint[] = [],
+): Promise<RoleConfig> {
   if (project.intakeSnapshot) {
     const { plan, bank } = snapshotSchema.parse(project.intakeSnapshot);
-    return projectCurriculum(plan, bank, project.id).role;
+    return projectCurriculum(plan, bank, project.id, selected).role;
   }
   if (project.intakeGoal !== null) throw new AppError('role_unavailable');
-  return loadRoleConfig(project.roleId);
+  const role = await loadRoleConfig(project.roleId);
+  if (!selected.length) return role;
+  const area = personalTopicArea(role.roleId, selected);
+  return {
+    ...role,
+    skills: [
+      ...role.skills,
+      { ...area, topics: area.topics.map(({ title, skillId }) => ({ title, skillId })) },
+    ],
+    criteria: [
+      ...role.criteria,
+      ...area.topics.flatMap((t) =>
+        t.criteria.map((description, i) => ({
+          skillId: t.skillId,
+          criterionId: t.skillId + '.check' + (i + 1),
+          description,
+        })),
+      ),
+    ],
+  };
 }
 export async function readProjectRole(ctx: ServiceContext, id: string) {
   const project = await readProject(ctx, id);

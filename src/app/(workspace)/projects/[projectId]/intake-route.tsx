@@ -1,3 +1,4 @@
+import type { MaterialHint } from '@/lib/personal-materials';
 import { Activity, Waypoints, ChevronDown } from 'lucide-react';
 import Link from 'next/link';
 import { StartLesson } from '@/components/lessons/start-lesson';
@@ -32,6 +33,7 @@ export function Planning({
         <JobProgress
           status="failed"
           step="生成未完成"
+          errorCode={job?.lastError}
           reason="目标和资料已保存，可以从这里重试。"
           action={
             <form action={retryPreparationIntake.bind(null, id)}>
@@ -54,9 +56,22 @@ export function Planning({
   );
 }
 
-export function GeneratedRoute({ projectId, snapshot }: { projectId: string; snapshot: unknown }) {
-  const { plan, bank } = snapshotSchema.parse(snapshot);
-  const { areas } = projectCurriculum(plan, bank, projectId);
+export function GeneratedRoute({
+  projectId,
+  snapshot,
+  personalTopics = [],
+}: {
+  projectId: string;
+  snapshot: unknown;
+  personalTopics?: MaterialHint[];
+}) {
+  const { plan, bank, matching } = snapshotSchema.parse(snapshot);
+  const source = bank
+    ? matching
+      ? '先按目标规划，再匹配' + bank.name + '资料'
+      : '参考' + bank.name + '题库'
+    : '由 AI 按目标独立规划';
+  const { areas } = projectCurriculum(plan, bank, projectId, personalTopics);
   return (
     <section
       id="preparation"
@@ -70,13 +85,16 @@ export function GeneratedRoute({ projectId, snapshot }: { projectId: string; sna
         </h2>
         <p className="text-meta text-muted-foreground">{plan.summary}</p>
         <p className="text-caption text-subtle-foreground">
-          {areas.length} 个方向 · {areas.reduce((n, a) => n + a.topics.length, 0)} 项技能 ·{' '}
-          {bank ? '参考' + bank.name + '题库' : '由 AI 按目标独立规划'}
+          {areas.length} 个方向 · {areas.reduce((n, a) => n + a.topics.length, 0)} 项技能 · {source}
         </p>
       </header>
       <ol className="grid gap-0">
         {areas.map((a, i) => (
-          <li key={a.areaId} className="grid grid-cols-[2rem_minmax(0,1fr)] gap-2 sm:gap-4">
+          <li
+            key={a.areaId}
+            id={a.areaId === 'personal' ? 'personal-topics' : undefined}
+            className="grid grid-cols-[2rem_minmax(0,1fr)] gap-2 sm:gap-4"
+          >
             <div aria-hidden className="flex flex-col items-center">
               <span className="bg-primary-soft text-primary-soft-foreground text-meta grid size-8 place-items-center rounded-full font-semibold">
                 {i + 1}
@@ -100,11 +118,16 @@ export function GeneratedRoute({ projectId, snapshot }: { projectId: string; sna
                   </summary>
                   <div className="grid gap-2 py-2">
                     <p className="text-body text-muted-foreground">{t.exercise}</p>
-                    <ul className="text-meta text-muted-foreground list-disc space-y-1 pl-5">
-                      {t.criteria.map((c, k) => (
-                        <li key={k}>{c}</li>
-                      ))}
-                    </ul>
+                    <details className="text-meta text-muted-foreground">
+                      <summary className="w-fit cursor-pointer">
+                        查看评价要点（可能含参考答案）
+                      </summary>
+                      <ul className="mt-2 list-disc space-y-1 pl-5">
+                        {t.criteria.map((c, k) => (
+                          <li key={k}>{c}</li>
+                        ))}
+                      </ul>
+                    </details>
                     <div className="flex flex-wrap items-center gap-3">
                       <StartLesson
                         projectId={projectId}

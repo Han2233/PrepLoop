@@ -1,6 +1,7 @@
 import { CircleAlert, CircleCheck, CircleDashed, CirclePause, CircleX, Clock3 } from 'lucide-react';
 import type { ReactNode } from 'react';
 import type { JobStatus } from '@/lib/job-status';
+import { personalKeyErrorMessage } from '@/lib/deepseek-key';
 import { Badge } from '../ui/badge';
 
 const states = {
@@ -11,7 +12,7 @@ const states = {
   failed: { label: '失败', icon: CircleAlert },
   cancelled: { label: '已取消', icon: CircleX },
 } satisfies Record<JobStatus, { label: string; icon: typeof Clock3 }>;
-type Props = { step: string } & (
+type Props = { step: string; errorCode?: string | null } & (
   | { status: 'failed'; reason: string; action: ReactNode }
   | { status: Exclude<JobStatus, 'failed'>; action?: ReactNode; reason?: never }
 );
@@ -20,7 +21,7 @@ export function jobStatusLabel(status: JobStatus) {
   return states[status].label;
 }
 
-export function JobProgress({ status, step, reason, action }: Props) {
+export function JobProgress({ status, step, reason, errorCode, action }: Props) {
   const { icon: Icon, label } = states[status];
   return (
     <div className="grid justify-items-start gap-2">
@@ -31,7 +32,11 @@ export function JobProgress({ status, step, reason, action }: Props) {
         </Badge>
         <span className="text-meta">{step}</span>
       </div>
-      {reason && <p className="text-meta text-error-foreground">{reason}</p>}
+      {reason && (
+        <p className="text-meta text-error-foreground">
+          {personalKeyErrorMessage(errorCode) ?? reason}
+        </p>
+      )}
       {(status === 'queued' || status === 'running') && (
         <p className="text-caption text-muted-foreground">关闭页面后，任务会继续处理。</p>
       )}

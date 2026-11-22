@@ -11,8 +11,10 @@ export function StepNarration({ target }: { target: LessonStepTarget }) {
   return (
     <div className="grid justify-items-start gap-1">
       <Button
+        type="button"
         size="sm"
         variant="secondary"
+        aria-pressed={active}
         onClick={() => (active ? stop() : play(narrationUrl({ kind: 'lesson', ...target })))}
       >
         {active ? <Square aria-hidden /> : <Volume2 aria-hidden />}

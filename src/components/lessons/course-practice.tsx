@@ -2,7 +2,8 @@
 
 import { Check, ChevronDown } from 'lucide-react';
 import { useActionState, useId, useRef, useState } from 'react';
-import type { PracticeItem } from '@/lib/lesson';
+import Link from 'next/link';
+import type { PresentedQuestion } from './question-presentation';
 import type { PracticeAttempt, PracticeSubmission } from '@/lib/classroom';
 import { Button } from '../ui/button';
 
@@ -13,33 +14,33 @@ export function CoursePractice({
   attempts,
   submit,
 }: {
-  question: PracticeItem;
+  question: PresentedQuestion;
   itemIndex: number;
   attempts: PracticeAttempt[];
   submit: (input: PracticeSubmission) => Promise<Result>;
 }) {
   const id = useId();
-  const [draft, setDraft] = useState('');
+  const [latest, ...earlier] = attempts;
+  const previousAttemptId = latest?.retrySuggested ? latest.attemptId : undefined;
+  const [draft, setDraft] = useState(latest?.retrySuggested ? latest.response : '');
   const retry = useRef<PracticeSubmission | null>(null);
   const [result, action, pending] = useActionState(async () => {
     const response = draft.trim();
     const input =
-      retry.current?.response === response
+      retry.current?.response === response && retry.current.previousAttemptId === previousAttemptId
         ? retry.current
-        : { attemptId: crypto.randomUUID(), itemIndex, response };
+        : { attemptId: crypto.randomUUID(), itemIndex, previousAttemptId, response };
     retry.current = input;
     try {
       const saved = await submit(input);
       if (saved.saved) {
         retry.current = null;
-        setDraft('');
       }
       return saved;
     } catch {
       return { error: '未能确认保存，可以再次提交。' };
     }
   }, {} as Result);
-  const [latest, ...earlier] = attempts;
   return (
     <section className="border-border-subtle grid gap-3 border-t pt-4">
       <form action={action} className="grid gap-3">
@@ -85,9 +86,15 @@ export function CoursePractice({
           size="sm"
           type="submit"
           className="justify-self-start"
-          disabled={pending || !draft.trim()}
+          disabled={pending || !draft.trim() || draft.trim() === latest?.response}
         >
-          {pending ? '正在生成反馈…' : latest ? '再次提交' : '提交练习'}
+          {pending
+            ? '正在看你的回答…'
+            : latest?.retrySuggested
+              ? '再试一次'
+              : latest
+                ? '再次提交'
+                : '提交练习'}
         </Button>
       </form>
       {result.error && (
@@ -113,14 +120,26 @@ export function CoursePractice({
           </div>
         </details>
       )}
-      <details className="group text-meta">
-        <summary className="text-primary-soft-foreground flex w-fit cursor-pointer list-none items-center gap-1 py-1 font-medium">
+      {question.solution ? (
+        <section
+          id={'practice-answer-' + (itemIndex + 1)}
+          className="text-meta grid scroll-mt-4 gap-2"
+        >
+          <h3 className="font-medium">参考答案与解析</h3>
+          <p className="whitespace-pre-line">{question.solution.answer}</p>
+          <p className="text-muted-foreground whitespace-pre-line">
+            {question.solution.explanation}
+          </p>
+        </section>
+      ) : (
+        <Link
+          className="text-meta text-primary-soft-foreground w-fit py-1 font-medium underline underline-offset-2"
+          href={'?step=practice&answer=' + (itemIndex + 1) + '#practice-answer-' + (itemIndex + 1)}
+          prefetch={false}
+        >
           查看参考答案与解析
-          <ChevronDown aria-hidden className="size-4 group-open:rotate-180" />
-        </summary>
-        <p className="mt-2 whitespace-pre-line">{question.answer}</p>
-        <p className="text-muted-foreground mt-2 whitespace-pre-line">{question.explanation}</p>
-      </details>
+        </Link>
+      )}
     </section>
   );
 }
@@ -130,11 +149,13 @@ function AttemptView({ attempt }: { attempt: PracticeAttempt }) {
       <p className="text-caption text-muted-foreground">我的作答</p>
       <p className="text-body wrap-anywhere whitespace-pre-line">{attempt.response}</p>
       <p className="text-meta font-semibold">
-        {attempt.isCorrect === null
-          ? '练习反馈'
-          : attempt.isCorrect
-            ? '选择正确'
-            : '再看看这个条件'}
+        {attempt.retrySuggested
+          ? '给你一个提示'
+          : attempt.isCorrect === null
+            ? '练习反馈'
+            : attempt.isCorrect
+              ? '选择正确'
+              : '再看看这个条件'}
       </p>
       <p className="text-body wrap-anywhere whitespace-pre-line">{attempt.feedback}</p>
     </div>

@@ -51,6 +51,10 @@ it('runs a novel question outside the resume, two grounded follow-ups, a forced 
     ],
   });
   let state = await step(start());
+  expect(JSON.parse(calls.mock.calls[0]![0].messages[0]!.content).round).toEqual({
+    number: 1,
+    total: 2,
+  });
   for (let i = 0; i < 3; i++) {
     state = advanceInterview(state, { type: 'answer', text: '我会使用请求标识。' });
     state = await step(state);
@@ -62,6 +66,10 @@ it('runs a novel question outside the resume, two grounded follow-ups, a forced 
     '重试时怎样使用同一个标识？',
     second.question,
   ]);
+  expect(JSON.parse(calls.mock.calls.at(-1)![0].messages[0]!.content).round).toEqual({
+    number: 2,
+    total: 2,
+  });
   expect(state.turns[2]?.decision).toMatchObject({
     proposal: null,
     call: null,

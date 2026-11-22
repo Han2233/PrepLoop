@@ -1,29 +1,66 @@
-import { LogOut, Mail } from 'lucide-react';
+import Link from 'next/link';
+import { LibraryBig, LogOut, Mail } from 'lucide-react';
 import { notFound } from 'next/navigation';
 import { SubmitButton } from '@/components/common/submit-button';
 import { Card } from '@/components/ui/card';
 import { requireOwner } from '@/server/next/auth';
+import { personalDeepSeekKeySuffix } from '@/server/services/deepseek-keys';
+import { DeepSeekKeyForm } from '@/components/account/deepseek-key-form';
 import {
   getAccountProfile,
   getInterviewSettings,
+  getLessonPracticePreference,
   getNarrationSettings,
 } from '@/server/services/account';
 import { InterviewSettingsForm } from '@/components/interviews/settings-form';
 import { NarrationSettingsForm } from '@/components/interviews/narration-settings';
-import { updateInterviewSettings, updateNarrationSettings } from './actions';
+import {
+  updateDeepSeekKey,
+  updateInterviewSettings,
+  updateLessonPracticePreference,
+  updateNarrationSettings,
+} from './actions';
+import { PracticeSwitch } from '@/components/lessons/practice-switch';
 import { logout } from '@/app/(auth)/actions';
 
 export default async function AccountPage() {
   const ctx = await requireOwner();
-  const [profile, settings, narration] = await Promise.all([
+  const [profile, settings, narration, lessonPracticeEnabled, keySuffix] = await Promise.all([
     getAccountProfile(ctx, ctx.ownerId),
     getInterviewSettings(ctx),
     getNarrationSettings(ctx),
+    getLessonPracticePreference(ctx),
+    personalDeepSeekKeySuffix(ctx),
   ]);
   if (!profile) notFound();
   return (
     <>
       <h1 className="text-heading font-semibold">我的账户</h1>
+      <DeepSeekKeyForm suffix={keySuffix} action={updateDeepSeekKey} />
+      <Card className="grid max-w-2xl gap-2">
+        <h2 className="text-title font-semibold">
+          <Link
+            href="/account/materials"
+            className="text-primary inline-flex items-center gap-2 hover:underline"
+          >
+            <LibraryBig aria-hidden className="size-5" />
+            补充我的题库
+          </Link>
+        </h2>
+        <p className="text-meta text-muted-foreground">
+          上传面经或学习资料，让 DeepSeek 整理成自己的练习考点。
+        </p>
+      </Card>
+      <Card className="grid max-w-2xl gap-3">
+        <h2 className="text-title font-semibold">短课设置</h2>
+        <p className="text-meta text-muted-foreground">
+          平时直接看图听讲。想边学边练时，打开课堂练习。这个选择适用于所有短课。
+        </p>
+        <PracticeSwitch
+          enabled={lessonPracticeEnabled}
+          action={updateLessonPracticePreference.bind(null, null)}
+        />
+      </Card>
       <Card id="interview-settings" className="grid max-w-2xl scroll-mt-4 gap-4">
         <header className="grid gap-1">
           <h2 className="text-title font-semibold">面试设置</h2>

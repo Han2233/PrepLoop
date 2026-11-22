@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { answer, end, retry, retryInterviewReview } from '@/app/(workspace)/interviews/actions';
 import { JobProgress } from '@/components/common/job-progress';
+import { personalKeyErrorMessage } from '@/lib/deepseek-key';
 import { RefreshWhilePending } from '@/components/common/refresh-while-pending';
 import { SubmitButton } from '@/components/common/submit-button';
 import { getNarrationSettings } from '@/server/services/account';
@@ -58,7 +59,8 @@ export default async function InterviewPage({
               {view.reviewId
                 ? '复盘已完成，可以逐题查看反馈和回答原话。'
                 : reviewFailed
-                  ? '复盘生成失败，你的回答已保存。'
+                  ? (personalKeyErrorMessage(view.reviewJob?.lastError) ??
+                    '复盘生成失败，你的回答已保存。')
                   : count
                     ? '问答记录已保存，已加入复盘队列。'
                     : '本场未作答。你可以回到项目重新开始。'}
@@ -155,6 +157,7 @@ export default async function InterviewPage({
                 <JobProgress
                   status="failed"
                   step="准备下一题"
+                  errorCode={view.jobError}
                   reason="生成问题时遇到了问题，已提交的回答已保存。"
                   action={
                     <form action={retry.bind(null, projectId, id, view.version)}>

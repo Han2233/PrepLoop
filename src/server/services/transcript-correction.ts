@@ -122,6 +122,7 @@ export async function correctionView(
     rows,
     reportId: reports[0]?.id,
     jobStatus: job?.status,
+    jobError: job?.lastError,
   };
 }
 

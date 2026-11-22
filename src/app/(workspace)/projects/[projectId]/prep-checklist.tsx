@@ -197,6 +197,7 @@ export function PrepChecklistPanel({
           status="failed"
           step="准备清单生成失败"
           reason={failureReasons[job.lastError ?? ''] ?? '这次生成未完成，请稍后重试。'}
+          errorCode={job.lastError}
           action={control}
         />
       )}

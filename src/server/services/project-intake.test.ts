@@ -2,9 +2,10 @@ import { readFile } from 'node:fs/promises';
 import { MemoryFileStorage } from '../storage/memory-file-storage';
 import { readDocument } from '../db/repositories/project-documents';
 import { randomUUID } from 'node:crypto';
-import { expect } from 'vitest';
+import { expect, vi } from 'vitest';
 import { databaseTest } from '../db/testing/database-test';
-import { users } from '../db/schema';
+import { jobs, users } from '../db/schema';
+import { eq } from 'drizzle-orm';
 import { FakeLLM } from '../ai/fake';
 import { createModelAdapter } from '../ai/model';
 import { registerJobHandlers, runNextJob } from '../jobs/worker';
@@ -146,5 +147,42 @@ databaseTest(
         sourceAssetId: expect.any(String),
       });
     }
+  },
+);
+
+databaseTest(
+  'a matching failure retries the locked route without regenerating it',
+  async ({ db }) => {
+    const [owner] = await db
+      .insert(users)
+      .values({ displayName: 'test', email: 'retry@example.test' })
+      .returning();
+    const ctx = { db, ownerId: owner!.id };
+    const id = randomUUID();
+    await beginIntake(ctx, id, { goal: '访谈主持人面试' });
+    const fake = new FakeLLM({
+      'planner.match': [{ fail: true }, { content: JSON.stringify({ bank: null, matches: [] }) }],
+    });
+    const complete = vi.spyOn(fake, 'complete');
+    const generate = createModelAdapter(fake, 'offline').generateStructured;
+    const handlers = registerJobHandlers([[intakeJobType, createIntakeHandler(generate)]]);
+    await runNextJob(db, 'first', handlers);
+    const existing = await intakeStatus(ctx, id);
+    const [row] = await db.select().from(jobs).where(eq(jobs.id, existing!.id));
+    expect(row?.step).toBe('matching');
+    expect((await readProject(ctx, id))?.intakeSnapshot).toBeNull();
+    await db
+      .update(jobs)
+      .set({ runAfter: new Date(0) })
+      .where(eq(jobs.id, existing!.id));
+    await runNextJob(db, 'retry', handlers);
+    const snapshot = snapshotSchema.parse((await readProject(ctx, id))!.intakeSnapshot);
+    expect(snapshot.plan.roleName).toBe('访谈主持人面试');
+    expect(snapshot.matching?.promptRef).toContain('planner.intake.match@1#');
+    expect(complete.mock.calls.map(([request]) => request.purpose)).toEqual([
+      'planner.intake',
+      'planner.match',
+      'planner.match',
+    ]);
   },
 );

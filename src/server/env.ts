@@ -49,13 +49,6 @@ const envSchema = z
         message: 'is required when SPEECH_PROVIDER=aliyun',
       });
     }
-    if (env.AI_PROVIDER === 'deepseek' && !env.DEEPSEEK_API_KEY) {
-      ctx.addIssue({
-        code: 'custom',
-        path: ['DEEPSEEK_API_KEY'],
-        message: 'is required when AI_PROVIDER=deepseek',
-      });
-    }
   });
 
 export type Env = z.infer<typeof envSchema>;
@@ -78,6 +71,10 @@ let cached: Env | undefined;
 export function getEnv(): Env {
   cached ??= parseEnv(process.env);
   return cached;
+}
+
+export function hasStandaloneDeepSeekKey(env: Env = getEnv()): boolean {
+  return env.AI_PROVIDER === 'deepseek' && Boolean(env.DEEPSEEK_API_KEY?.trim());
 }
 
 export function isSignUpOpen(env: Env = getEnv()): boolean {

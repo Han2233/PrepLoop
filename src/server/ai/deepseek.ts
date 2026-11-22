@@ -70,7 +70,7 @@ export class DeepSeekTransport implements ModelTransport {
   async complete(request: ModelRequest, signal?: AbortSignal): Promise<ModelFrame> {
     const raw = await this.client.chat.completions.create(
       { ...body(request), stream: false },
-      { signal },
+      request.purpose.startsWith('lesson.') ? { signal, timeout: 300_000 } : { signal },
     );
     const value = completion.safeParse(raw);
     if (!value.success) throw new ModelCallError('invalid_response');

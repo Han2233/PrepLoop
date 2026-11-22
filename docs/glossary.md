@@ -25,7 +25,7 @@
 | 课程要求 | lesson requirements | `RoleConfig.lessonRequirements` | 生成短课时的约束 |
 | 知识卡片 | knowledge card | `cardId` | `content/knowledge-cards/`，保存来源链接与版本 |
 | 卡片段落 | passage | `passageId` | `<cardId>#p<n>`，引用的最小单位 |
-| 检索快照 | retrieval snapshot | `RetrievalSnapshot` | 保存岗位、查询、过滤条件、算法版本，以及排序后的段落原文、分数、卡片版本和资料来源 |
+| 检索快照 | retrieval snapshot | `RetrievalSnapshot` | 保存岗位、查询、过滤条件、算法版本，以及段落原文、分数、卡片版本和资料来源。路线短课的跨库快照另存实际检索的岗位库和教师选用的段落顺序 |
 | 简历 | resume | `project_documents.kind = 'resume'` | 版本化，不可原地修改 |
 | 岗位描述 | job description (JD) | `project_documents.kind = 'job_description'` | 版本化 |
 | 资料版本 | project document version | `project_documents.version_no` | 每个项目的简历、岗位描述独立编号。一次保存对应一份不可变正文。 |
@@ -79,14 +79,19 @@
 | 问题类型 | issue type | `IssueType` | `knowledge_gap`、`unclear_expression`、`missing_project_detail`、`insufficient_context` |
 | 后续行动 | next action | `NextActionType` | `learn`、`re_answer`、`supply_facts`、`clarify` |
 | 学习任务 | learning task | `learning_tasks` | `origin`：`checklist`、`finding`。复盘生成的任务初始状态为 `pending`（待处理） |
+| 课堂练习偏好 | classroom practice preference | `lessonPracticeEnabled` | 账户级开关，默认关闭。关闭时直接阅读，可以不作答完成课程。 |
+| 课程图示 | lesson diagram | `LessonDiagram` | 课程存档中的可渲染图示，包括关系图、数值图、版式对照和互动课件。 |
+| 互动课件 | interactive lesson visual | `capacity`、`event_order` | 在课堂步骤里调每期容量或交换两个事件，由程序重新计算结果；操作可以跳过。 |
 | 随堂题 | embedded question | `Lesson.steps[].check` | 穿插在讲解步骤中的单选或简答题，附参考答案和解析。课后练习存入 `Lesson.practice`。 |
 | 随堂作答 | step answer | `lesson_step_answers` | 学员在某一课程步骤的最近一次正式提交，用于回看或修改。 |
 | 短课来源 | lesson source | `LessonSource` | `skill` 记录面试前选定的岗位技能，`finding` 记录有已核验回答证据的复盘反馈。 |
-| 短课 | lesson | `lessons` | 分步讲解 + 图示 + 语音 + 互动题 |
+| 短课 | lesson | `lessons` | 分步图文讲解，可朗读；练习可选，整课可以无题。 |
 | 课程步骤 | lesson step | `LessonStep` | |
+| 前一节已发布短课 | preceding published lesson | `previousLesson` | 备课时固定的紧邻前一节版本，可以回看那节课的原文。 |
+| 本课的独立判断 | independent judgment | `independentJudgment` | 希望学员能够根据哪些证据做什么决定，课程即使没有题也可以示范这一判断。 |
 | 课堂问答 | lesson chat | `lesson_messages` | 同一短课内保存的提问与助教回答，按轮次成对记录 |
 | 练习题 | practice item | `Lesson.practice` | |
-| 练习作答 | practice attempt | `practice_attempts` | 一次课后作答及其反馈，可按题回看历次提交。 |
+| 练习作答 | practice attempt | `practice_attempts` | 一次随堂或课后作答及其反馈；重试关联同一题上一次已获提示的尝试。 |
 | 事后补充 | fact supplement | `fact_supplements` | `experience` 记录本人补充的项目经历，`clarification` 记录对题意或上下文的说明。 |
 | 回答对比 | answer comparison | — | 原问答与 retake 问答并排，标明规则/题目是否一致 |
 
@@ -125,6 +130,7 @@
 | 认领令牌 | claim token | `claimToken` | 每次认领生成的 UUID，用于拒绝过期进程写回。任务等待用户时作为这次确认的 `waitToken`。 |
 | 步骤检查点 | checkpoint | `step`、`state` | 一起持久化的下一步及其恢复数据，例如已经提交的转写任务 ID。 |
 | 模型调用记录 | LLM call log | `llm_calls` | token、成本、耗时、模型、提示词版本 |
+| 个人 DeepSeek Key | personal DeepSeek API key | `deepseek_keys` | 登录用户为自己账号的在线模型调用提供的凭据。保存前的验证记为 `account.verify_key`。 |
 | 调用尝试 | call attempt | `invocationId`、`attempt` | 同一生成请求共用一个 UUID，尝试序号从 1 起计 |
 | 提示词引用 | prompt ref | `PromptRef` | `<promptId>@<version>#<hash8>` |
 
@@ -166,3 +172,5 @@
 | 评测运行 | eval run | `eval/runs/` | manifest + 输出 + 调用记录 |
 
 **准备路线（intake plan）**：按项目目标生成的分阶段技能、练习任务与评价要点。每个新项目拥有自己的规划快照。
+
+**个人面试资料（personal material）** 来自「补充我的题库」。整理条目的 `kind` 分为 `question`（面试原题）、`concept`（资料知识点）和 `recollection`（作者回答或回忆）。`material.organize` 为后台任务，`planner.organize_material` 和 `planner.match_material` 分别用于整理和选材。

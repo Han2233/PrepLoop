@@ -8,6 +8,10 @@ const reviewParams = {
 } as const;
 
 export const generationConfig = {
+  'account.verify_key': { reasoningEffort: 'low', maxTokens: 1 },
+  'planner.organize_material': { reasoningEffort: 'high', maxTokens: 16384 },
+  'planner.match_material': { reasoningEffort: 'high', maxTokens: 4096 },
+  'planner.match': { reasoningEffort: 'high', maxTokens: 8192 },
   'planner.intake': { reasoningEffort: 'high', maxTokens: 16384 },
   'planner.prepare': { reasoningEffort: 'low', maxTokens: 8192 },
   'interview.question': { reasoningEffort: 'high', maxTokens: 2048 },
@@ -16,8 +20,16 @@ export const generationConfig = {
   'review.generate': reviewParams,
   'review.verify': reviewParams,
   'review.direct_baseline': reviewParams,
+  'lesson.select_sources': { reasoningEffort: 'low', maxTokens: 4096 },
+  'lesson.plan': { reasoningEffort: 'high', maxTokens: 8192 },
+  'lesson.check_choice': { reasoningEffort: 'high', maxTokens: 8192 },
+  'lesson.solve_choice': { reasoningEffort: 'high', maxTokens: 8192 },
+  'lesson.transfer': { reasoningEffort: 'high', maxTokens: 8192 },
   'lesson.generate': { reasoningEffort: 'high', maxTokens: 24576 },
-  'tutor.chat': { reasoningEffort: 'high', maxTokens: 2048 },
+  'lesson.audit': { reasoningEffort: 'high', maxTokens: 49152 },
+  'lesson.revise': { reasoningEffort: 'high', maxTokens: 24576 },
+  'tutor.ground': { reasoningEffort: 'high', maxTokens: 8192 },
+  'tutor.chat': { reasoningEffort: 'high', maxTokens: 8192 },
   'tutor.practice': { reasoningEffort: 'low', maxTokens: 2048 },
   'smoke.json': { reasoningEffort: 'low', maxTokens: 512 },
 } as const;

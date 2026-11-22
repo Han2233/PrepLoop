@@ -70,6 +70,7 @@ export function SupplementPanel({
             <JobProgress
               status="failed"
               step="重新分析"
+              errorCode={note.lastError}
               reason="分析未完成，补充内容已保存。"
               action={
                 <form action={retryNote.bind(null, { ...source, id: note.id })}>

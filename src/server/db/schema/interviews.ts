@@ -203,6 +203,7 @@ export const interviewSettings = pgTable(
     voice: text().$type<NarrationSettings['voice']>().default(defaultNarration.voice).notNull(),
     speed: text().$type<NarrationSettings['speed']>().default(defaultNarration.speed).notNull(),
     autoRead: boolean().default(defaultNarration.autoRead).notNull(),
+    lessonPracticeEnabled: boolean().default(false).notNull(),
   },
   (t) => [
     check(

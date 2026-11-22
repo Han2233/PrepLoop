@@ -14,6 +14,7 @@
 - 版本化记录（简历/JD 版本、转写版本、复盘报告、finding）**只追加，不原地修改**。
 - 结构化但不需要单独查询的内容（模型原始输出、检索快照、课程 JSON）用 `jsonb`，写入前必须经过 zod 校验。
 - 复盘用的单次检索快照由 [retrievalSnapshotSchema](../src/server/retrieval/retrieval-snapshot.ts) 校验。每个命中保留 `cardId`、`cardVersion`、`passageId`、原文、分数和来源，随所用问答一起归档。快照按复盘与问答保存在 `review_items`。
+- 路线短课的 `lessons.retrieval` 接受原单岗位快照和 `lesson-bm25-v2`。后者的 `roleId` 是项目岗位，`sourceRoleIds` 记录实际检索的公开资料库，`hits` 是教师可用的段落。候选原文随第 5 版课程任务入队，选材序号和调用记录随检查点保存。课程步骤的引文均在当次保存的段落内定位。
 - 迁移：只用 drizzle-kit 生成；已合并到 main 的迁移文件不得修改；删除列或数据的迁移需在 PR 中说明并经组员确认。
 
 ## 2 实体
@@ -23,11 +24,12 @@
 | 表 | 关键字段 | 说明 |
 | --- | --- | --- |
 | `users` | `id`, `email`, `email_verified`, `display_name`, `image?`, `role`, `created_at`, `updated_at` | 登录邮箱唯一，注册时从邮箱生成显示名，`email_verified` 默认 `false`。`user_role` 取 `member`（默认）或 `admin`。`users.id` 即账户的 `ownerId`。 |
-| `interview_settings` | `owner_id`（主键）、`main_question_count`、`max_follow_ups`、`voice`、`speed`、`auto_read` | 每个账户一份。朗读默认温柔女声、标准语速、关闭自动播放。保存朗读偏好与题量分别更新对应列。主问题 1–10 道，每题追问 0–5 次。尚未保存设置的账户使用 3 道主问题和最多 2 次追问。开场时场次保存完整计划和上限。 |
+| `deepseek_keys` | `owner_id`（主键）、`encrypted_key`、`suffix` | 每个账户最多一条。密文带格式版本、随机 nonce 和认证标签，并绑定所属账户。页面仅查询末四位。验证成功后原子替换，移除即删除该行，旧账号从未配置状态开始。 |
+| `interview_settings` | `owner_id`（主键）、`main_question_count`、`max_follow_ups`、`voice`、`speed`、`auto_read`、`lesson_practice_enabled` | 每个账户一份。朗读默认温柔女声、标准语速、关闭自动播放。保存朗读偏好与题量分别更新对应列。主问题 1–10 道，每题追问 0–5 次。尚未保存设置的账户使用 3 道主问题和最多 2 次追问。开场时场次保存完整计划和上限。课堂练习默认为关闭，缺少设置行的老账号也直接看课。 |
 | `accounts` | `id`, `owner_id`, `provider_id`, `account_id`, `password_hash?`, 凭据字段、时间戳 | Better Auth 的认证凭据。`(provider_id, account_id)` 唯一，邮箱密码方式保存密码哈希。 |
 | `sessions` | `id`, `owner_id`, `token`, `expires_at`, `ip_address?`, `user_agent?`, 时间戳 | `token` 唯一。认证库验证会话后，服务端使用它所属用户的 UUID。退出时撤销当前会话。 |
 | `verifications` | `id`, `identifier`, `value`, `expires_at`, 时间戳 | 认证库内部的临时验证记录，按 `identifier` 检索，可在用户建立前产生。 |
-| `projects` | `id`, `owner_id`, `title`, `role_id`, `role_config_version`, `current_resume_id?`, `current_jd_id?`, `archived_at?`, 时间戳 | 岗位配置版本由服务端从岗位目录读取。对话式项目另存 intake_goal、role_label、intake_snapshot。快照生成后固定，含本次路线、匹配的岗位配置副本、模型和 PromptRef。旧项目这三列为空。两个当前版本指针各自指向本项目的一份资料，早期项目的指针初始为空。 |
+| `projects` | `id`, `owner_id`, `title`, `role_id`, `role_config_version`, `current_resume_id?`, `current_jd_id?`, `archived_at?`, 时间戳 | 岗位配置版本由服务端从岗位目录读取。对话式项目另存 intake_goal、role_label、intake_snapshot。快照生成后固定，含本次路线、匹配的岗位配置副本、模型和 PromptRef。新路线的 model、promptRef 归属独立规划，matching 的 model、promptRef 记录后置的岗位与技能匹配。旧快照允许缺少 matching。旧项目这三列为空。两个当前版本指针各自指向本项目的一份资料，早期项目的指针初始为空。 |
 | `project_documents` | `id`, `owner_id`, `project_id`, `kind`（`resume` / `job_description`）, `version_no`, `text`, `source_asset_id?`, `source_name?`, `created_at` | 每个项目的两类资料分别从 1 编号。上传版本同时保存提取的正文、原文件引用和文件名，粘贴版本只保存正文。 |
 
 保存资料时，事务锁定所属项目行，追加新版本、登记上传原件并移动对应的当前指针。唯一约束覆盖所属用户、项目、资料种类和版本号。指针和原文件引用通过复合外键核对所属用户和项目。同一表单重试会复用已保存的版本。项目主页仅查询当前版本摘要，历史正文按所属用户、项目、种类和版本 ID 查询。
@@ -89,11 +91,23 @@
 | 表 | 关键字段 | 说明 |
 | --- | --- | --- |
 | `learning_tasks` | `owner_id`, `project_id`, `skill_id`, `origin`(`checklist`/`finding`), `origin_finding_id?`, `activity`(`learn`/`re_answer`/`supply_facts`/`clarify`), `status`, `retake_interview_id?` | 复盘发布时每条有后续行动的反馈生成一个 `pending` 任务，保存 `instruction`。短课通过 `lessons.learning_task_id` 回查这项任务。 |
-| `lessons` | `owner_id`, `project_id`, `skill_id`, `learning_task_id?`, `source`, `role_config_version`, `content`, `retrieval`, `prompt_ref`, `model`, `idempotency_key` | 完成时写入，ID 与后台任务相同。任务状态由 `jobs` 保存。来源为技能或复盘反馈，来源任务的复合外键核对账户与项目。JSON 正文包含每步和整课引用的段落 ID、随堂题和课后练习，`retrieval` 保存当时的检索快照。账户内幂等键唯一。 |
+| `lessons` | `owner_id`, `project_id`, `skill_id`, `learning_task_id?`, `source`, `role_config_version`, `content`, `retrieval`, `prompt_ref`, `model`, `idempotency_key` | 完成时写入，ID 与后台任务相同。任务状态由 `jobs` 保存。来源为技能或复盘反馈，来源任务的复合外键核对账户与项目。JSON 正文包含每步和整课引用的段落 ID、可选题和讲解。图示保存关系图或可校验的数值系列、版式数据。无题课程的课后练习数组为空。路线来源的新课在 `content.target` 保存原练习 exercise 和评价点 criteria，老课与复盘来源允许没有该字段。`retrieval` 保存当时的检索快照。账户内幂等键唯一。 |
 | `lesson_step_answers` | `owner_id`, `lesson_id`, `step_id`, `response` | 每位学员在每个有随堂题的步骤保留最近一次提交。复合外键限制课程归属，重复提交更新同一行。选择题须匹配原有选项，简答题须有正文。 |
 | `lesson_messages` | `owner_id`, `lesson_id`, `turn_id`, `step_id`, `role`, `content`, `cited_passage_ids text[]`, `created_at` | 一轮问答共享 turn ID，用户问题与助教完整回答一次写入。引用按课程快照校验。以账户、课程、轮次和角色为主键。 |
-| `practice_attempts` | `owner_id`, `lesson_id`, `attempt_id`, `item_index`, `response`, `is_correct?`, `feedback`, `created_at` | 题目按不可变课程正文中 `practice` 的数组下标定位。每次新提交追加一行，同次请求重试复用结果。单选按选项判定，简答仅保存文字反馈。 |
+| `practice_attempts` | `owner_id`, `lesson_id`, `attempt_id`, `item_index`, `step_id?`, `previous_attempt_id?`, `response`, `is_correct?`, `retry_suggested`, `feedback`, `created_at` | 记录随堂与课后尝试。随堂记录保存步骤 ID 和下标；课后记录按练习下标定位。新提交追加一行，重放相同请求可复用。重试须关联同账号、同课程、同题且曾返回提示的尝试。旧记录的步骤与前次标识为空，按原课后记录读取。 |
 | `fact_supplements` | `id`, `owner_id`, `project_id`, `review_id`, `qa_item_id`, `finding_id`, `skill_id?`, `kind`, `text`, `created_at`, `analysis?` | 每次提交追加一条用户自述。外键固定账号、项目、报告、问答与反馈。分析成功后写入一次结果、逐字引文、模型、PromptRef 和调用 ID |
+
+新课的 `lessons.content.independentJudgment` 保存备课时确定的独立判断目标，旧课可以没有此字段。新生成任务的 `jobs.state.plan` 记录备课方案与调用标识；对实际候选题执行独立审题时，`transfer` 记录判断、题面依据与调用标识。公开课程只保留通过审题的题目。
+
+备课中的 `visualExperiment` 可选调容量或换事件顺序，也可为空。两者继续存于 `steps[].diagram`。前者保存到达量、初始容量、可选的对照容量、等候上限与单位，后者保存初始对象与两个设值或复制操作。页面从初始条件计算，学员临时选择的容量和顺序只留在当前步骤。旧格式无需迁移。
+
+新一轮审课的 `reading` 保存首段口播名称的释义核对，以及可选的两份条目清单、单向差异原句和原稿点名的条目。姓名或产品名可以直接标为标签。程序从这些清单推导最小修订，与模型提出的其余修改一并进入既有复审流程。历史审课记录可没有此字段。
+
+新任务在备课检查点用可空的 `timeFocus` 记录本节是否需要学员根据观察时点作决定。每轮成稿审校在 `timeCheck` 中记录当时看到什么、后来可能发生什么以及决定所需的证据。已经讲到的先后顺序指向该轮稿件中的句子编号；相关但缺讲时保留修订意见。旧检查点允许省略以上字段。
+
+课程审校的 `delivery` 保留条件对照和首次口头释义。条件对照记录行动、同一局部情境、两处原文及分别按原文所得的决定。口播记录术语和学员当时能听到的释义，缺失时保留改稿意见。两项均可不适用，旧检查点可省略整个字段。
+
+第 4 版路线开课任务在入队时保存 `previousLessonId`，取相同账户、项目、技能来源的紧邻前一节版本。空值表示当时尚无可用课程；稍后恢复也按空值处理。发布时可选的 `content.previousLesson` 含该版本的 ID 和路线标题，供回看。候选单选题先保存仅凭题干得到的 `solution`，再记录见到选项后的独立选择；与本题参考答案不符时省题。选择一致时另存单独核对所选答复的 `choiceCheck`，发现事实冲突也省题。审课记录 `reviews` 按需核对统计结论、指标来源和前后课的实际判断。
 
 ### 2.6 系统
 
@@ -121,3 +135,11 @@
 7. **技能状态推导：** 技能状态由 `skill_observations` 经 domain 纯函数推导；完成课程只增加 `lesson_completed` 观察，不能直接变为“已复测”。
 8. **幂等：** 复盘、课程生成、转写任务都有幂等键，重复请求返回已有记录。
 9. **评测隔离：** 数据库中不存放评测标注和隐藏事实；运行时检索只访问 `content/`。
+
+## 个人面试资料
+
+`personal_materials` 保存账户私有的正文、显示名、摘要、整理任务、完成时间、启用状态和可选的项目范围。相同账户内正文摘要唯一。空项目范围表示账户的所有项目。
+
+`personal_material_items` 按账户和资料关联，记录原题、作者回忆或资料知识点、连续原文与起始字符位置、考点问法、同类判断名称、检索词和启用状态。只有整理完成的资料进入候选集，作者回忆只供回看。已发布课程中 `personalReferences` 保留当时供备课的条目和问法，和知识卡片引文分别展示。用户主动加入的课另存 `selectedTopic`，可直接定位到当时上传的原文。
+
+`projects.material_topics` 只保存用户主动加入路线的考点快照，默认为空。原路线和既有技能标识保留。参见 [ADR-0021](decisions/0021-personal-interview-materials.md)。

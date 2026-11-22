@@ -22,8 +22,10 @@ import {
 } from '../src/server/services/fact-supplements';
 
 import { createIntakeHandler, intakeJobType } from '../src/server/services/project-intake';
+import { createMaterialHandler, materialJobType } from '../src/server/services/personal-materials';
 
 const handlers = registerJobHandlers([
+  [materialJobType, createMaterialHandler()],
   [intakeJobType, createIntakeHandler()],
   [supplementJobType, createSupplementHandler()],
   [lessonJobType, createLessonHandler()],

@@ -183,6 +183,7 @@ export default async function RecordingPage({
                 <JobProgress
                   status="failed"
                   step="生成本版复盘"
+                  errorCode={version.jobError}
                   reason="校对版本已保存，可重新生成复盘。"
                   action={
                     <form action={retryReport}>

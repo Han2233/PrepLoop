@@ -1,8 +1,9 @@
 import type { RoleId } from '../../lib/role-id';
 import type { KnowledgeCard } from '../content/knowledge-card';
-import { loadKnowledgeCards } from '../content/load-knowledge-cards';
+import { listCardRoleIds, loadKnowledgeCards } from '../content/load-knowledge-cards';
 import { loadRoleConfig } from '../content/load-role-config';
 import {
+  publicLessonSourcesSchema,
   retrievalDefaults,
   retrievalQuerySchema,
   retrievalSnapshotSchema,
@@ -34,42 +35,23 @@ export function tokenize(text: string): string[] {
   return tokens;
 }
 
-/** Compute corpus statistics after applying the role and skill filters. */
-export function searchKnowledgeCards(
-  roleId: RoleId,
+function rankPassages(
   cards: readonly KnowledgeCard[],
-  input: RetrievalQuery,
-): RetrievalSnapshot {
-  const { query, skillIds, limit } = retrievalQuerySchema.parse(input);
-  const filters = [...new Set(skillIds)].sort();
+  query: string,
+  limit = Infinity,
+): RetrievalHit[] {
   const terms = [...new Set(tokenize(query))].sort();
-  const snapshot: RetrievalSnapshot = {
-    method: retrievalDefaults.method,
-    roleId,
-    query,
-    skillIds: filters,
-    limit,
-    hits: [],
-  };
-  if (!terms.length || !limit) return retrievalSnapshotSchema.parse(snapshot);
-
-  const documents = cards
-    .filter(
-      (card) =>
-        card.id.startsWith('card.' + roleId + '.') &&
-        (!filters.length || card.skills.some((skill) => filters.includes(skill))),
-    )
-    .flatMap((card) =>
-      card.passages.map((passage) => {
-        const tokens = tokenize(passage.text);
-        const counts = new Map<string, number>();
-        for (const token of tokens) counts.set(token, (counts.get(token) ?? 0) + 1);
-        return { card, passage, counts, length: tokens.length };
-      }),
-    );
-
+  if (!terms.length || !limit) return [];
+  const documents = cards.flatMap((card) =>
+    card.passages.map((passage) => {
+      const tokens = tokenize(passage.text);
+      const counts = new Map<string, number>();
+      for (const token of tokens) counts.set(token, (counts.get(token) ?? 0) + 1);
+      return { card, passage, counts, length: tokens.length };
+    }),
+  );
   const totalLength = documents.reduce((sum, doc) => sum + doc.length, 0);
-  if (!totalLength) return retrievalSnapshotSchema.parse(snapshot);
+  if (!totalLength) return [];
   const averageLength = totalLength / documents.length;
   const weights = terms.map((term) => {
     const df = documents.filter((doc) => doc.counts.has(term)).length;
@@ -102,8 +84,61 @@ export function searchKnowledgeCards(
       right.score - left.score ||
       (left.passageId < right.passageId ? -1 : left.passageId > right.passageId ? 1 : 0),
   );
-  snapshot.hits = hits.slice(0, limit);
-  return retrievalSnapshotSchema.parse(snapshot);
+  return hits.slice(0, limit);
+}
+
+export function searchKnowledgeCards(
+  roleId: RoleId,
+  cards: readonly KnowledgeCard[],
+  input: RetrievalQuery,
+): RetrievalSnapshot {
+  const { query, skillIds, limit } = retrievalQuerySchema.parse(input);
+  const filters = [...new Set(skillIds)].sort();
+  const eligible = cards.filter(
+    (card) =>
+      card.id.startsWith('card.' + roleId + '.') &&
+      (!filters.length || card.skills.some((skill) => filters.includes(skill))),
+  );
+  return retrievalSnapshotSchema.parse({
+    method: retrievalDefaults.method,
+    roleId,
+    query,
+    skillIds: filters,
+    limit,
+    hits: rankPassages(eligible, query, limit),
+  });
+}
+
+// Score every eligible public passage with statistics from the same corpus.
+export async function findPublicLessonSources(
+  projectRoleId: RoleId,
+  query: string,
+  tagged: readonly RetrievalHit[],
+) {
+  const sourceRoleIds = await listCardRoleIds();
+  const libraries = await Promise.all(
+    sourceRoleIds.map(async (id) => loadKnowledgeCards(await loadRoleConfig(id))),
+  );
+  const ranked = rankPassages(libraries.flat(), query);
+  const limit = 10;
+  let hits = ranked.slice(0, limit);
+  if (tagged.length) {
+    const foreign = (hit: RetrievalHit) => !hit.cardId.startsWith('card.' + projectRoleId + '.');
+    if (!ranked.slice(0, retrievalDefaults.limit).some(foreign)) return;
+    // Keep the tagged evidence available when a second library also matches the exercise.
+    const peers = ranked.filter(foreign).slice(0, limit - tagged.length);
+    const eligible = new Set([...tagged, ...peers].map((h) => h.passageId));
+    hits = ranked.filter((h) => eligible.has(h.passageId));
+  }
+  return publicLessonSourcesSchema.parse({
+    method: 'lesson-bm25-v2',
+    roleId: projectRoleId,
+    sourceRoleIds,
+    query,
+    skillIds: [],
+    limit,
+    hits,
+  });
 }
 
 export async function retrievePassages(

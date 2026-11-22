@@ -137,6 +137,99 @@ describe('structured output', () => {
   });
 });
 
+describe('lesson schema retries', () => {
+  const lesson = z.strictObject({
+    steps: z.array(z.strictObject({ title: z.string().max(8) })),
+  });
+  const good = { steps: [{ title: 'Explain' }] };
+  const rejected = { steps: [{ title: 'private-model-output', 'unknown-private-field': 1 }] };
+
+  function trial(
+    purpose: 'lesson.generate' | 'lesson.revise' | 'lesson.audit' | 'review.direct_baseline',
+    firstReply = JSON.stringify(rejected),
+  ) {
+    const { rows, ctx, input } = setup();
+    const fake = new FakeLLM({
+      [purpose]: [{ content: firstReply }, { content: JSON.stringify(good) }],
+    });
+    const spy = vi.spyOn(fake, 'complete');
+    const run = createModelAdapter(fake, 'deepseek-flash').generateStructured({
+      ...input,
+      ctx,
+      purpose,
+      schema: lesson,
+      example: good,
+    });
+    return { rows, spy, run };
+  }
+
+  it.each(['lesson.generate', 'lesson.revise', 'lesson.audit'] as const)(
+    'gives %s one traceable full-object retry with safe field-level constraints',
+    async (purpose) => {
+      const { rows, spy, run } = trial(purpose);
+      const result = await run;
+      const [first, retry] = spy.mock.calls.map(([request]) => request);
+      expect(result.output).toEqual(good);
+      expect(spy).toHaveBeenCalledTimes(2);
+      if (!first || !retry) throw new Error('Expected two attempts');
+      expect(retry).toMatchObject({ model: first.model, purpose, params: first.params });
+      expect(retry.messages.slice(0, -1)).toEqual(first.messages);
+      expect(retry.system).toContain('完整 JSON 对象');
+      const diagnostics = retry.messages.at(-1)?.content;
+      expect(diagnostics).toContain('$.steps[0].title');
+      expect(diagnostics).toContain('8');
+      expect(diagnostics).not.toMatch(/private|unknown-private-field/);
+      expect(JSON.stringify(rows)).not.toMatch(/private|\$\.steps/);
+      expect(rows[0]?.promptRef).toBe(prepareStructuredPrompt(prompt, lesson, good).promptRef);
+      expect(rows[1]?.promptRef).toBe(result.promptRef);
+      expect(rows[1]?.promptRef).not.toBe(rows[0]?.promptRef);
+      expect(rows[1]?.invocationId).toBe(rows[0]?.invocationId);
+    },
+  );
+
+  it.each([
+    ['review.direct_baseline', JSON.stringify(rejected)],
+    ['lesson.audit', '{broken-json'],
+    ['lesson.generate', '{broken-json'],
+  ] as const)('leaves ordinary retries for %s unchanged', async (purpose, firstReply) => {
+    const { rows, spy, run } = trial(purpose, firstReply);
+    await run;
+    const [first, retry] = spy.mock.calls.map(([request]) => request);
+    expect(retry).toEqual(first);
+    expect(rows[1]?.promptRef).toBe(rows[0]?.promptRef);
+  });
+
+  it('retries trusted lesson refinements once without propagating arbitrary issues or raw output', async () => {
+    const rule = 'Cite only supplied passages by number.';
+    const checkedLesson = lesson.superRefine((draft, ctx) => {
+      const title = draft.steps[0]?.title;
+      if (title === 'Explain') return;
+      ctx.addIssue({ code: 'custom', path: ['steps'], message: rule });
+      ctx.addIssue({ code: 'custom', path: ['steps', title ?? ''], message: 'Raw: ' + title });
+    });
+    const { input, rows } = setup();
+    const content = JSON.stringify({ steps: [{ title: 'secret' }] });
+    const fake = new FakeLLM({ 'lesson.generate': [{ content }, { content }] });
+    const spy = vi.spyOn(fake, 'complete');
+    const model = createModelAdapter(fake, 'deepseek-flash');
+    await expect(
+      model.generateStructured({
+        ...input,
+        purpose: 'lesson.generate',
+        schema: checkedLesson,
+        example: good,
+      }),
+    ).rejects.toMatchObject({ code: 'invalid_schema' });
+    expect(spy).toHaveBeenCalledTimes(2);
+    const diagnostics = spy.mock.calls.at(1)?.[0].messages.at(-1)?.content;
+    expect(diagnostics).toContain('$.steps');
+    expect(diagnostics).toContain(rule);
+    expect(diagnostics).not.toMatch(/secret|Raw: /);
+    expect(rows.map((row) => row.errorCode)).toEqual(['invalid_schema', 'invalid_schema']);
+    expect(JSON.stringify(rows)).not.toMatch(/secret|Cite only|private-input/);
+  });
+});
+
 describe('stream lifecycle', () => {
   it('reports a truncated stream after delivering text once and does not replay it', async () => {
     const { model, rows, input } = setup({
@@ -179,6 +272,15 @@ describe('stream lifecycle', () => {
       expect(rows).toHaveLength(1);
       expect(rows[0]).toMatchObject({ status: 'cancelled', errorCode: 'cancelled' });
     }
+  });
+});
+
+it('leaves room for reasoning before a streamed classroom explanation', async () => {
+  const { generationParams } = await import('./config');
+  expect(generationParams('tutor.chat', 'text')).toMatchObject({
+    maxTokens: 8192,
+    reasoningEffort: 'high',
+    responseFormat: 'text',
   });
 });
 

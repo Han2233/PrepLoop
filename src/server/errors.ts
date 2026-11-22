@@ -1,4 +1,7 @@
+import { personalKeyErrors } from '../lib/deepseek-key';
+
 const publicErrors = {
+  ...personalKeyErrors,
   not_found: [404, '内容不存在。'],
   forbidden: [403, '当前操作不可用。'],
   validation: [400, '请检查提交的内容。'],
@@ -8,6 +11,8 @@ const publicErrors = {
   internal_error: [500, '服务暂时不可用，请稍后重试。'],
   unauthenticated: [401, '请先登录。'],
   account_not_found: [404, '账户不存在。'],
+  deepseek_key_format: [400, '请输入完整的 DeepSeek API Key，检查是否有空格或换行。'],
+  deepseek_key_unavailable: [503, '暂时无法连接 DeepSeek，请稍后重试。'],
   project_not_found: [404, '项目不存在。'],
   prep_missing_documents: [400, '请先保存简历和岗位描述。'],
   role_unavailable: [400, '请选择列表中的岗位方向。'],

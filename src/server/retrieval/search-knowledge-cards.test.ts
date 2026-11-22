@@ -1,8 +1,13 @@
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
 import { parseKnowledgeCard } from '../content/knowledge-card';
-import { retrievalSnapshotSchema } from './retrieval-snapshot';
-import { retrievePassages, searchKnowledgeCards, tokenize } from './search-knowledge-cards';
+import { lessonRetrievalSnapshotSchema, retrievalSnapshotSchema } from './retrieval-snapshot';
+import {
+  findPublicLessonSources,
+  retrievePassages,
+  searchKnowledgeCards,
+  tokenize,
+} from './search-knowledge-cards';
 
 const tag = 'backend.database.isolation';
 function card(id: string, skill: string, body: string) {
@@ -139,4 +144,26 @@ it('retrieves the documented PostgreSQL example through the normal file and rank
     sourceUrl: 'https://www.postgresql.org/docs/17/transaction-iso.html',
   });
   expect((await retrievePassages('ai_app', { query: '快照' }, root)).hits).toEqual([]);
+});
+
+it('allows lesson citations from each searched library and keeps review snapshots single-role', async () => {
+  const tagged = await retrievePassages('backend', {
+    query: '事务提交 写入 回滚',
+    skillIds: ['backend.database.transactions'],
+  });
+  const query =
+    '判断数据库提交和工具写入超时。模型调用工单工具时缺少必填参数，格式与权限校验由谁执行？服务端事务中的分步写入能否一起回滚？';
+  const pool = await findPublicLessonSources('backend', query, tagged.hits);
+  expect(pool?.hits.some((h) => h.cardId === 'card.ai_app.required-tool-arguments')).toBe(true);
+  expect(pool?.hits.some((h) => h.cardId === 'card.backend.atomic-commit')).toBe(true);
+  expect(lessonRetrievalSnapshotSchema.safeParse(pool).success).toBe(true);
+  expect(lessonRetrievalSnapshotSchema.safeParse(tagged).success).toBe(true);
+  expect(retrievalSnapshotSchema.safeParse(pool).success).toBe(false);
+  expect(
+    lessonRetrievalSnapshotSchema.safeParse({ ...pool, sourceRoleIds: ['backend'] }).success,
+  ).toBe(false);
+  expect(
+    lessonRetrievalSnapshotSchema.safeParse({ ...pool, hits: [pool!.hits[0], pool!.hits[0]] })
+      .success,
+  ).toBe(false);
 });

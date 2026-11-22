@@ -128,7 +128,7 @@ async function sourceLink(
 export async function projectSkillMap(ctx: ServiceContext, projectId: string, skillId?: string) {
   const project = await readProject(ctx, projectId);
   if (!project) return null;
-  const role = await roleForProject(project);
+  const role = await roleForProject(project, project.materialTopics);
   const observations = await readSkillObservations(
     ctx,
     projectId,

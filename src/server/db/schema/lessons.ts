@@ -11,7 +11,7 @@ import {
   uuid,
 } from 'drizzle-orm/pg-core';
 import type { Lesson, LessonSource } from '../../../lib/lesson';
-import type { RetrievalSnapshot } from '../../retrieval/retrieval-snapshot';
+import type { LessonRetrievalSnapshot } from '../../retrieval/retrieval-snapshot';
 import { idColumn } from './columns';
 import { projects } from './projects';
 import { learningTasks } from './reviews';
@@ -28,7 +28,7 @@ export const lessons = pgTable(
     source: jsonb().$type<LessonSource>().notNull(),
     roleConfigVersion: text().notNull(),
     content: jsonb().$type<Lesson>().notNull(),
-    retrieval: jsonb().$type<RetrievalSnapshot>().notNull(),
+    retrieval: jsonb().$type<LessonRetrievalSnapshot>().notNull(),
     promptRef: text().notNull(),
     model: text().notNull(),
     idempotencyKey: text().notNull(),
@@ -97,6 +97,9 @@ export const practiceAttempts = pgTable(
     lessonId: uuid().notNull(),
     attemptId: uuid().notNull(),
     itemIndex: integer().notNull(),
+    stepId: text(),
+    previousAttemptId: uuid(),
+    retrySuggested: boolean().notNull().default(false),
     response: text().notNull(),
     isCorrect: boolean(),
     feedback: text().notNull(),

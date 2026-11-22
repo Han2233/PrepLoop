@@ -94,8 +94,23 @@ databaseTest(
     await expect(
       saveStepAnswer(ctx, { ...target, projectId: wrongProject.id }, '旧值'),
     ).rejects.toMatchObject({ code: 'not_found' });
-    await saveStepAnswer(ctx, target, '新值');
-    await saveStepAnswer(ctx, target, '旧值');
+    const attemptId = randomUUID();
+    await saveStepAnswer(ctx, target, '新值', attemptId);
+    await saveStepAnswer(ctx, target, '新值', attemptId);
+    const hinted = await lessonWorkspace(ctx, projectId, row!.id);
+    expect(hinted?.kind === 'ready' && hinted.stepAttempts[target.stepId]).toMatchObject([
+      { attemptId, retrySuggested: true },
+    ]);
+    const secondId = randomUUID();
+    await saveStepAnswer(ctx, target, '旧值', secondId, attemptId);
+    await expect(
+      saveStepAnswer(ctx, { ...target, stepId: 'step-2' }, '另一题', randomUUID(), attemptId),
+    ).rejects.toMatchObject({ code: 'validation' });
+    const retried = await lessonWorkspace(ctx, projectId, row!.id);
+    expect(retried?.kind === 'ready' && retried.stepAttempts[target.stepId]).toMatchObject([
+      { attemptId: secondId, retrySuggested: false },
+      { attemptId, retrySuggested: true },
+    ]);
     const second = { ...target, stepId: 'step-2' };
     await expect(saveStepAnswer(ctx, second, '  ')).rejects.toMatchObject({ code: 'validation' });
     await saveStepAnswer(ctx, second, '  读取先发生。  ');

@@ -4,10 +4,14 @@ import type { generateStructured } from '../ai';
 import { readProjectRole } from './project-role';
 import { readInterview } from '../db/repositories/interviews';
 import { readDocument } from '../db/repositories/project-documents';
-import { JobFailure } from '../jobs/types';
+import { JobFailure, type JobData } from '../jobs/types';
 import type { JobHandler } from '../jobs/worker';
 import { runInterviewStep } from '../pipelines/interview-step';
 import { persistTransition } from './interviews';
+
+import { materialCandidates } from './personal-materials';
+import { matchMaterialHints } from '../agents/planner/personal-materials';
+import { materialHintSchema } from '../../lib/personal-materials';
 
 const payload = interviewIds.extend({ version: z.int().positive() });
 export function createInterviewHandler(generate?: typeof generateStructured): JobHandler {
@@ -24,18 +28,45 @@ export function createInterviewHandler(generate?: typeof generateStructured): Jo
       row.resumeId ? readDocument(ctx, projectId, 'resume', row.resumeId) : undefined,
       row.jdId ? readDocument(ctx, projectId, 'job_description', row.jdId) : undefined,
     ]);
+    const callContext = { ...ctx, related: { type: 'interview', id: interviewId } };
+    const topic = row.state.plan[row.state.mainIndex];
+    let hints = z.array(materialHintSchema).max(2).optional().parse(job.state.personalReferences);
+    if (
+      !hints &&
+      topic &&
+      row.state.status === 'asking' &&
+      row.state.followUpIndex === 0 &&
+      !row.state.retake
+    ) {
+      const target = [
+        topic.focus,
+        ...role.criteria
+          .filter((c) => topic.skillIds.includes(c.skillId) && !c.deprecated)
+          .map((c) => c.description),
+      ].join(' ');
+      hints = await matchMaterialHints(
+        await materialCandidates(ctx, projectId, target),
+        target,
+        callContext,
+        signal,
+        generate,
+      );
+      await checkpoint({ step: 'asking', state: { personalReferences: hints } });
+    }
     const next = await runInterviewStep(
       row.state,
       role,
       { resume: resume?.text ?? '', job_description: jd?.text ?? '' },
-      { ...ctx, related: { type: 'interview', id: interviewId } },
+      callContext,
       signal,
       generate,
+      hints,
     );
+    const state: JobData = hints?.length ? { personalReferences: hints } : {};
     await ctx.db.transaction(async (db) => {
-      await checkpoint({ step: 'saved', state: {} }, db);
+      await checkpoint({ step: 'saved', state }, db);
       await persistTransition({ ...ctx, db }, row, next);
     });
-    return done;
+    return { ...done, state };
   };
 }

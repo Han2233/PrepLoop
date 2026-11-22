@@ -13,7 +13,7 @@ const destinations = [
   { href: '/interviews', label: '面试记录', icon: History },
 ] as const;
 
-export function WorkspaceHeader() {
+export function WorkspaceHeader({ keyNotice }: { keyNotice?: 'demo' | 'missing' }) {
   const path = usePathname();
   const section = destinations.find(
     (item) => path === item.href || path.startsWith(item.href + '/'),
@@ -99,6 +99,19 @@ export function WorkspaceHeader() {
           ))}
         </ol>
       </nav>
+      {keyNotice && !account && (
+        <p className="text-meta border-border-subtle mx-auto flex max-w-[1240px] flex-wrap items-baseline gap-x-2 border-t px-6 py-2">
+          {keyNotice === 'missing'
+            ? '使用 AI 功能前，请先添加你自己的 DeepSeek Key。'
+            : '当前使用离线演示。添加个人 Key 即可使用 DeepSeek。'}
+          <Link
+            className="text-primary font-medium underline underline-offset-2"
+            href="/account#deepseek-key"
+          >
+            设置个人 Key
+          </Link>
+        </p>
+      )}
     </header>
   );
 }

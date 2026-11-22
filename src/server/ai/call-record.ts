@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { recordOwnerCall } from '../db/repositories/llm-calls';
+import { AppError } from '../errors';
 import type { ServiceContext } from '../services/context';
 import type { LlmPurpose } from './config';
 import { estimateCostUsd, priceVersion, pricingPeriod } from './pricing';
@@ -88,4 +89,13 @@ export function callError(error: unknown, signal?: AbortSignal) {
   if (error instanceof ModelCallError) return error;
   const http = httpError.safeParse(error);
   return new ModelCallError('provider_error', http.success ? http.data.status : null);
+}
+
+export function accountCallError(ctx: CallContext, error: ModelCallError) {
+  if ('ownerId' in ctx) {
+    if (error.httpStatus === 401 || error.httpStatus === 403)
+      return new AppError('deepseek_key_rejected');
+    if (error.httpStatus === 402) return new AppError('deepseek_balance');
+  }
+  return error;
 }

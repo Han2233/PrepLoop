@@ -8,7 +8,7 @@ import { generationParams } from '../../src/server/ai/config';
 import type { CallRecord } from '../../src/server/ai/types';
 import { loadKnowledgeCards } from '../../src/server/content/load-knowledge-cards';
 import { loadRoleConfig } from '../../src/server/content/load-role-config';
-import { getEnv } from '../../src/server/env';
+import { getEnv, hasStandaloneDeepSeekKey } from '../../src/server/env';
 import { runReview, type ReviewInput } from '../../src/server/pipelines/review';
 import { projectCurriculum } from '../../src/server/services/project-role';
 
@@ -94,8 +94,8 @@ async function runSample(sample: ReviewSmokeSample, dir: string) {
 async function main() {
   loadEnvConfig(process.cwd());
   const env = getEnv();
-  if (env.AI_PROVIDER !== 'deepseek')
-    throw new Error('Configure the DeepSeek adapter to run this live smoke check.');
+  if (!hasStandaloneDeepSeekKey(env))
+    throw new Error('Set AI_PROVIDER=deepseek and supply DEEPSEEK_API_KEY to this process.');
   const path = 'eval/data/scratch/review-calibration.json';
   const samples = reviewSmokeSamples.parse(JSON.parse(await readFile(path, 'utf8')));
   const ids = new Set(process.argv.slice(2));

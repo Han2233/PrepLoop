@@ -16,10 +16,19 @@ export function askMainQuestion(
 ) {
   return generate({
     purpose: 'interview.question',
-    prompt: questionPrompt,
+    prompt: materials.personalAngles?.length
+      ? {
+          ...questionPrompt,
+          id: questionPrompt.id + '.personal',
+          version: questionPrompt.version + '-1',
+          template:
+            questionPrompt.template +
+            '\npersonalAngles 是私人面经中与本轮相符的可选考点问法。自行核实问题前提，只用它启发提问。不能作为经历证据、答案或题库模板。题意重复时另选与 focus 相符的角度。',
+        }
+      : questionPrompt,
     schema: mainQuestionSchema(materials),
     example: {
-      question: '假设需要比较两种可行方案，你会先确认什么约束？',
+      question: '围绕本轮考点向候选人提出的一个完整问题。',
       basis: null,
       questionTemplateId: null,
       targetCriterionIds: [],
@@ -29,8 +38,7 @@ export function askMainQuestion(
         (t) => !materials.history.some((turn) => turn.question === t.prompt),
       );
       return {
-        question:
-          template?.prompt ?? '面对「' + materials.focus + '」这一岗位任务，你会如何选择方案？',
+        question: template?.prompt ?? '你会怎样向同事解释「' + materials.focus + '」的关键原理？',
         questionTemplateId: template?.questionTemplateId ?? null,
         basis: null,
         targetCriterionIds: [],

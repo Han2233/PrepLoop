@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { tutorReply } from '../agents/tutor/classroom';
 import { expect, vi } from 'vitest';
-import type { ChatEvent } from '../../lib/classroom';
+import { canShowSolution, type ChatEvent } from '../../lib/classroom';
 import { lessons, skillObservations, users } from '../db/schema';
 import { databaseTest } from '../db/testing/database-test';
 import { deriveSkillProgress } from '../domain/skill-status';
@@ -99,7 +99,7 @@ databaseTest(
   async ({ db }) => {
     const { ctx, outsider, target, other, passageId } = await classroom(db);
     const first = { turnId: randomUUID(), stepId: 'first', question: '哪个读取先发生？' };
-    const reply = vi.fn<typeof tutorReply>(() => chunks('看记录。', '【资料1】与资料[1]'));
+    const reply = vi.fn<typeof tutorReply>(async () => chunks('看记录。', '【资料1】与资料[1]'));
     expect(await collect(await askInClass(ctx, target, first, undefined, reply))).toEqual([
       { kind: 'delta', text: '看记录。' },
       { kind: 'delta', text: '【资料1】与资料[1]' },
@@ -118,13 +118,13 @@ databaseTest(
     ]);
     const third = { ...first, turnId: randomUUID() };
     await expect(
-      collect(await askInClass(ctx, target, third, undefined, () => chunks('资料[1][99]'))),
+      collect(await askInClass(ctx, target, third, undefined, async () => chunks('资料[1][99]'))),
     ).rejects.toThrow();
     await expect(
-      collect(await askInClass(ctx, target, third, undefined, () => chunks(' '))),
+      collect(await askInClass(ctx, target, third, undefined, async () => chunks(' '))),
     ).rejects.toThrow();
     const stop = new AbortController();
-    const interrupted = await askInClass(ctx, target, third, stop.signal, () =>
+    const interrupted = await askInClass(ctx, target, third, stop.signal, async () =>
       chunks('半句', '剩余'),
     );
     const reader = interrupted.getReader();
@@ -172,21 +172,36 @@ databaseTest(
     expect(submitted[0]).toMatchObject({
       response: '新版',
       isCorrect: false,
-      feedback: '新版还未提交。',
+      retrySuggested: true,
     });
+    expect(submitted[0]!.feedback).not.toContain('新版还未提交');
+    expect(canShowSolution(submitted)).toBe(false);
     await expect(savePractice(ctx, target, { ...first, response: '旧版' })).rejects.toMatchObject({
       code: 'conflict',
     });
     expect(
-      await savePractice(ctx, target, { ...first, attemptId: randomUUID(), response: '旧版' }),
-    ).toMatchObject({ isCorrect: true });
+      await savePractice(ctx, target, {
+        ...first,
+        attemptId: randomUUID(),
+        previousAttemptId: first.attemptId,
+        response: '旧版',
+      }),
+    ).toMatchObject({ isCorrect: true, retrySuggested: false });
+    await expect(
+      savePractice(ctx, target, {
+        attemptId: randomUUID(),
+        previousAttemptId: first.attemptId,
+        itemIndex: 1,
+        response: '另一题',
+      }),
+    ).rejects.toMatchObject({ code: 'validation' });
     expect(
       await savePractice(ctx, target, {
         attemptId: randomUUID(),
         itemIndex: 1,
         response: '要对比时刻。',
       }),
-    ).toMatchObject({ isCorrect: null, feedback: expect.stringContaining('两个有序的记录') });
+    ).toMatchObject({ isCorrect: null, retrySuggested: true });
     expect(await db.select().from(skillObservations)).toEqual([]);
     await expect(completeLesson(outsider, target)).rejects.toMatchObject({ code: 'not_found' });
     await expect(completeLesson(ctx, { ...target, projectId: other })).rejects.toMatchObject({

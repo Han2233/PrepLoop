@@ -8,6 +8,7 @@ import {
   uuid,
   type PgTableExtraConfigValue,
 } from 'drizzle-orm/pg-core';
+import type { MaterialHint } from '../../../lib/personal-materials';
 import { idColumn, timestampColumns } from './columns';
 import { projectDocuments } from './project-documents';
 import { ownerIdColumn } from './users';
@@ -22,6 +23,7 @@ export const projects = pgTable(
     roleConfigVersion: text().notNull(),
     intakeGoal: text(),
     intakeSnapshot: jsonb(),
+    materialTopics: jsonb().$type<MaterialHint[]>().notNull().default([]),
     roleLabel: text(),
     currentResumeId: uuid(),
     currentJdId: uuid(),

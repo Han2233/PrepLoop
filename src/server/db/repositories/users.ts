@@ -61,3 +61,21 @@ export async function writeNarrationSettings(
     .values({ ownerId, ...defaultInterviewSettings, ...settings })
     .onConflictDoUpdate({ target: interviewSettings.ownerId, set: settings });
 }
+
+export async function readLessonPracticePreference({ db, ownerId }: ServiceContext) {
+  const [row] = await db
+    .select({ enabled: interviewSettings.lessonPracticeEnabled })
+    .from(interviewSettings)
+    .where(eq(interviewSettings.ownerId, ownerId));
+  return row?.enabled ?? false;
+}
+
+export async function writeLessonPracticePreference(
+  { db, ownerId }: ServiceContext,
+  lessonPracticeEnabled: boolean,
+) {
+  await db
+    .insert(interviewSettings)
+    .values({ ownerId, ...defaultInterviewSettings, lessonPracticeEnabled })
+    .onConflictDoUpdate({ target: interviewSettings.ownerId, set: { lessonPracticeEnabled } });
+}

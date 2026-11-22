@@ -1,11 +1,12 @@
 import { expect, it, vi } from 'vitest';
+import { jobProgressSchema } from '../../jobs/types';
 import { createModelAdapter } from '../../ai/model';
 import { FakeLLM } from '../../ai/fake';
 import { loadRoleConfig } from '../../content/load-role-config';
 import { loadKnowledgeCards } from '../../content/load-knowledge-cards';
 import { lessonDiagramRenderer } from '../../domain/lesson-diagram';
-import { tutorSchema } from '../../agents/tutor/schema';
-import { practiceSchema } from '../../../lib/lesson';
+import { draftSchema, tutorSchema } from '../../agents/tutor/schema';
+import { diagramSchema, lessonSchema, practiceSchema } from '../../../lib/lesson';
 import { prepareLesson, runLesson } from './index';
 
 it.each([
@@ -21,19 +22,33 @@ it.each([
     if (roleId === 'ai_app') expect(input.materials.requirements.join('')).toContain('召回段落');
     const fake = new FakeLLM();
     const recordCall = vi.fn();
-    const { content, call } = await runLesson(
+    const { content, call, finalAudit } = await runLesson(
       input,
       { evalRunId: 'unit', recordCall },
       undefined,
       createModelAdapter(fake, 'fake').generateStructured,
     );
     expect(content.skillId).toBe(skillId);
+    expect(content.practice).toEqual([]);
+    expect(content.steps.every((step) => !step.check)).toBe(true);
+    expect(finalAudit.output.checks.length).toBe(input.materials.criteria.length);
+    expect(
+      finalAudit.output.checks.every((check) =>
+        content.steps.some((step) => step.id === check.task),
+      ),
+    ).toBe(true);
     expect(content.sourcePassageIds).toEqual([input.retrieval.hits[0]!.passageId]);
     expect(content.steps[0]!.sourcePassageIds).toEqual(content.sourcePassageIds);
     expect(call.promptRef).toMatch(/^tutor\.lesson@/);
-    expect(recordCall).toHaveBeenCalledTimes(1);
+    expect(recordCall.mock.calls.map(([row]) => row.purpose)).toEqual([
+      'lesson.plan',
+      'lesson.generate',
+      'lesson.audit',
+    ]);
     const render = await lessonDiagramRenderer();
-    const svg = render(content.steps[0]!.diagram!.code);
+    const diagram = content.steps[0]!.diagram;
+    expect(diagram?.kind).toBe('mermaid');
+    const svg = diagram?.kind === 'mermaid' ? render(diagram.code) : null;
     expect(svg).toContain('<svg');
     expect(svg).not.toContain('@import');
     const schema = tutorSchema(1, render);
@@ -56,6 +71,31 @@ it.each([
   },
 );
 
+it('keeps new openings brief without cutting off later explanations or rejecting saved drafts', () => {
+  const atLimit = '甲'.repeat(95);
+  const long = atLimit + '乙';
+  const opening = {
+    title: '眼前的决定',
+    body: '说明眼前的情况和依据。',
+    narration: atLimit,
+    sourceNumbers: [],
+    diagram: {
+      kind: 'mermaid',
+      code: 'flowchart TD\nA["甲"]\nB["乙"]\nA --> B',
+      caption: '先后顺序',
+    },
+  };
+  const next = { ...opening, narration: long };
+  const draft = { title: '例子', objectives: ['说明理由'], practice: [], steps: [opening, next] };
+  const schema = tutorSchema(0, () => '<svg/>');
+  expect(schema.safeParse(draft).success).toBe(true);
+  expect(tutorSchema(0, () => '<svg/>', 'capacity').safeParse(draft).success).toBe(false);
+  const previous = { ...draft, steps: [next, next] };
+  expect(draftSchema.safeParse(previous).success).toBe(true);
+  const checked = schema.safeParse(previous);
+  expect(checked.error?.issues[0]?.path).toEqual(['steps', 0, 'narration']);
+});
+
 it('checks Mermaid syntax, message endpoints and bounded diagrams before rendering', async () => {
   const render = await lessonDiagramRenderer();
   const seq =
@@ -70,6 +110,61 @@ it('checks Mermaid syntax, message endpoints and bounded diagrams before renderi
     expect(render(code)).toBeNull();
 });
 
+it('checks numerical chart series against the displayed categories, unit and finite plotting bounds', () => {
+  const chart = {
+    kind: 'chart',
+    chartType: 'line',
+    xLabel: '周次',
+    yLabel: '完成率',
+    unit: '%',
+    categories: ['第一周', '第二周', '第三周'],
+    series: [
+      { name: '渠道甲', values: [34, 37, 40] },
+      { name: '渠道乙', values: [48, 50, 49] },
+    ],
+    caption: '两种渠道第二周均有上升。',
+  };
+  expect(diagramSchema.safeParse(chart).success).toBe(true);
+  expect(diagramSchema.safeParse({ ...chart, chartType: 'bar' }).success).toBe(true);
+  for (const invalid of [
+    { ...chart, series: [chart.series[0], chart.series[0]] },
+    { ...chart, categories: ['第一周', '第一周', '第三周'] },
+    { ...chart, series: [{ name: '渠道甲', values: [1, 2] }] },
+    { ...chart, series: [{ name: '渠道甲', values: [1, Infinity, 3] }] },
+    { ...chart, unit: '' },
+  ])
+    expect(diagramSchema.safeParse(invalid).success).toBe(false);
+});
+
+it('requires two genuinely different layouts of exactly the same content', () => {
+  const a = {
+    title: '方案一',
+    layout: 'stack',
+    order: ['subject', 'when'],
+    emphasis: 'subject',
+    emphasisStyle: 'size',
+  };
+  const b = { ...a, title: '方案二', emphasis: 'when' };
+  const comparison = {
+    kind: 'layout_comparison',
+    items: [
+      { id: 'subject', text: '参观开放日' },
+      { id: 'when', text: '周五下午三点' },
+    ],
+    variants: [a, b],
+    caption: '两版强调了不同的文字。',
+  };
+  expect(diagramSchema.safeParse(comparison).success).toBe(true);
+  for (const invalid of [
+    { ...a, title: '只换一个名称' },
+    { ...b, order: ['when', 'when'] },
+    { ...b, order: ['subject', 'outside'] },
+    { ...b, emphasis: 'outside' },
+    { ...b, css: 'font-size: 200px' },
+  ])
+    expect(diagramSchema.safeParse({ ...comparison, variants: [a, invalid] }).success).toBe(false);
+});
+
 it('rejects a single-choice answer outside the options and duplicate options', () => {
   const question = {
     kind: 'single_choice',
@@ -81,4 +176,360 @@ it('rejects a single-choice answer outside the options and duplicate options', (
   expect(practiceSchema.safeParse(question).success).toBe(true);
   expect(practiceSchema.safeParse({ ...question, answer: 'A' }).success).toBe(false);
   expect(practiceSchema.safeParse({ ...question, options: ['候选', '候选'] }).success).toBe(false);
+});
+
+it('keeps the route exercise and criteria ahead of optional bank material', async () => {
+  const role = await loadRoleConfig('backend');
+  const cards = await loadKnowledgeCards(role);
+  const skillId = 'backend.practice1.topic1';
+  role.skills.push({
+    areaId: 'practice1',
+    title: '规划主题',
+    topics: [{ skillId, title: '自定练习' }],
+  });
+  const route = {
+    catalogSkill: null,
+    title: '估算缓存空间',
+    exercise: '用记录数和对象大小算出需要的空间。',
+    criteria: ['给出算式并交代额外开销'],
+    learningGoal: '选择能验证的容量方案。',
+  };
+  const input = prepareLesson(role, cards, skillId, null, route)!;
+  expect(input.materials).toMatchObject({
+    skill: route.title,
+    exercise: route.exercise,
+    criteria: route.criteria,
+    questionReferences: [],
+    requirements: [],
+  });
+  expect(input.retrieval.query).toContain(route.exercise);
+  expect(input.retrieval.skillIds).toEqual([]);
+  const first = await runLesson(
+    input,
+    { evalRunId: 'unit', recordCall: vi.fn() },
+    undefined,
+    createModelAdapter(new FakeLLM(), 'fake').generateStructured,
+  );
+  expect(first.content.target).toEqual({ exercise: route.exercise, criteria: route.criteria });
+  const uncited = {
+    ...first.initial.output,
+    steps: first.initial.output.steps.map((s) => ({ ...s, sourceNumbers: [] })),
+  };
+  const schema = tutorSchema(cards.length, await lessonDiagramRenderer());
+  const choiceOnly = {
+    kind: 'single_choice',
+    prompt: '哪个是正确结果？',
+    options: ['甲', '乙'],
+    answer: '甲',
+    explanation: '甲符合题设。',
+  };
+  const embedded = uncited.steps.map((s, i) => (i ? s : { ...s, check: choiceOnly }));
+  expect(schema.safeParse(uncited).success).toBe(true);
+  expect(schema.safeParse({ ...uncited, steps: embedded, practice: [] }).success).toBe(true);
+  expect(schema.safeParse({ ...uncited, practice: [] }).success).toBe(true);
+  expect(schema.safeParse({ ...uncited, steps: embedded, practice: [choiceOnly] }).success).toBe(
+    false,
+  );
+  expect(
+    schema.safeParse({
+      ...uncited,
+      steps: uncited.steps.map((s, i) => (i ? s : { ...s, diagram: undefined })),
+    }).success,
+  ).toBe(false);
+  // Existing courses with more than one quiz can still be opened.
+  expect(
+    lessonSchema.safeParse({
+      ...first.content,
+      steps: first.content.steps.map((s) => ({ ...s, check: choiceOnly })),
+      practice: [choiceOnly, choiceOnly],
+    }).success,
+  ).toBe(true);
+});
+
+it('keeps bank activities for equivalent tasks and drops them for original tasks in another role', async () => {
+  const role = await loadRoleConfig('ai_app');
+  const cards = await loadKnowledgeCards(role);
+  const skillId = 'ai_app.rag.retrieval';
+  const route = {
+    title: '诊断检索结果',
+    exercise: '对比两次召回记录后指出证据数目。',
+    criteria: ['统计候选召回段落并说明差异。'],
+    learningGoal: '准备 AI 应用面试',
+  };
+  const matched = prepareLesson(role, cards, skillId, null, { ...route, catalogSkill: skillId })!;
+  const original = prepareLesson(role, cards, skillId, null, { ...route, catalogSkill: null })!;
+  expect(matched.materials.requirements.length).toBeGreaterThan(0);
+  expect(original.materials.requirements).toEqual([]);
+  expect(original.materials.passages).toEqual(matched.materials.passages);
+  expect(prepareLesson(role, cards, skillId, null)!.materials.requirements.length).toBeGreaterThan(
+    0,
+  );
+});
+
+it('revises only anchored audit issues and can resume the same draft', async () => {
+  const role = await loadRoleConfig('backend');
+  const input = prepareLesson(role, [], 'backend.cache.invalidation', null)!;
+  const ctx = { evalRunId: 'unit', recordCall: vi.fn() };
+  const full = await runLesson(
+    input,
+    ctx,
+    undefined,
+    createModelAdapter(new FakeLLM(), 'fake').generateStructured,
+  );
+  const edits = [{ quote: full.initial.output.title, instruction: '把开场写成熟悉的工作语言。' }];
+  const corrected = { ...full.initial.output, title: '下一次轮到你怎么处理' };
+  const recording = vi.fn();
+  const result = await runLesson(
+    input,
+    { ...ctx, recordCall: recording },
+    undefined,
+    createModelAdapter(
+      new FakeLLM({
+        'lesson.audit': [
+          { content: JSON.stringify({ ...full.audit.output, edits }) },
+          { content: JSON.stringify(full.audit.output) },
+        ],
+        'lesson.revise': [{ content: JSON.stringify(corrected) }],
+      }),
+      'fake',
+    ).generateStructured,
+    { initial: full.initial },
+  );
+  expect(result.content.title).toBe(corrected.title);
+  expect(result.finalAudit.output.edits).toEqual([]);
+  expect(result.revisions[0]?.audit?.call.invocationId).toEqual(
+    result.finalAudit.call.invocationId,
+  );
+  expect(recording.mock.calls.map(([r]) => r.purpose)).toEqual([
+    'lesson.audit',
+    'lesson.revise',
+    'lesson.audit',
+  ]);
+  const invalid = {
+    ...full.audit.output,
+    edits: [{ quote: '初稿里没有的引文', instruction: '重写。' }],
+  };
+  await expect(
+    runLesson(
+      input,
+      ctx,
+      undefined,
+      createModelAdapter(
+        new FakeLLM({
+          'lesson.audit': [
+            { content: JSON.stringify(invalid) },
+            { content: JSON.stringify(invalid) },
+          ],
+        }),
+        'fake',
+      ).generateStructured,
+      { initial: full.initial },
+    ),
+  ).rejects.toMatchObject({ code: 'invalid_schema' });
+});
+
+it('plans before authoring, then keeps only an independently justified question at either placement', async () => {
+  const role = await loadRoleConfig('backend');
+  const input = prepareLesson(role, [], 'backend.cache.invalidation', null)!;
+  const ctx = { evalRunId: 'unit', recordCall: vi.fn() };
+  const plain = await runLesson(
+    input,
+    ctx,
+    undefined,
+    createModelAdapter(new FakeLLM(), 'fake').generateStructured,
+  );
+  const q = {
+    kind: 'short_answer' as const,
+    prompt: '另一份材料有冲突记录，你先核实哪里？',
+    answer: '仅供评阅的参考解法',
+    explanation: '仅供评阅的解释',
+  };
+  const variation = { changedEvidence: '出现冲突记录。', differentDecision: '应先验证来源。' };
+  const plan = { ...plain.plan!.output, variation };
+  for (const placement of ['step', 'end']) {
+    const draft = {
+      ...plain.initial.output,
+      steps: plain.initial.output.steps.map((s, i) =>
+        placement === 'step' && i === 0 ? { ...s, check: q } : s,
+      ),
+      practice: placement === 'end' ? [q] : [],
+    };
+    for (const verdict of ['keep', 'omit'] as const) {
+      const result = {
+        verdict,
+        taughtDecision: '示例只用一份材料。',
+        testedDecision: '判断冲突时要先查哪处。',
+        reason: '题面能定位到条件。',
+        evidenceQuote: '冲突记录',
+      };
+      const transport = new FakeLLM({
+        'lesson.plan': [{ content: JSON.stringify(plan) }],
+        'lesson.generate': [{ content: JSON.stringify(draft) }],
+        'lesson.transfer': [{ content: JSON.stringify(result) }],
+      });
+      const requests = vi.spyOn(transport, 'complete');
+      const outcome = await runLesson(
+        input,
+        ctx,
+        undefined,
+        createModelAdapter(transport, 'fake').generateStructured,
+        undefined,
+        async (step, state) => {
+          jobProgressSchema.parse({ step, state });
+        },
+      );
+      expect(requests.mock.calls.map(([r]) => r.purpose)).toEqual([
+        'lesson.plan',
+        'lesson.generate',
+        'lesson.audit',
+        'lesson.transfer',
+      ]);
+      expect(requests.mock.calls[0]![0].messages[0]!.content).not.toMatch(
+        /questionReferences|passages|requirements/,
+      );
+      const auditMaterials = JSON.parse(requests.mock.calls[2]![0].messages[0]!.content).materials;
+      expect(auditMaterials).not.toHaveProperty('questionReferences');
+      expect(auditMaterials).not.toHaveProperty('requirements');
+      expect(auditMaterials.criteria).toEqual(input.materials.criteria);
+      const transferInput = requests.mock.calls.at(-1)![0].messages[0]!.content;
+      expect(transferInput).not.toMatch(/仅供评阅|differentDecision|changedEvidence/);
+      expect(transferInput).toContain(q.prompt);
+      expect(
+        outcome.content.steps.filter((s) => s.check).length + outcome.content.practice.length,
+      ).toBe(verdict === 'keep' ? 1 : 0);
+      expect(outcome.content.independentJudgment).toBe(plan.judgment);
+      const resumed = await runLesson(
+        input,
+        ctx,
+        undefined,
+        createModelAdapter(
+          new FakeLLM({
+            'lesson.plan': [],
+            'lesson.generate': [],
+            'lesson.audit': [],
+            'lesson.transfer': [],
+          }),
+          'fake',
+        ).generateStructured,
+        outcome,
+      );
+      expect(resumed.content).toEqual(outcome.content);
+    }
+    const readOnly = await runLesson(
+      input,
+      ctx,
+      undefined,
+      createModelAdapter(
+        new FakeLLM({
+          'lesson.generate': [{ content: JSON.stringify(draft) }],
+          'lesson.transfer': [],
+        }),
+        'fake',
+      ).generateStructured,
+    );
+    expect(readOnly.content.steps.some((s) => s.check)).toBe(false);
+    expect(readOnly.content.practice).toHaveLength(0);
+  }
+});
+
+it('withholds a choice when the blind reviewer independently selects a different option', async () => {
+  const input = prepareLesson(
+    await loadRoleConfig('backend'),
+    [],
+    'backend.cache.invalidation',
+    null,
+  )!;
+  const ctx = { evalRunId: 'unit', recordCall: vi.fn() };
+  const plain = await runLesson(
+    input,
+    ctx,
+    undefined,
+    createModelAdapter(new FakeLLM(), 'fake').generateStructured,
+  );
+  const q = {
+    kind: 'single_choice' as const,
+    prompt: '新记录出现冲突，先确认哪里？',
+    options: ['来源', '日期'],
+    answer: '来源',
+    explanation: '未公开题解',
+  };
+  const draft = { ...plain.initial.output, practice: [q] };
+  const result = {
+    verdict: 'keep',
+    taughtDecision: '示范读取一份记录。',
+    testedDecision: '找出冲突的来源。',
+    evidenceQuote: '新记录出现冲突',
+    reason: '条件改变。',
+  };
+  const variation = { changedEvidence: '两个记录冲突。', differentDecision: '需要选择信息源。' };
+  for (const selectedOption of [1, 2]) {
+    const fake = new FakeLLM({
+      'lesson.transfer': [{ content: JSON.stringify({ ...result, selectedOption }) }],
+    });
+    const send = vi.spyOn(fake, 'complete');
+    const outcome = await runLesson(
+      input,
+      ctx,
+      undefined,
+      createModelAdapter(fake, 'fake').generateStructured,
+      {
+        initial: { ...plain.initial, output: draft },
+        plan: { ...plain.plan!, output: { ...plain.plan!.output, variation } },
+        audit: plain.audit,
+        transfer: { output: { ...result, verdict: 'keep' }, call: plain.audit.call },
+      },
+      async (step, state) => {
+        jobProgressSchema.parse({ step, state });
+      },
+    );
+    expect(outcome.content.practice).toHaveLength(selectedOption === 1 ? 1 : 0);
+    expect(send.mock.calls.map(([request]) => request.purpose)).toEqual([
+      'lesson.solve_choice',
+      'lesson.transfer',
+      ...(selectedOption === 1 ? ['lesson.check_choice'] : []),
+    ]);
+    expect(JSON.parse(send.mock.calls[0]![0].messages[0]!.content)).toEqual({ question: q.prompt });
+    const inspected = JSON.parse(send.mock.calls[1]![0].messages[0]!.content);
+    expect(inspected.blindSolution).toEqual(outcome.solution!.output);
+    expect(inspected).not.toHaveProperty('answer');
+    expect(send.mock.calls[1]![0].messages[0]!.content).not.toContain('未公开题解');
+    const resumed = await runLesson(
+      input,
+      ctx,
+      undefined,
+      createModelAdapter(
+        new FakeLLM({
+          'lesson.solve_choice': [],
+          'lesson.transfer': [],
+          'lesson.check_choice': [],
+        }),
+        'fake',
+      ).generateStructured,
+      outcome,
+    );
+    if (selectedOption === 1) {
+      const retry = new FakeLLM({
+        'lesson.solve_choice': [],
+        'lesson.transfer': [],
+        'lesson.check_choice': [
+          {
+            content: JSON.stringify({
+              verdict: 'conflict',
+              reason: '比较的对象不同。',
+              optionQuote: '来源',
+            }),
+          },
+        ],
+      });
+      const reviewed = await runLesson(
+        input,
+        ctx,
+        undefined,
+        createModelAdapter(retry, 'fake').generateStructured,
+        { ...outcome, choiceCheck: undefined },
+      );
+      expect(reviewed.content.practice).toEqual([]);
+    }
+    expect(resumed.content).toEqual(outcome.content);
+  }
 });

@@ -2,7 +2,7 @@
 
 import { MessageCircle, Send } from 'lucide-react';
 import { useRouter } from 'next/navigation';
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   classroomCitationNumbers,
   chatEvent,
@@ -11,11 +11,16 @@ import {
   type CourseTarget,
 } from '@/lib/classroom';
 import { lessonPath } from '@/lib/lesson';
+import { isPersonalKeyErrorCode, personalKeyErrorMessage } from '@/lib/deepseek-key';
 import { Button } from '../ui/button';
 import { Card } from '../ui/card';
 
 async function consumeReply(response: Response, receive: (event: ChatEvent) => void) {
-  if (!response.ok || !response.body) throw new Error('unavailable');
+  if (!response.ok) {
+    const code: unknown = (await response.json().catch(() => null))?.code;
+    throw new Error(isPersonalKeyErrorCode(code) ? code : 'unavailable');
+  }
+  if (!response.body) throw new Error('unavailable');
   const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
   let buffer = '',
     saved = false;
@@ -41,15 +46,15 @@ async function consumeReply(response: Response, receive: (event: ChatEvent) => v
 export function ClassroomChat({
   target,
   stepId,
-  chapters,
   initial,
   sources,
+  hintFor,
 }: {
   target: CourseTarget;
   stepId: string;
-  chapters: { id: string; title: string }[];
   initial: ClassroomMessage[];
   sources: { passageId: string; number: number }[];
+  hintFor?: string;
 }) {
   const router = useRouter();
   const [local, setLocal] = useState<ClassroomMessage[]>([]);
@@ -62,9 +67,7 @@ export function ClassroomChat({
   const stored = new Set(initial.map((m) => m.turnId));
   const history = [...initial, ...local.filter((m) => !stored.has(m.turnId))];
 
-  async function send(e: FormEvent) {
-    e.preventDefault();
-    const question = draft.trim();
+  async function send(question: string, intent?: 'hint') {
     if (!question || request.current) return;
     const turnId =
       retry.current?.question === question ? retry.current.turnId : crypto.randomUUID();
@@ -79,7 +82,7 @@ export function ClassroomChat({
         {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ stepId, turnId, question }),
+          body: JSON.stringify({ stepId, turnId, question, intent }),
           signal: control.signal,
         },
       );
@@ -100,11 +103,14 @@ export function ClassroomChat({
           },
         ]);
       });
-      setDraft('');
+      if (question === draft.trim()) setDraft('');
       retry.current = null;
       router.refresh();
-    } catch {
-      if (!control.signal.aborted) setError('这次答疑未能确认保存，可以重新发送。');
+    } catch (cause) {
+      if (!control.signal.aborted) {
+        const code = cause instanceof Error ? cause.message : null;
+        setError(personalKeyErrorMessage(code) ?? '这次答疑未能确认保存，可以重新发送。');
+      }
     } finally {
       request.current = null;
       setStreaming(null);
@@ -126,11 +132,11 @@ export function ClassroomChat({
                 m.role === 'user' ? 'bg-muted rounded-item grid gap-1 p-3' : 'grid gap-1 px-3 pb-2'
               }
             >
-              <p className="text-caption text-muted-foreground">
-                {m.role === 'user'
-                  ? '你 · ' + (chapters.find((s) => s.id === m.stepId)?.title ?? '本课')
-                  : '课堂助教'}
-              </p>
+              {m.role === 'user' ? (
+                <span className="sr-only">你的消息</span>
+              ) : (
+                <p className="text-caption text-muted-foreground">课堂助教</p>
+              )}
               <p className="text-body leading-relaxed wrap-anywhere whitespace-pre-line">
                 {m.content}
               </p>
@@ -139,7 +145,13 @@ export function ClassroomChat({
           ))}
         </ol>
       )}
-      <form onSubmit={send} className="grid gap-2">
+      <form
+        onSubmit={(event) => {
+          event.preventDefault();
+          void send(draft.trim());
+        }}
+        className="grid gap-2"
+      >
         <label htmlFor="classroom-question" className="text-meta font-medium">
           问问这一课
         </label>
@@ -153,15 +165,33 @@ export function ClassroomChat({
           placeholder="哪个步骤还想再听一个例子？"
           className="border-input bg-background text-body w-full resize-y rounded-lg border px-3 py-2"
         />
-        <Button
-          type="submit"
-          size="sm"
-          className="justify-self-end"
-          disabled={streaming !== null || !draft.trim()}
-        >
-          <Send aria-hidden />
-          {streaming !== null ? '正在回答…' : '发送问题'}
-        </Button>
+        <div className="flex flex-wrap items-center gap-2">
+          {hintFor && (
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              disabled={streaming !== null}
+              onClick={() =>
+                void send(
+                  '我卡在这道题：' + hintFor + ' 请给我一条线索，让我自己试一下，先别揭晓答案。',
+                  'hint',
+                )
+              }
+            >
+              给我一点提示
+            </Button>
+          )}
+          <Button
+            type="submit"
+            size="sm"
+            className="ml-auto"
+            disabled={streaming !== null || !draft.trim()}
+          >
+            <Send aria-hidden />
+            {streaming !== null ? '正在回答…' : '发送问题'}
+          </Button>
+        </div>
       </form>
       {streaming !== null && (
         <div className="bg-muted rounded-item grid gap-1 p-3">

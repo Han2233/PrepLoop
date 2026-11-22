@@ -7,7 +7,8 @@ import {
   type DocumentKind,
   maxDocumentBytes,
 } from '../../lib/project-documents';
-import { draftIntake } from '../agents/planner/intake';
+import { draftIntake, intakeDraftSchema } from '../agents/planner/intake';
+import { matchIntake } from '../agents/planner/intake-match';
 import type { generateStructured } from '../ai';
 import { listRoleIds, loadRoleConfig } from '../content/load-role-config';
 import { findJobByKey, retryFailedJob } from '../db/repositories/jobs';
@@ -22,6 +23,7 @@ import { JobFailure } from '../jobs/types';
 import { bankSnapshot, projectCurriculum, snapshotSchema } from './project-role';
 import { requestPreparation } from './prep-checklists';
 import { enqueueJob } from './jobs';
+import { requireAccountModelAccess } from './deepseek-keys';
 import { stageDocumentFile } from './project-documents';
 import { findMediaAsset } from '../db/repositories/media-assets';
 import { getEnv } from '../env';
@@ -98,6 +100,7 @@ export async function beginIntake(
           throw new AppError('conflict');
         return;
       }
+      await requireAccountModelAccess(tx);
       async function attach(kind: DocumentKind, file?: File) {
         if (!file) return null;
         const { source, text } = await stageDocumentFile(tx, id, file, storage);
@@ -127,6 +130,12 @@ export async function retryIntake(ctx: ServiceContext, id: string) {
   await retryFailedJob(ctx, intakeJobType, job.id);
 }
 
+const draftCheckpoint = z.strictObject({
+  draft: intakeDraftSchema,
+  model: z.string(),
+  promptRef: z.string(),
+});
+
 export function createIntakeHandler(generate?: typeof generateStructured): JobHandler {
   return async ({ ctx, job, signal, checkpoint }) => {
     const { projectId, resumeId, jdId } = payloadSchema.parse(job.payload);
@@ -135,26 +144,45 @@ export function createIntakeHandler(generate?: typeof generateStructured): JobHa
     const saved = { step: 'saved', state: { projectId } };
     const done = { ...saved, status: 'succeeded' as const };
     if (project.intakeSnapshot) return done;
-    await checkpoint({ step: 'planning', state: {} });
-    const [roles, resume, jd] = await Promise.all([
-      listRoleIds().then((ids) => Promise.all(ids.map((id) => loadRoleConfig(id)))),
-      resumeId ? readDocument(ctx, projectId, 'resume', resumeId) : null,
-      jdId ? readDocument(ctx, projectId, 'job_description', jdId) : null,
-    ]);
-    const call = await draftIntake(
-      { goal: project.intakeGoal, resume: resume?.text ?? '', jd: jd?.text ?? '' },
+    const callContext = { ...ctx, related: { type: 'project', id: projectId } };
+    async function planRoute(goal: string) {
+      await checkpoint({ step: 'planning', state: {} });
+      const [resume, jd] = await Promise.all([
+        resumeId ? readDocument(ctx, projectId, 'resume', resumeId) : null,
+        jdId ? readDocument(ctx, projectId, 'job_description', jdId) : null,
+      ]);
+      const call = await draftIntake(
+        { goal, resume: resume?.text ?? '', jd: jd?.text ?? '' },
+        callContext,
+        signal,
+        generate,
+      );
+      const state = {
+        draft: call.output,
+        model: call.responseModel ?? call.requestedModel,
+        promptRef: call.promptRef,
+      };
+      await checkpoint({ step: 'matching', state });
+      return state;
+    }
+    const locked =
+      job.step === 'matching'
+        ? draftCheckpoint.parse(job.state)
+        : await planRoute(project.intakeGoal);
+    const roles = await Promise.all((await listRoleIds()).map((id) => loadRoleConfig(id)));
+    const { plan, bank, model, promptRef } = await matchIntake(
+      locked.draft,
       roles,
-      { ...ctx, related: { type: 'project', id: projectId } },
+      callContext,
       signal,
       generate,
     );
-    const plan = call.output;
-    const bank = roles.find((r) => r.roleId === plan.bank) ?? null;
     const snapshot = {
       plan,
       bank: bank ? bankSnapshot(bank) : null,
-      model: call.responseModel ?? call.requestedModel,
-      promptRef: call.promptRef,
+      model: locked.model,
+      promptRef: locked.promptRef,
+      matching: { model, promptRef },
     };
     snapshotSchema.parse(snapshot);
     const { role } = projectCurriculum(plan, bank, projectId);

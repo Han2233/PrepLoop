@@ -7,6 +7,7 @@ export {
   utterances,
 } from './interviews';
 export { accounts, sessions, verifications } from './auth';
+export { deepseekKeys } from './deepseek-keys';
 export { jobs, jobStatus } from './jobs';
 export { llmCalls } from './llm-calls';
 export { mediaAssetKind, mediaAssets } from './media-assets';
@@ -20,3 +21,4 @@ export { answerClips } from './answer-clips';
 export { lessons, lessonStepAnswers, lessonMessages, practiceAttempts } from './lessons';
 
 export { factSupplements } from './fact-supplements';
+export { personalMaterials, personalMaterialItems } from './personal-materials';

@@ -1,9 +1,11 @@
+import { randomUUID } from 'node:crypto';
+import { z } from 'zod';
 import { and, eq } from 'drizzle-orm';
 import { lessonResponse, type LessonStepTarget } from '../../lib/lesson';
 import { readProject } from '../db/repositories/projects';
 import { jobs, lessonStepAnswers } from '../db/schema';
 import { AppError } from '../errors';
-import { classroomRecords } from './classroom';
+import { classroomRecords, saveCourseAttempt } from './classroom';
 import type { ServiceContext } from './context';
 import { lessonJobPayload, lessonJobType, readLesson } from './lessons';
 
@@ -40,23 +42,25 @@ export async function saveStepAnswer(
   ctx: ServiceContext,
   target: LessonStepTarget,
   response: string,
+  attemptId: string = randomUUID(),
+  previousAttemptId?: string,
 ) {
   const { projectId, lessonId, stepId } = target;
   const row = await readLesson(ctx, projectId, lessonId);
-  const question = row?.content.steps.find((s) => s.id === stepId)?.check;
-  if (!question) throw new AppError('not_found');
+  const itemIndex = row?.content.steps.findIndex((step) => step.id === stepId && step.check);
+  if (!row || itemIndex === undefined || itemIndex < 0) throw new AppError('not_found');
   const answer = lessonResponse.safeParse(response);
   if (
     !answer.success ||
-    (question.kind === 'single_choice' && !question.options.includes(answer.data))
+    !z.uuid().safeParse(attemptId).success ||
+    (previousAttemptId !== undefined && !z.uuid().safeParse(previousAttemptId).success)
   )
     throw new AppError('validation');
-  await ctx.db
-    .insert(lessonStepAnswers)
-    .values({ ownerId: ctx.ownerId, lessonId, stepId, response: answer.data })
-    .onConflictDoUpdate({
-      target: [lessonStepAnswers.ownerId, lessonStepAnswers.lessonId, lessonStepAnswers.stepId],
-      set: { response: answer.data },
-    });
-  return answer.data;
+  const result = await saveCourseAttempt(
+    ctx,
+    row,
+    { itemIndex, attemptId, previousAttemptId, response: answer.data },
+    stepId,
+  );
+  return result.response;
 }

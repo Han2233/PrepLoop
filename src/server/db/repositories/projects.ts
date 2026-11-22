@@ -34,6 +34,7 @@ export async function readProject({ db, ownerId }: ServiceContext, projectId: st
       ...listFields,
       intakeGoal: projects.intakeGoal,
       intakeSnapshot: projects.intakeSnapshot,
+      materialTopics: projects.materialTopics,
       roleConfigVersion: projects.roleConfigVersion,
     })
     .from(projects)

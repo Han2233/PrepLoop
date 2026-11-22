@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import type { AppDatabase } from '../db/client';
+import { isPersonalKeyErrorCode } from '../../lib/deepseek-key';
+import { AppError } from '../errors';
 import { logEvent } from '../logger';
 import type { ServiceContext } from '../services/context';
 import {
@@ -91,7 +93,12 @@ export async function runNextJob(
     const reason = execution.signal.aborted ? execution.signal.reason : error;
     if (reason instanceof JobLeaseLost) return true;
     if (execution.signal.aborted) throw reason;
-    const failure = error instanceof JobFailure ? error : new JobFailure('execution_error', true);
+    const failure =
+      error instanceof JobFailure
+        ? error
+        : error instanceof AppError && isPersonalKeyErrorCode(error.code)
+          ? new JobFailure(error.code, false)
+          : new JobFailure('execution_error', true);
     try {
       await failJob(db, job, failure);
     } catch (writeError) {

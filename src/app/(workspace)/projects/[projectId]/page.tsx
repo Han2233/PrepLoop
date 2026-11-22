@@ -17,6 +17,10 @@ import { documentKinds, documentLabels, projectIdSchema } from '@/lib/project-do
 import { requireOwner } from '@/server/next/auth';
 import { preparationView } from '@/server/services/prep-checklists';
 import { projectOverview, projectRoles } from '@/server/services/projects';
+import { StartLesson } from '@/components/lessons/start-lesson';
+import { personalTopicArea, snapshotSchema } from '@/server/services/project-role';
+import { materialSuggestions } from '@/server/services/personal-materials';
+import { addToPractice } from '../../account/materials/actions';
 import { GeneratedRoute, Planning } from './intake-route';
 import { intakeStatus } from '@/server/services/project-intake';
 import { PrepChecklistPanel } from './prep-checklist';
@@ -39,10 +43,20 @@ export default async function ProjectPage({ params }: PageProps<'/projects/[proj
   const role = project.intakeSnapshot
     ? { version: project.roleConfigVersion, name: project.roleLabel }
     : roles.find((entry) => entry.id === project.roleId);
-  const [preparation, sessions, courses] = await Promise.all([
+  const route = project.intakeSnapshot ? snapshotSchema.parse(project.intakeSnapshot).plan : null;
+  const [preparation, sessions, courses, suggestions] = await Promise.all([
     preparationView(ctx, project, role?.version),
     listInterviews(ctx, project.id),
     projectLessons(ctx, project.id),
+    materialSuggestions(
+      ctx,
+      project.id,
+      [project.roleLabel, project.title, route?.summary].filter(Boolean).join(' '),
+      [
+        ...(route?.areas.flatMap((a) => a.topics.map((t) => t.exercise)) ?? []),
+        ...project.materialTopics.map((t) => t.focus),
+      ],
+    ),
   ]);
   const recording = sessions.find((row) => row.source === 'upload');
   const latestReview = sessions.find((s) => s.source !== 'retake' && s.reviewId)?.reviewId;
@@ -69,7 +83,55 @@ export default async function ProjectPage({ params }: PageProps<'/projects/[proj
       <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,3fr)_minmax(17rem,2fr)]">
         <div className="grid min-w-0 gap-4">
           {!!project.intakeSnapshot && (
-            <GeneratedRoute projectId={project.id} snapshot={project.intakeSnapshot} />
+            <GeneratedRoute
+              projectId={project.id}
+              snapshot={project.intakeSnapshot}
+              personalTopics={project.materialTopics}
+            />
+          )}
+          {!route && project.materialTopics.length > 0 && (
+            <Card id="personal-topics" className="grid gap-2">
+              <h2 className="text-title font-semibold">我加入的考点</h2>
+              {personalTopicArea(project.roleId, project.materialTopics).topics.map((t) => (
+                <div key={t.skillId}>
+                  <p>{t.title}</p>
+                  <StartLesson
+                    projectId={project.id}
+                    source={{ kind: 'skill', skillId: t.skillId }}
+                  />
+                </div>
+              ))}
+            </Card>
+          )}
+          {suggestions.length > 0 && (
+            <details className="text-meta">
+              <summary className="text-primary w-fit cursor-pointer">从我的题库补充练习</summary>
+              <ul className="grid gap-3 pt-3">
+                {suggestions.map((s) => (
+                  <li key={s.itemId} className="flex flex-wrap items-center gap-2">
+                    <Link
+                      href={
+                        '/account/materials/' +
+                        s.materialId +
+                        '?item=' +
+                        s.itemId +
+                        '#item-' +
+                        s.itemId
+                      }
+                      className="text-body hover:underline"
+                    >
+                      {s.focus}
+                    </Link>
+                    <form action={addToPractice.bind(null, s.itemId)}>
+                      <input type="hidden" name="projectId" value={project.id} />
+                      <Button size="sm" variant="soft" type="submit">
+                        加入路线
+                      </Button>
+                    </form>
+                  </li>
+                ))}
+              </ul>
+            </details>
           )}
           {(!project.intakeSnapshot || (project.currentResumeId && project.currentJdId)) && (
             <PrepChecklistPanel

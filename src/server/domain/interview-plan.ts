@@ -31,6 +31,6 @@ export function planInterviewTopics(
   }
   // Small future role packs may run out of named skills; the interviewer can ask original questions.
   while (plan.length < count)
-    plan.push({ focus: role.name + '岗位中尚未讨论的工作场景', skillIds: [] });
+    plan.push({ focus: role.name + '岗位中尚未讨论的知识或应用', skillIds: [] });
   return plan;
 }

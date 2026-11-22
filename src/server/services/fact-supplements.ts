@@ -112,6 +112,7 @@ export function reportSupplements(
       createdAt: factSupplements.createdAt,
       analysis: factSupplements.analysis,
       status: jobs.status,
+      lastError: jobs.lastError,
     })
     .from(factSupplements)
     .leftJoin(

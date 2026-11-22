@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { generateStructured, streamChat } from '../../src/server/ai';
 import { ModelCallError, type CallRecord } from '../../src/server/ai/types';
-import { getEnv } from '../../src/server/env';
+import { hasStandaloneDeepSeekKey } from '../../src/server/env';
 
 const ctx = {
   evalRunId: 'smoke-' + randomUUID(),
@@ -33,7 +33,7 @@ const ctx = {
 };
 
 async function main() {
-  if (getEnv().AI_PROVIDER !== 'deepseek') {
+  if (!hasStandaloneDeepSeekKey()) {
     console.error('Set AI_PROVIDER=deepseek and supply DEEPSEEK_API_KEY to this process.');
     process.exitCode = 1;
     return;

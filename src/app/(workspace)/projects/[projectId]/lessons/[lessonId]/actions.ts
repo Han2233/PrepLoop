@@ -6,6 +6,7 @@ import {
   type CourseTarget,
   type PracticeSubmission,
 } from '@/lib/classroom';
+import { z } from 'zod';
 import { savePractice, completeLesson } from '@/server/services/classroom';
 import { revalidatePath } from 'next/cache';
 import {
@@ -29,8 +30,14 @@ export async function submitLessonAnswer(
   if (!ids.success) return { error: '这道随堂题不存在。' };
   const answer = lessonResponse.safeParse(form.get('answer'));
   if (!answer.success) return { error: '请填写 1 至 4000 字的回答或选择一个选项。' };
+  const attempt = z.uuid().safeParse(form.get('attemptId'));
+  const previous = z
+    .uuid()
+    .optional()
+    .safeParse(form.get('previousAttemptId') ?? undefined);
+  if (!attempt.success || !previous.success) return { error: '本次提交无效，请重试。' };
   try {
-    const saved = await saveStepAnswer(ctx, ids.data, answer.data);
+    const saved = await saveStepAnswer(ctx, ids.data, answer.data, attempt.data, previous.data);
     revalidatePath(lessonPath(target.projectId, target.lessonId));
     return { saved };
   } catch (error) {
