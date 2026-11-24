@@ -23,11 +23,12 @@ import { diagramView } from '@/lib/narration-sentences';
 import { cn } from '@/lib/utils';
 import { Button } from '../ui/button';
 import { Card } from '../ui/card';
+import { AudioBars, StageAvatar, stageButton } from '../common/stage-avatar';
 import { FlowFigure } from './flow-graphic';
 import { LessonWidgetFrame } from './lesson-widget-frame';
 import { SequenceFigure } from './sequence-graphic';
 import { StageContext } from './stage-context';
-import { useLessonPlayer, type AudioPhase } from './use-lesson-player';
+import { useLessonPlayer } from './use-lesson-player';
 
 type Chapter = { id: string; title: string };
 function stepUrl(id: string, anchor = 'lesson-step', explain = false) {
@@ -41,40 +42,6 @@ const stopText: Record<StopReason, string> = {
   end: '讲完了。可以完成学习，或进入课后练习。',
   manual: '本步讲完了。点下一步继续，或打开“自动翻页”。',
 };
-
-function TeacherAvatar({ speaking }: { speaking: boolean }) {
-  return (
-    <span className="relative grid size-11 shrink-0 place-items-center" aria-hidden>
-      {speaking && (
-        <span className="border-live motion-safe:animate-speaking absolute -inset-1.5 rounded-full border-2" />
-      )}
-      <span className="bg-avatar text-avatar-foreground text-title grid size-11 place-items-center rounded-full font-extrabold">
-        课
-      </span>
-    </span>
-  );
-}
-
-function AudioBars({ phase }: { phase: AudioPhase }) {
-  if (phase !== 'speaking' && phase !== 'loading') return null;
-  return (
-    <span aria-hidden className="inline-flex h-3.5 items-end gap-0.5">
-      {[0, 1, 2, 3].map((i) => (
-        <span
-          key={i}
-          className={cn(
-            'bg-live h-full w-0.5 origin-bottom rounded-full',
-            phase === 'speaking' ? 'motion-safe:animate-audio-bar' : 'opacity-60',
-          )}
-          style={{ animationDelay: `${i * 0.18}s` }}
-        />
-      ))}
-    </span>
-  );
-}
-
-const stageButton =
-  'inline-flex h-9 items-center gap-1.5 rounded-full border border-stage-border bg-stage-surface px-3 text-meta font-medium text-stage-foreground transition-colors hover:bg-stage-surface-hover disabled:pointer-events-none disabled:opacity-45 [&_svg]:size-4';
 
 export function LessonReader({
   chapters,
@@ -260,7 +227,7 @@ export function LessonReader({
               className="bg-stage-gradient text-stage-foreground rounded-card shadow-card grid min-w-0 gap-4 p-4 sm:p-5"
             >
               <div className="flex items-start gap-3">
-                <TeacherAvatar speaking={speaking} />
+                <StageAvatar label="课" speaking={speaking} />
                 <div className="grid min-w-0 flex-1 gap-1.5">
                   <p className="text-caption text-stage-muted">
                     {step

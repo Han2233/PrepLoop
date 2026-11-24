@@ -11,6 +11,7 @@ import { RefreshWhilePending } from '@/components/common/refresh-while-pending';
 import { SubmitButton } from '@/components/common/submit-button';
 import { getNarrationSettings } from '@/server/services/account';
 import { SpokenQuestion } from '@/components/interviews/spoken-question';
+import { InterviewStage } from '@/components/interviews/interview-stage';
 import { EndControl } from '@/components/interviews/answer-form';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
@@ -31,6 +32,10 @@ export default async function InterviewPage({
   const { ended, turns } = view;
   const current = turns.at(-1);
   const count = turns.filter((t) => t.answer !== null).length;
+  // This question's exchange so far, without numbers: earlier turns of the same main question.
+  const thread = current ? turns.filter((t) => t.mainIndex === current.mainIndex) : [];
+  const exchanges = (list: typeof turns) =>
+    list.map((t) => ({ question: t.question, answer: t.answer }));
   const [comparison] =
     view.retake && view.reviewId ? await reportComparisons(ctx, projectId, view.reviewId) : [];
   const reviewFailed =
@@ -124,54 +129,68 @@ export default async function InterviewPage({
       ) : (
         <>
           {view.status === 'awaiting_answer' && current ? (
-            <Card className="grid gap-5">
-              {view.retake?.context.length ? (
-                <details className="text-meta text-muted-foreground">
-                  <summary className="cursor-pointer">查看原追问的上文</summary>
-                  <div className="mt-2 grid gap-2">
-                    {view.retake.context.map((c, i) => (
-                      <p key={i}>
-                        <strong>{c.speakerRole === 'interviewer' ? '面试官' : '候选人'}</strong>　
-                        {c.text}
-                      </p>
-                    ))}
-                  </div>
-                </details>
-              ) : null}
-              <SpokenQuestion
-                key={current.seq}
-                target={{ projectId, interviewId: id, seq: current.seq }}
-                question={current.question}
-                settings={await getNarrationSettings(ctx)}
-                answer={answer.bind(null, projectId, id, current.seq)}
-              />
-            </Card>
+            <SpokenQuestion
+              key={current.seq}
+              target={{ projectId, interviewId: id, seq: current.seq }}
+              question={current.question}
+              earlier={exchanges(thread.filter((t) => t.seq < current.seq))}
+              settings={await getNarrationSettings(ctx)}
+              answer={answer.bind(null, projectId, id, current.seq)}
+              context={
+                view.retake?.context.length ? (
+                  <details className="text-meta text-muted-foreground">
+                    <summary className="cursor-pointer">查看原追问的上文</summary>
+                    <div className="mt-2 grid gap-2">
+                      {view.retake.context.map((c, i) => (
+                        <p key={i}>
+                          <strong>{c.speakerRole === 'interviewer' ? '面试官' : '候选人'}</strong>　
+                          {c.text}
+                        </p>
+                      ))}
+                    </div>
+                  </details>
+                ) : undefined
+              }
+            />
           ) : (
-            <Card aria-live="polite">
-              {view.failed ? (
-                <JobProgress
-                  status="failed"
-                  step="准备下一题"
-                  errorCode={view.jobError}
-                  reason="生成问题时遇到了问题，已提交的回答已保存。"
-                  action={
-                    <form action={retry.bind(null, projectId, id, view.version)}>
-                      <SubmitButton size="sm" pendingLabel="正在重试…">
-                        重新生成
-                      </SubmitButton>
-                    </form>
-                  }
-                />
-              ) : (
-                <>
+            <>
+              <InterviewStage
+                earlier={exchanges(thread)}
+                phase="none"
+                status={
+                  view.failed
+                    ? '准备问题时遇到了问题'
+                    : count
+                      ? '面试官正在准备下一题'
+                      : '面试官正在准备问题'
+                }
+              />
+              <Card aria-live="polite">
+                {view.failed ? (
                   <JobProgress
-                    status={view.jobStatus === 'running' ? 'running' : 'queued'}
-                    step={count ? '回答已保存，面试官正在准备下一题' : '面试官正在准备问题'}
+                    status="failed"
+                    step="准备下一题"
+                    errorCode={view.jobError}
+                    reason="生成问题时遇到了问题，已提交的回答已保存。"
+                    action={
+                      <form action={retry.bind(null, projectId, id, view.version)}>
+                        <SubmitButton size="sm" pendingLabel="正在重试…">
+                          重新生成
+                        </SubmitButton>
+                      </form>
+                    }
                   />
-                  <RefreshWhilePending />
-                </>
-              )}
-            </Card>
+                ) : (
+                  <>
+                    <JobProgress
+                      status={view.jobStatus === 'running' ? 'running' : 'queued'}
+                      step={count ? '回答已保存，面试官正在准备下一题' : '面试官正在准备问题'}
+                    />
+                    <RefreshWhilePending />
+                  </>
+                )}
+              </Card>
+            </>
           )}
           <footer className="flex flex-wrap items-start justify-between gap-3">
             <Button asChild variant="secondary" size="sm">
