@@ -16,8 +16,14 @@ type RequestOperation =
   | 'auth.logout';
 type LogEntry =
   | { event: 'request.failed'; operation: RequestOperation; code: AppErrorCode }
-  | { event: 'worker.ready'; registeredTypes: readonly string[] }
-  | { event: 'worker.unavailable' | 'worker.start_failed' };
+  | { event: 'worker.ready'; lanes: readonly WorkerLaneSummary[] }
+  | { event: 'worker.unavailable'; lane: string }
+  | { event: 'worker.start_failed' };
+interface WorkerLaneSummary {
+  name: string;
+  slots: number;
+  types: readonly string[];
+}
 
 export type { RequestOperation };
 
@@ -34,8 +40,10 @@ export function logEvent(entry: LogEntry) {
     entry.event === 'request.failed'
       ? { operation: entry.operation, code: entry.code }
       : entry.event === 'worker.ready'
-        ? { registeredTypes: entry.registeredTypes }
-        : {};
+        ? { lanes: entry.lanes.map(({ name, slots, types }) => ({ name, slots, types })) }
+        : entry.event === 'worker.unavailable'
+          ? { lane: entry.lane }
+          : {};
   const write = { info: console.info, warn: console.warn, error: console.error }[level];
   write(JSON.stringify({ ...record, ...fields }));
 }

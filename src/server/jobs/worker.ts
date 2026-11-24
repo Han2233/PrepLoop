@@ -111,14 +111,71 @@ export async function runNextJob(
   return true;
 }
 
-/** Stop claiming on shutdown and keep the current execution's heartbeat until it finishes. */
-export async function runWorker(db: AppDatabase, handlers: JobHandlers, signal: AbortSignal) {
+/**
+ * A lane owns a set of job types and claims them in its own slots, so long work in one lane
+ * never delays another lane. A lane without `types` takes every type no other lane lists.
+ */
+export interface WorkerLane {
+  name: string;
+  slots: number;
+  types?: readonly string[];
+}
+export interface PlannedLane {
+  name: string;
+  slots: number;
+  handlers: JobHandlers;
+}
+
+/** Assign each registered handler to exactly one lane; misconfiguration fails at startup. */
+export function planWorkerLanes(
+  handlers: JobHandlers,
+  lanes: readonly WorkerLane[],
+): PlannedLane[] {
+  const owner = new Map<string, string>();
+  const names = new Set<string>();
+  let rest: string | undefined;
+  for (const lane of lanes) {
+    if (!lane.name.trim() || names.has(lane.name))
+      throw new Error('Worker lanes need unique names.');
+    names.add(lane.name);
+    if (!Number.isInteger(lane.slots) || lane.slots < 1)
+      throw new RangeError('Worker lane ' + lane.name + ' needs at least one slot.');
+    if (!lane.types) {
+      if (rest) throw new Error('Only one worker lane may take the remaining job types.');
+      rest = lane.name;
+      continue;
+    }
+    for (const name of lane.types) {
+      const type = jobTypeSchema.parse(name);
+      if (!handlers.has(type)) throw new Error('Worker lane lists an unregistered job: ' + type);
+      if (owner.has(type)) throw new Error('Job type is assigned to two lanes: ' + type);
+      owner.set(type, lane.name);
+    }
+  }
+  for (const type of handlers.keys()) {
+    if (owner.has(type)) continue;
+    if (!rest) throw new Error('Job type has no worker lane: ' + type);
+    owner.set(type, rest);
+  }
+  return lanes.map(({ name, slots }) => ({
+    name,
+    slots,
+    handlers: new Map([...handlers].filter(([type]) => owner.get(type) === name)),
+  }));
+}
+
+async function claimLoop(
+  db: AppDatabase,
+  lane: string,
+  handlers: JobHandlers,
+  signal: AbortSignal,
+) {
   const workerId = randomUUID();
   while (!signal.aborted) {
     try {
       if (await runNextJob(db, workerId, handlers)) continue;
     } catch {
-      logEvent({ event: 'worker.unavailable' });
+      logEvent({ event: 'worker.unavailable', lane });
     }
     try {
       await delay(1000, undefined, { signal });
@@ -126,4 +183,28 @@ export async function runWorker(db: AppDatabase, handlers: JobHandlers, signal: 
       if (!signal.aborted) throw error;
     }
   }
+}
+
+/**
+ * Run every lane slot concurrently. On shutdown each slot stops claiming and keeps the current
+ * execution's heartbeat until it finishes. The default single slot preserves serial processing.
+ */
+export async function runWorker(
+  db: AppDatabase,
+  handlers: JobHandlers,
+  signal: AbortSignal,
+  lanes: readonly WorkerLane[] = [{ name: 'all', slots: 1 }],
+) {
+  const halt = new AbortController();
+  const stop = AbortSignal.any([signal, halt.signal]);
+  const loops = planWorkerLanes(handlers, lanes).flatMap((lane) =>
+    Array.from({ length: lane.slots }, () =>
+      claimLoop(db, lane.name, lane.handlers, stop).catch((error: unknown) => {
+        halt.abort();
+        throw error;
+      }),
+    ),
+  );
+  const failed = (await Promise.allSettled(loops)).find((result) => result.status === 'rejected');
+  if (failed) throw failed.reason;
 }

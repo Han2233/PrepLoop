@@ -1,7 +1,12 @@
 import { loadEnvConfig } from '@next/env';
 import { getDb } from '../src/server/db/client';
 import { jobs } from '../src/server/db/schema';
-import { registerJobHandlers, runWorker } from '../src/server/jobs/worker';
+import {
+  planWorkerLanes,
+  registerJobHandlers,
+  runWorker,
+  type WorkerLane,
+} from '../src/server/jobs/worker';
 import { logEvent } from '../src/server/logger';
 import { createInterviewHandler } from '../src/server/services/interview-job';
 import { interviewJobType } from '../src/server/services/interviews';
@@ -35,6 +40,12 @@ const handlers = registerJobHandlers([
   [reviewJobType, createReviewHandler()],
 ]);
 
+// Interview steps wait on a person in the page, so lesson generation and reviews never delay them.
+const lanes: WorkerLane[] = [
+  { name: 'interactive', types: [interviewJobType], slots: 2 },
+  { name: 'background', slots: 2 },
+];
+
 async function main() {
   loadEnvConfig(process.cwd());
   const db = getDb();
@@ -44,8 +55,16 @@ async function main() {
   process.once('SIGTERM', stop);
   try {
     await db.select({ id: jobs.id }).from(jobs).limit(0);
-    logEvent({ event: 'worker.ready', registeredTypes: [...handlers.keys()] });
-    await runWorker(db, handlers, shutdown.signal);
+    const planned = planWorkerLanes(handlers, lanes);
+    logEvent({
+      event: 'worker.ready',
+      lanes: planned.map(({ name, slots, handlers }) => ({
+        name,
+        slots,
+        types: [...handlers.keys()],
+      })),
+    });
+    await runWorker(db, handlers, shutdown.signal, lanes);
   } finally {
     process.off('SIGINT', stop);
     process.off('SIGTERM', stop);
