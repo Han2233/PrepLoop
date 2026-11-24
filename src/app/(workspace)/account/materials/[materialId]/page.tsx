@@ -1,3 +1,4 @@
+import { PageHeader } from '@/components/common/page-header';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { z } from 'zod';
@@ -36,10 +37,17 @@ export default async function MaterialPage({
   const projectOptions = projects.filter((p) => !material.projectId || p.id === material.projectId);
   return (
     <section className="grid w-full max-w-2xl gap-4">
-      <Link href="/account/materials" className="text-meta text-primary w-fit">
-        返回我的题库
-      </Link>
-      <h1 className="text-heading font-semibold wrap-anywhere">{material.title}</h1>
+      <PageHeader
+        eyebrow={
+          <Link
+            href="/account/materials"
+            className="text-primary-soft-foreground inline-flex min-h-6 w-fit items-center hover:underline"
+          >
+            返回我的题库
+          </Link>
+        }
+        title={material.title}
+      />
       {!material.readyAt ? (
         <Card className="grid gap-2" role="status">
           <h2 className="text-title font-semibold">

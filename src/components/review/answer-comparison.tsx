@@ -1,3 +1,4 @@
+import { PageHeader } from '../common/page-header';
 import { ArrowUpRight, CheckCheck, AlignLeft, ListChecks, Info } from 'lucide-react';
 import Link from 'next/link';
 import { IssueTypeBadge } from '@/components/review/issue-type-badge';
@@ -48,27 +49,29 @@ export function AnswerComparison({
   const others = view.rows.filter((r) => !r.before.findings.length && !r.after.findings.length);
   return (
     <div className="grid min-w-0 gap-6">
-      <header className="grid gap-2">
-        <p className="text-meta text-muted-foreground">{view.projectTitle}</p>
-        <h1 className="text-heading font-semibold">回答对比</h1>
-        <div className="text-meta text-muted-foreground flex items-start gap-2">
-          {changed ? (
-            <Info aria-hidden className="mt-0.5 size-4 shrink-0" />
-          ) : (
-            <CheckCheck aria-hidden className="text-success mt-0.5 size-4 shrink-0" />
-          )}
-          <p>
-            {changed
-              ? [
-                  view.questionChanged && '题目内容或版本有变化',
-                  view.rubricChanged && '评价规则或评价要点有变化',
-                ]
-                  .filter(Boolean)
-                  .join(' · ')
-              : '同一道题 · 相同的' + versionLabel('rubric', view.before.rubric)}
-          </p>
-        </div>
-      </header>
+      <PageHeader
+        eyebrow={view.projectTitle}
+        title="回答对比"
+        meta={
+          <div className="text-meta text-muted-foreground flex items-start gap-2">
+            {changed ? (
+              <Info aria-hidden className="mt-0.5 size-4 shrink-0" />
+            ) : (
+              <CheckCheck aria-hidden className="text-success mt-0.5 size-4 shrink-0" />
+            )}
+            <p>
+              {changed
+                ? [
+                    view.questionChanged && '题目内容或版本有变化',
+                    view.rubricChanged && '评价规则或评价要点有变化',
+                  ]
+                    .filter(Boolean)
+                    .join(' · ')
+                : '同一道题 · 相同的' + versionLabel('rubric', view.before.rubric)}
+            </p>
+          </div>
+        }
+      />
       <section className="grid gap-3" aria-label="两次回答">
         {!view.questionChanged && (
           <div className="border-border-subtle grid gap-2 border-b pb-4">

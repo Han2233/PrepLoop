@@ -1,3 +1,4 @@
+import { PageHeader } from '@/components/common/page-header';
 import { comparisonPath } from '@/lib/answer-comparison';
 import { reportComparisons } from '@/server/services/retakes';
 import { Check } from 'lucide-react';
@@ -36,18 +37,12 @@ export default async function InterviewPage({
     view.reviewJob?.status === 'failed' || view.reviewJob?.status === 'cancelled';
   return (
     <div className="mx-auto grid w-full max-w-[720px] gap-4">
-      <header className="grid gap-1">
-        <p className="text-meta text-muted-foreground">{view.projectTitle}</p>
-        <h1 className="text-heading font-semibold">
-          {view.retake
-            ? ended
-              ? '原题复测已结束'
-              : '重新回答'
-            : ended
-              ? '面试已结束'
-              : '模拟面试'}
-        </h1>
-      </header>
+      <PageHeader
+        eyebrow={view.projectTitle}
+        title={
+          view.retake ? (ended ? '原题复测已结束' : '重新回答') : ended ? '面试已结束' : '模拟面试'
+        }
+      />
       {ended ? (
         <>
           <Card className="grid gap-2">

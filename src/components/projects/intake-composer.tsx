@@ -63,7 +63,7 @@ export function IntakeComposer({ action }: { action?: ProjectFormAction }) {
         ref={formRef}
         action={submit}
         onReset={(e) => e.preventDefault()}
-        className="border-border bg-card rounded-card focus-within:border-primary grid gap-3 border p-4 sm:p-5"
+        className="border-border bg-card rounded-card shadow-card focus-within:border-primary grid gap-3 border p-4 sm:p-5"
       >
         <label className="sr-only" htmlFor="intake-goal">
           面试准备目标

@@ -1,43 +1,49 @@
 # 前端规范
 
-适用于 `src/app/` 与 `src/components/` 中的所有界面代码。风格经组员从三个方向的 demo 中选定（[风格 demo](https://claude.ai/artifact/HCd4hm3zKHWqC9ceEK6CAs)，需要权限）：**整体采用“清爽工具”风格，圆角采用“温和学习”的大圆角，深色模式采用“深色专注”的配色**。
+适用于 `src/app/` 与 `src/components/` 中的所有界面代码。风格经 O1-20 从三个方向的可交互原型中选定（[改版方向原型](https://claude.ai/artifact/QKTSPrqCGZmyborrmciZy3)，需要权限）：**全站采用“明亮引导”方向；课堂和模拟面试另用“舞台”做法**。原来的“清爽工具”风格已按 [ADR-0024](decisions/0024-visual-refresh-and-stage-classroom.md) 放开并替换。
 
-> **2026-11-23 起：** 按 [ADR-0024](decisions/0024-visual-refresh-and-stage-classroom.md)，第 1 节原则 1–2、第 2.5 节，以及第 10 节中的视觉禁止项（渐变、阴影、装饰、颜色只表达语义、不显示分数和进度类元素）不再是硬性规则。O1-20 选定新方向后会重写本文。在那之前，第 2 节的变量值仍是现行样式，ADR-0024 列出的保留约束继续有效。
+> **舞台：** 舞台式课堂（O1-21）和模拟面试（O1-24）使用原型中“舞台”方向的做法：页面顶部一块深色舞台区，显示老师或面试官头像（文字缩写，不用插图）和说话状态，当前播放的内容用醒目的强调色。舞台的颜色沿用本方向的靛蓝，舞台变量在 O1-21 中按第 2 节的规则新增（浅色、深色都要给值）。其他页面不用舞台。
 >
-> **浏览器走查：** 用 `next dev --hostname 127.0.0.1` 启动开发服务器，用无头 Chromium 或 Edge 截图检查桌面、390px 宽度和深色模式。浏览器加上 `--remote-debugging-address=127.0.0.1 --disable-background-networking --disable-features=MediaRouter,DialMediaRouteProvider,CastMediaRouteProvider`，避免触发 macOS 的本地网络权限。在离线模式（`AI_PROVIDER=fake`）下注册测试账号即可走完整流程，但离线复盘不会保留反馈，反馈卡片的样式要在 `/dev/ui` 上看。
+> **浏览器走查：** 用 `next dev --hostname 127.0.0.1` 启动开发服务器，用无头 Chromium 或 Edge 截图检查桌面、390px 宽度和深色模式。浏览器加上 `--remote-debugging-address=127.0.0.1 --disable-background-networking --disable-features=MediaRouter,DialMediaRouteProvider,CastMediaRouteProvider`，避免触发 macOS 的本地网络权限。在离线模式（`AI_PROVIDER=fake`）下同时运行 `pnpm worker`，注册测试账号即可走完整流程，但离线复盘不会保留反馈，反馈卡片的样式要在 `/dev/ui` 上看。
 
 设计变量定义在 [`src/app/globals.css`](../src/app/globals.css)。新增或修改变量时，必须同时给出浅色和深色值，并更新本文第 2 节。
 
 ## 1 风格定位与原则
 
-1. **信息清晰优先于装饰。** 白底、细边框分隔、信息密度适中，像一个专业工具，而不是营销页或游戏化学习产品。
-2. **颜色只表达语义。** 中性色承担版面，强调色只用于主要操作、选中态和焦点；技能状态、问题类型、原话高亮使用第 3 节的固定配色。
+浅色冷调的页面底，卡片不用边框而用柔和阴影浮在底色上，每页只有一块抬高的主区块。整体友好、主次清楚，像一个陪你准备面试的学习工具，而不是营销页或游戏化产品。
+
+1. **主次清楚。** 每页最多一个抬高区块（`Card variant="raised"`），放这一页最需要用户看到或去做的事，例如项目主页的“下一步”、复盘页的本场概览。其余内容用普通卡片，卡片内的次级内容（原话、依据、信息不足的反馈）用次级底。不要让所有区块分量相同。
+2. **颜色有分工。** 中性色承担版面；靛蓝主色用于主要操作、选中态、焦点和抬高区块；技能状态、问题类型、原话高亮使用第 3 节的固定配色，不挪作装饰。
 3. **证据可定位。** 每条反馈都能点到原话、录音位置和参考资料；界面上显示所依据的转写版本和评价规则版本。按项目目标规划的版本显示为“项目专属评价要点”“项目专属题目”等，不显示内部 ID（`versionLabel`）。
-4. **不评判、不打总分。** 描述回答本身，不评价人；不显示总分、百分制、等级或排名。
+4. **数字由程序产生，不评判人。** 页面可以显示计数和进度（如“已作答 5 / 6”、路线中已展现的技能数），但只能由程序从已核验的记录统计；不显示模型直接给出的分数，也不做排名、积分或连胜。描述回答本身，不评价人。
 5. **一致。** 同一个状态在所有页面长得一样，只用第 4 节的共享组件实现。
 
 ## 2 设计变量
 
-组件中只能使用由变量生成的 Tailwind 类，例如 `bg-card`、`text-muted-foreground`、`border-border`、`text-status-gap`、`bg-issue-knowledge-soft`、`rounded-card`、`text-body`。禁止写死颜色（见第 10 节，lint 会检查）。
+组件中只能使用由变量生成的 Tailwind 类，例如 `bg-card`、`text-muted-foreground`、`border-border`、`shadow-card`、`bg-raised`、`text-status-gap`、`bg-issue-knowledge-soft`、`rounded-card`、`text-body`。禁止写死颜色（见第 10 节，lint 会检查）。
 
 ### 2.1 颜色
 
 | 变量 | Tailwind 类示例 | 浅色 | 深色 | 用途 |
 | --- | --- | --- | --- | --- |
-| `--background` | `bg-background` | `#FAFAFA` | `#0B0B0F` | 页面底色 |
-| `--foreground` | `text-foreground` | `#18181B` | `#EDEDF0` | 主要文字 |
-| `--card` | `bg-card` | `#FFFFFF` | `#141419` | 面板、卡片 |
-| `--muted` | `bg-muted` | `#F4F4F5` | `#1E1E25` | 次级底色、标签底、选中导航 |
-| `--muted-foreground` | `text-muted-foreground` | `#52525B` | `#B4B4BD` | 次要文字、说明 |
-| `--subtle-foreground` | `text-subtle-foreground` | `#71717A` | `#8E8E99` | 时间戳、辅助信息（12px 及以上） |
-| `--border` | `border-border` | `#E4E4E7` | `#26262E` | 面板边框 |
-| `--border-subtle` | `border-border-subtle` | `#F4F4F5` | `#1E1E25` | 列表行分隔线 |
-| `--primary` | `bg-primary` | `#4F46E5` | `#7C3AED` | 主要按钮、播放头、选中边框 |
+| `--background` | `bg-background` | `#F4F5FA` | `#0D0E16` | 页面底色 |
+| `--foreground` | `text-foreground` | `#151726` | `#ECEDF6` | 主要文字 |
+| `--card` | `bg-card` | `#FFFFFF` | `#161826` | 面板、卡片 |
+| `--card-border` | `border-card-border` | 透明 | `#1F2235` | 卡片边框（浅色靠阴影分层，深色补一条细边） |
+| `--muted` | `bg-muted` | `#EDEFF6` | `#1F2235` | 次级底色、标签底、选中导航 |
+| `--muted-foreground` | `text-muted-foreground` | `#4B4F66` | `#B2B5CC` | 次要文字、说明 |
+| `--subtle-foreground` | `text-subtle-foreground` | `#62677F` | `#8D91AB` | 时间戳、辅助信息（12px 及以上） |
+| `--border` | `border-border` | `#E2E4EE` | `#282B42` | 面板与表单边框 |
+| `--border-subtle` | `border-border-subtle` | `#EDEFF6` | `#1F2235` | 列表行分隔线 |
+| `--border-strong` | `border-border-strong` | `#D3D6E4` | `#33374F` | 次要按钮边框、需要更明显的分隔 |
+| `--track` | `bg-track`、`stroke-track` | `#E2E4EE` | `#2C3048` | 进度条与环形图的底轨、骨架屏 |
+| `--primary` | `bg-primary` | `#4F46E5` | `#5B50EE` | 主要按钮、播放头、选中边框 |
 | `--primary-foreground` | `text-primary-foreground` | `#FFFFFF` | `#FFFFFF` | 主要按钮文字 |
-| `--primary-soft` | `bg-primary-soft` | `#EEF2FF` | `#1A1726` | 轻量强调底（`soft` 按钮，如反馈卡片的后续行动） |
-| `--primary-soft-foreground` | `text-primary-soft-foreground` | `#3730A3` | `#DDD6FE` | 链接、候选人标签、次要强调按钮文字 |
-| `--ring` | `ring-ring` | `#4F46E5` | `#A78BFA` | 键盘焦点环 |
-| `--selection-ring` | `ring-selection-ring` | `#E0E7FF` | `#4C1D95` | 选中卡片外圈 |
+| `--primary-soft` | `bg-primary-soft` | `#EEEDFF` | `#221F48` | 轻量强调底（`soft` 按钮、空状态图标底） |
+| `--primary-soft-foreground` | `text-primary-soft-foreground` | `#3730A3` | `#CFCBFF` | 链接、候选人标签、次要强调按钮文字 |
+| `--ring` | `ring-ring` | `#4F46E5` | `#A49DFF` | 键盘焦点环 |
+| `--selection-ring` | `ring-selection-ring` | `#DCDAFE` | `#3A3480` | 选中卡片外圈 |
+| `--raised-border` | `border-raised-border` | `#E0DDFB` | `#2F2B63` | 抬高区块的边框和区块内分隔线 |
 | `--destructive` | `bg-destructive` | `#DC2626` | `#DC2626` | 删除等危险操作 |
 | `--error-foreground` | `text-error-foreground` | `#B91C1C` | `#FCA5A5` | 字段错误、失败原因与无效输入边框 |
 | `--success` | `text-success` | `#15803D` | `#86EFAC` | “已核验”等确认状态 |
@@ -60,44 +66,52 @@
 | --- | --- | --- | --- |
 | `--highlight` / `--highlight-active` | `#FEF3C7` / `#FDE68A` | `#2E2A17` / `#6B5A12` | 原话高亮：未选中 / 选中 |
 | `--highlight-neutral` / `--highlight-neutral-active` | `#F4F4F5` / `#E4E4E7` | `#23232A` / `#3A3A44` | 信息不足的原话 |
-| `--highlight-ring` | `#A5B4FC` | `#A78BFA` | 选中原话的外圈 |
+| `--highlight-ring` | `#A5B4FC` | `#A49DFF` | 选中原话的外圈 |
 | `--speaker-interviewer` | `#71717A` | `#6B6B76` | 时间轴：面试官发言段 |
-| `--speaker-candidate` | `#6366F1` | `#8B5CF6` | 时间轴：候选人发言段 |
+| `--speaker-candidate` | `#6366F1` | `#8179FF` | 时间轴：候选人发言段 |
 | `--marker` | `#F59E0B` | `#F59E0B` | 时间轴：反馈位置（选中时改用 `--primary`） |
 
 ### 2.2 字号
 
 | 类 | 大小 / 行高 | 用途 |
 | --- | --- | --- |
-| `text-heading` | 22px / 1.3，`font-semibold` | 页面标题（每页一个 h1） |
-| `text-title` | 15px / 1.5，`font-semibold` | 区块标题（h2） |
+| `text-heading` | 28px / 1.25，`font-bold` | 页面标题（每页一个 h1，用 `PageHeader`） |
+| `text-title` | 16px / 1.5，`font-semibold` | 区块标题（h2） |
 | `text-body` | 14px / 1.65 | 正文、反馈内容；转写文字用 `leading-relaxed` 以上 |
 | `text-meta` | 13px / 1.5 | 说明、次要信息、按钮 |
 | `text-caption` | 12px / 1.5 | 徽标、时间戳、图例 |
 
-字体使用系统字体栈（`font-sans`），不加载网络字体。时间、时长等数字使用 `tabular-nums`。
+字体使用系统字体栈（`font-sans`），不加载网络字体。时间、时长、计数等数字使用 `tabular-nums`。
 
 ### 2.3 圆角
 
 | 类 | 大小 | 用于 |
 | --- | --- | --- |
-| `rounded-card` | 20px | 面板、卡片 |
-| `rounded-item` | 16px | 卡片内的列表项（技能项、对话气泡、子卡片） |
+| `rounded-card` | 24px | 面板、卡片、抬高区块 |
+| `rounded-item` | 16px | 卡片内的列表项（技能项、对话气泡、子卡片）、图标底座 |
 | `rounded-lg` | 12px | 输入框、下拉框、弹出层等表单控件（shadcn 默认基于 `--radius` = 12px） |
-| `rounded-full` | 药丸 / 圆形 | **所有按钮**、徽标、标签、导航项、时间轴轨道、图标底座 |
+| `rounded-full` | 药丸 / 圆形 | **所有按钮**、徽标、标签、导航项、时间轴轨道 |
 
 ### 2.4 间距与尺寸
 
 - 内容区最大宽度 1240px，左右内边距 24px，区块间距 16px。
 - 面板内边距 16–20px；列表行内边距 12px × 20px，行间用 `border-border-subtle` 分隔。
-- 按钮高度：默认 36px，小号 30px；图标 14–16px。
+- 按钮高度：默认 36px，小号 30px，大号 44px（只用于抬高区块里的主要操作）；图标 14–16px。
 - 可点击区域不小于 24 × 24px（时间轴标记等小元素扩大透明点击区域）。
 
-### 2.5 边框与阴影
+### 2.5 层级与阴影
 
-- 用 1px `border-border` 分隔面板，不用大面积阴影。
+页面分三层，每层的写法固定：
+
+| 层 | 写法 | 浅色 | 深色 | 用于 |
+| --- | --- | --- | --- | --- |
+| 抬高 | `Card variant="raised"`：`bg-raised` + `border-raised-border` + `shadow-raised` | 渐变 `#E8E6FF → #F3EEFF → #FFFFFF`，靛蓝投影 | 渐变 `#27225E → #1C1C3A → #161826`，靛蓝投影 | 每页最多一个：下一步、本场概览 |
+| 卡片 | `Card`：`bg-card` + `border-card-border` + `shadow-card` | 白底、柔和阴影、无边框 | `#161826` + 细边 + 深色阴影 | 路线方向、反馈卡片、侧栏、表单 |
+| 次级底 | `Card variant="inset"` 或 `bg-muted` | `#EDEFF6` | `#1F2235` | 卡片内的原话、依据、信息不足的反馈 |
+
+- 阴影变量：`shadow-card`（卡片）、`shadow-raised`（抬高区块）、`shadow-primary`（主要按钮）、`shadow-popover`（弹出菜单、对话框、提示）。数值见 `globals.css` 的 `--elevation-*`。
+- 抬高区块里的分隔线用 `border-raised-border`，悬停和选中底用 `bg-card`。
 - 选中态：`border-primary` + 3px `selection-ring` 外圈。
-- 只有浮层（弹出菜单、对话框、提示）使用小阴影。
 
 ## 3 业务状态的统一表现
 
@@ -140,7 +154,8 @@
 ## 4 组件
 
 - 基础组件使用 **shadcn/ui**（复制到 `src/components/ui/`，按本文变量调整），图标只用 **lucide-react**。不引入其他 UI 库、图标库、图标字体，不用 emoji 当图标。
-- 按钮变体：`primary`（实心强调色）、`secondary`（`bg-card` + 边框）、`soft`（`bg-primary-soft`）、`ghost`、`destructive`；全部 `rounded-full`。
+- 按钮变体：`primary`（实心强调色 + `shadow-primary`）、`secondary`（`bg-card` + `border-border-strong`）、`soft`（`bg-primary-soft`）、`ghost`、`destructive`；尺寸 `sm`、默认、`lg`；全部 `rounded-full`。
+- 卡片：`Card` 有 `default`、`raised`、`inset` 三种，对应第 2.5 节的三层。
 - 业务组件统一实现、各页面复用，不要在页面里重复手写：
 
 | 组件 | 位置 | 说明 |
@@ -152,7 +167,8 @@
 | `TranscriptView` | `components/review/` | 转写文字，支持定位到发言 |
 | `AudioTimeline` | `components/review/` | 播放器 + 说话人轨道 + 标记 + 播放头 |
 | `JobProgress` | `components/common/` | 后台任务步骤与状态 |
-| `EmptyState`、`ErrorState`、`LoadingState` | `components/common/` | 空、错、加载状态 |
+| `PageHeader` | `components/common/` | 页面标题区：上方的项目名或返回链接、h1、说明、版本等信息、右侧操作 |
+| `EmptyState`、`ErrorState`、`LoadingState` | `components/common/` | 空、错、加载状态（加载为页面标题和首张卡片的骨架） |
 
 ## 5 布局
 
@@ -216,9 +232,10 @@
 | 在界面代码中写死颜色：hex 值、Tailwind 调色板类（`bg-blue-500`）、任意颜色值（`bg-[#fff]`） | ESLint |
 | 在组件中写 `dark:` 颜色类 | ESLint |
 | 引入其他 UI 组件库、图标库、图标字体，用 emoji 当图标 | 评审 |
-| 渐变背景、玻璃拟态、彩色左边框卡片、大面积阴影等装饰 | 评审 |
-| 总分、百分制、排名、积分、连胜等打分或游戏化元素 | 评审 |
+| 不走变量的渐变和阴影（只用 `bg-raised` 和第 2.5 节的 `shadow-*`）；一页出现多个抬高区块 | 评审 |
+| 玻璃拟态、彩色左边框卡片、装饰性插图 | 评审 |
+| 由模型直接给出的分数、百分制、排名、积分、连胜 | 评审 |
 | 模拟面试进行中显示评价 | 评审 |
-| 在页面中重复手写第 4 节已有的业务组件 | 评审 |
+| 在页面中重复手写第 4 节已有的业务组件或页面标题区 | 评审 |
 
 项目入口以准备目标输入框为中心，可选简历或岗位资料。项目内用连续的阶段导航标出当前位置，可进入的阶段链接到真实记录。准备路线按学习顺序展开，在宽屏旁列面试与资料入口。

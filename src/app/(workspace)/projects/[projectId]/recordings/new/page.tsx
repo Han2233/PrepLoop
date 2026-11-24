@@ -1,3 +1,4 @@
+import { PageHeader } from '@/components/common/page-header';
 import { notFound } from 'next/navigation';
 import { Card } from '@/components/ui/card';
 import { RecordingUploadForm } from '@/components/recordings/upload-form';
@@ -15,13 +16,11 @@ export default async function UploadPage({
   if (!view) notFound();
   return (
     <div className="mx-auto grid w-full max-w-3xl gap-4">
-      <header className="grid gap-1">
-        <p className="text-meta text-muted-foreground">{view.project.title}</p>
-        <h1 className="text-heading font-semibold">上传面试录音</h1>
-        <p className="text-body text-muted-foreground">
-          上传完成后即可离开，稍后从面试记录查看转写。
-        </p>
-      </header>
+      <PageHeader
+        eyebrow={view.project.title}
+        title="上传面试录音"
+        description="上传完成后即可离开，稍后从面试记录查看转写。"
+      />
       <Card>
         <RecordingUploadForm projectId={id.data} maxBytes={getEnv().MEDIA_MAX_UPLOAD_BYTES} />
       </Card>

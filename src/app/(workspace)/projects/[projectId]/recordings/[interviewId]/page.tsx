@@ -1,3 +1,4 @@
+import { PageHeader } from '@/components/common/page-header';
 import { PencilLine } from 'lucide-react';
 import Link from 'next/link';
 import { z } from 'zod';
@@ -91,10 +92,7 @@ export default async function RecordingPage({
   }
   return (
     <div className="mx-auto grid w-full max-w-3xl gap-4">
-      <header className="grid gap-1">
-        <p className="text-meta text-muted-foreground">{view.projectTitle}</p>
-        <h1 className="text-heading font-semibold">录音转写</h1>
-      </header>
+      <PageHeader eyebrow={view.projectTitle} title="录音转写" />
       <Card className="grid gap-4">
         <h2 className="text-title font-semibold">原始录音</h2>
         <audio

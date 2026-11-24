@@ -1,3 +1,4 @@
+import { PageHeader } from '@/components/common/page-header';
 import { RefreshWhilePending } from '@/components/common/refresh-while-pending';
 import { requestedSupplement } from '@/lib/fact-supplement';
 import { reportSupplements } from '@/server/services/fact-supplements';
@@ -36,12 +37,10 @@ export default async function ReportPage({
   if (!report) notFound();
   return (
     <div className="grid min-w-0 gap-6">
-      <header className="grid gap-3">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div className="grid gap-1">
-            <p className="text-meta text-muted-foreground">{report.projectTitle}</p>
-            <h1 className="text-heading font-semibold">面试复盘</h1>
-          </div>
+      <PageHeader
+        eyebrow={report.projectTitle}
+        title="面试复盘"
+        actions={
           <Button asChild variant="secondary" size="sm">
             <Link
               href={
@@ -56,30 +55,32 @@ export default async function ReportPage({
               {report.recordingRevisionId ? '本版转写' : '本场面试'}
             </Link>
           </Button>
-        </div>
-        <div className="text-caption text-muted-foreground flex flex-wrap items-start gap-x-5 gap-y-2">
-          {report.completedAt && (
-            <time
-              dateTime={report.completedAt.toISOString()}
-              className="inline-flex items-center gap-1.5"
-            >
-              <CalendarDays className="size-3.5" aria-hidden />
-              {formatDate(report.completedAt)}
-            </time>
-          )}
-          <details className="group">
-            <summary className="hover:text-foreground flex cursor-pointer list-none items-center gap-1.5">
-              <FileClock aria-hidden className="size-3.5" />
-              转写第 {report.revision} 版 · {versionLabel('rubric', report.rubric)}
-              <ChevronDown aria-hidden className="size-3.5 group-open:rotate-180" />
-            </summary>
-            <p className="mt-2">
-              {versionLabel('role', report.roleVersion)}
-              {report.models.length ? ' · ' + report.models.join('、') : ''}
-            </p>
-          </details>
-        </div>
-      </header>
+        }
+        meta={
+          <>
+            {report.completedAt && (
+              <time
+                dateTime={report.completedAt.toISOString()}
+                className="inline-flex items-center gap-1.5"
+              >
+                <CalendarDays className="size-3.5" aria-hidden />
+                {formatDate(report.completedAt)}
+              </time>
+            )}
+            <details className="group">
+              <summary className="hover:text-foreground flex cursor-pointer list-none items-center gap-1.5">
+                <FileClock aria-hidden className="size-3.5" />
+                转写第 {report.revision} 版 · {versionLabel('rubric', report.rubric)}
+                <ChevronDown aria-hidden className="size-3.5 group-open:rotate-180" />
+              </summary>
+              <p className="mt-2">
+                {versionLabel('role', report.roleVersion)}
+                {report.models.length ? ' · ' + report.models.join('、') : ''}
+              </p>
+            </details>
+          </>
+        }
+      />
       {notes.some((note) => note.status === 'queued' || note.status === 'running') && (
         <RefreshWhilePending />
       )}

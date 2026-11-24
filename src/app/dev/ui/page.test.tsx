@@ -14,7 +14,13 @@ it('renders the gallery groups in both themes and labels the fictional first ans
     environment.parseEnv({ NODE_ENV: 'development' }),
   );
   const html = renderToStaticMarkup(UiGalleryPage());
-  for (const group of ['技能状态与回答证据', '复盘反馈', '基础控件', '页面状态']) {
+  for (const group of [
+    '层级与页面标题',
+    '技能状态与回答证据',
+    '复盘反馈',
+    '基础控件',
+    '页面状态',
+  ]) {
     expect(html).toContain('aria-label="' + group + ' · 浅色"');
     expect(html).toContain('aria-label="' + group + ' · 深色"');
   }

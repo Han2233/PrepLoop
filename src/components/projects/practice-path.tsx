@@ -41,8 +41,11 @@ export function PracticePath({
     },
   ];
   return (
-    <nav aria-label="项目练习流程" className="border-border-subtle border-b pb-3">
-      <ol className="mx-auto flex max-w-4xl items-center">
+    <nav
+      aria-label="项目练习流程"
+      className="rounded-card border-card-border bg-card shadow-card border p-1 sm:rounded-full"
+    >
+      <ol className="flex items-center">
         {steps.map(({ label, icon: Icon, href }, i) => {
           const content = (
             <>
@@ -51,11 +54,11 @@ export function PracticePath({
             </>
           );
           const style =
-            'text-caption flex flex-1 flex-col items-center justify-center gap-1 rounded-item px-1 py-2 sm:flex-row sm:gap-2 ' +
+            'text-caption sm:text-meta flex flex-1 flex-col items-center justify-center gap-1 rounded-item px-1 py-2 sm:flex-row sm:gap-2 sm:rounded-full ' +
             (index === i
-              ? 'bg-primary-soft text-primary-soft-foreground font-semibold'
+              ? 'bg-primary-soft text-primary-soft-foreground font-bold'
               : href
-                ? 'text-foreground hover:bg-muted'
+                ? 'text-muted-foreground hover:bg-muted hover:text-foreground font-medium'
                 : 'text-subtle-foreground');
           return (
             <li key={label} className="flex min-w-0 flex-1 items-center">

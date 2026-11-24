@@ -1,3 +1,4 @@
+import { PageHeader } from '@/components/common/page-header';
 import { randomUUID } from 'node:crypto';
 import { begin } from '@/app/(workspace)/interviews/actions';
 import { SubmitButton } from '@/components/common/submit-button';
@@ -67,21 +68,22 @@ export default async function ProjectPage({ params }: PageProps<'/projects/[proj
   );
   return (
     <>
-      <header className="flex flex-wrap items-center justify-between gap-3">
-        <div className="grid gap-1">
-          <h1 className="text-heading font-semibold wrap-anywhere">{project.title}</h1>
-          <p className="text-meta text-muted-foreground">
-            {role?.name ?? project.roleId} ·{' '}
-            {project.intakeSnapshot ? '按本次目标规划' : '准备项目'}
-          </p>
-        </div>
-        <Button asChild size="sm" variant="secondary">
-          <Link href={'/projects/' + project.id + '/skills'}>
-            <Map aria-hidden />
-            查看技能地图
-          </Link>
-        </Button>
-      </header>
+      <PageHeader
+        eyebrow={
+          (role?.name ?? project.roleId) +
+          ' · ' +
+          (project.intakeSnapshot ? '按本次目标规划' : '准备项目')
+        }
+        title={project.title}
+        actions={
+          <Button asChild size="sm" variant="secondary">
+            <Link href={'/projects/' + project.id + '/skills'}>
+              <Map aria-hidden />
+              查看技能地图
+            </Link>
+          </Button>
+        }
+      />
       <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,3fr)_minmax(17rem,2fr)]">
         <div className="grid min-w-0 gap-4">
           {intake?.needsReview && sessions.length === 0 && (
@@ -218,7 +220,7 @@ export default async function ProjectPage({ params }: PageProps<'/projects/[proj
               </Button>
             </div>
           </Card>
-          <details className="group border-border-subtle rounded-card border p-4">
+          <details className="group border-card-border bg-card shadow-card rounded-card border p-4">
             <summary className="text-title flex cursor-pointer list-none items-center justify-between font-medium">
               简历与岗位资料
               <ChevronDown

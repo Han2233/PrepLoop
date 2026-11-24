@@ -1,3 +1,4 @@
+import { PageHeader } from '@/components/common/page-header';
 import Link from 'next/link';
 import { LibraryBig, LogOut, Mail } from 'lucide-react';
 import { notFound } from 'next/navigation';
@@ -35,7 +36,7 @@ export default async function AccountPage() {
   if (!profile) notFound();
   return (
     <>
-      <h1 className="text-heading font-semibold">我的账户</h1>
+      <PageHeader title="我的账户" />
       <DeepSeekKeyForm suffix={keySuffix} action={updateDeepSeekKey} />
       <Card className="grid max-w-2xl gap-2">
         <h2 className="text-title font-semibold">

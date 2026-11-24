@@ -1,3 +1,4 @@
+import { PageHeader } from '@/components/common/page-header';
 import Link from 'next/link';
 import { FileText } from 'lucide-react';
 import { Card } from '@/components/ui/card';
@@ -13,10 +14,17 @@ export default async function MaterialsPage() {
   const families = Map.groupBy(entries, (row) => row.family);
   return (
     <section className="grid w-full max-w-2xl gap-4">
-      <Link href="/account" className="text-meta text-primary w-fit">
-        返回账户设置
-      </Link>
-      <h1 className="text-heading font-semibold">补充我的题库</h1>
+      <PageHeader
+        eyebrow={
+          <Link
+            href="/account"
+            className="text-primary-soft-foreground inline-flex min-h-6 w-fit items-center hover:underline"
+          >
+            返回账户设置
+          </Link>
+        }
+        title="补充我的题库"
+      />
       <Card className="grid gap-4">
         <p className="text-body">
           上传后，DeepSeek 会整理原题和考点，在相关短课和模拟面试中供你练习。资料仅自己可见。

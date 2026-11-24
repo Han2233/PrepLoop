@@ -32,16 +32,17 @@
 | [0010](0010-speech-provider-trial.md) | 中文面试的录音转写与播题试验 | 模型选型已被 ADR-0011 替代 |
 | [0011](0011-bailian-qwen-audio.md) | 百炼北京区录音转写与面试播题模型 | 已接受 |
 | [0012](0012-interview-narration-settings.md) | 按账号保存面试官朗读偏好 | 已接受 |
-| [0013](0013-lesson-generation.md) | 可追溯的短课生成与服务端图示 | 已接受 |
+| [0013](0013-lesson-generation.md) | 可追溯的短课生成与服务端图示 | 已接受，HTML 互动组件见 0026 |
 | [0014](0014-review-supplements.md) | 单条反馈的事后补充与来源追溯 | 已接受 |
 | [0015](0015-open-role-preparation.md) | 对话式入口、项目专属准备路线与开放岗位 | 已接受 |
 | [0016](0016-review-demonstration.md) | 允许用可复算的反例核验知识错误 | 已接受 |
 | [0017](0017-goal-first-learning.md) | 面试前先确定练习，再匹配资料和审课 | 已接受，教学顺序见 0018 |
 | [0018](0018-reading-first-classroom.md) | 课堂默认讲解，练习可选，答偏先给线索 | 已接受 |
 | [0019](0019-lesson-independent-judgment.md) | 先确定本课要学员做的判断，再决定是否出题 | 已接受 |
-| [0020](0020-interactive-lesson-visuals.md) | 学员可以改变条件的课程图示 | 已接受实施，效果待评审 |
+| [0020](0020-interactive-lesson-visuals.md) | 学员可以改变条件的课程图示 | 已接受实施，效果待评审；“模型不能提供脚本”已被 0026 替代 |
 | [0021](0021-personal-interview-materials.md) | 私人面经整理与按学习目标选用 | 已接受 |
 | [0022](0022-lesson-source-selection.md) | 按本课判断从公开岗位库选教学资料 | 已接受 |
 | [0023](0023-personal-deepseek-keys.md) | 网站按登录账户使用个人 DeepSeek API Key | 已接受 |
 | [0024](0024-visual-refresh-and-stage-classroom.md) | 放开视觉风格限制，课堂改为舞台式播放 | 已接受 |
 | [0025](0025-publish-lessons-with-review-notes.md) | 已讲到全部路线要求的短课带审课备注发布 | 已接受 |
+| [0026](0026-model-generated-html-widgets.md) | 短课可以使用模型生成的 HTML 互动组件 | 已接受 |

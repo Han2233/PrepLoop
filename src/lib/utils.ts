@@ -3,7 +3,11 @@ import { extendTailwindMerge } from 'tailwind-merge';
 
 const mergeClasses = extendTailwindMerge({
   extend: {
-    theme: { text: ['heading', 'title', 'body', 'meta', 'caption'], radius: ['item', 'card'] },
+    theme: {
+      text: ['heading', 'title', 'body', 'meta', 'caption'],
+      radius: ['item', 'card'],
+      shadow: ['card', 'raised', 'primary', 'popover'],
+    },
   },
 });
 

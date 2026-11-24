@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import {
   ArrowUpRight,
   ChevronRight,
+  Layers,
   Moon,
   PanelsTopLeft,
   SlidersHorizontal,
@@ -15,6 +16,8 @@ import { Brand } from '@/components/common/brand';
 import { ControlsPreview } from '@/components/dev/controls-preview';
 import { ReviewPreview } from '@/components/dev/review-preview';
 import { StatePreview } from '@/components/dev/state-preview';
+import { SurfacePreview } from '@/components/dev/surface-preview';
+import { PageHeader } from '@/components/common/page-header';
 import { Button } from '@/components/ui/button';
 import { getEnv } from '@/server/env';
 import { SkillEvidencePreview } from './skill-evidence-preview';
@@ -25,6 +28,7 @@ export const metadata: Metadata = {
 };
 
 const sections = [
+  { id: 'surfaces', title: '层级与页面标题', icon: Layers, content: <SurfacePreview /> },
   {
     id: 'skill-evidence',
     title: '技能状态与回答证据',
@@ -85,12 +89,10 @@ export default function UiGalleryPage() {
       </header>
       <main className="mx-auto grid w-full max-w-[1240px] gap-6 px-6 py-6">
         <div className="border-border grid gap-4 border-b pb-4">
-          <div className="grid gap-1">
-            <h1 className="text-heading font-semibold">组件展示</h1>
-            <p className="text-body text-muted-foreground">
-              对照浅色与深色主题，试用面试练习室的反馈、控件和页面状态。
-            </p>
-          </div>
+          <PageHeader
+            title="组件展示"
+            description="对照浅色与深色主题，试用面试练习室的层级、反馈、控件和页面状态。"
+          />
           <nav aria-label="组件目录" className="flex flex-wrap gap-2">
             {sections.map(({ id, title, icon: Icon }) => (
               <Button key={id} asChild variant="secondary" size="sm">

@@ -1,3 +1,4 @@
+import { PageHeader } from '@/components/common/page-header';
 import { randomUUID } from 'node:crypto';
 import { Download, FilePlus2, History } from 'lucide-react';
 import Link from 'next/link';
@@ -61,20 +62,20 @@ export default async function DocumentPage({
   const path = '/projects/' + projectId + '/documents/' + kind;
   return (
     <>
-      <header className="flex flex-wrap items-center justify-between gap-3">
-        <div className="grid min-w-0 gap-1">
-          <h1 className="text-heading font-semibold">{label}</h1>
-          <p className="text-meta text-muted-foreground wrap-anywhere">{project.title}</p>
-        </div>
-        {!editing && (
-          <Button asChild>
-            <Link href={path + '?edit=1'}>
-              <FilePlus2 aria-hidden />
-              保存新版本
-            </Link>
-          </Button>
-        )}
-      </header>
+      <PageHeader
+        eyebrow={project.title}
+        title={label}
+        actions={
+          !editing && (
+            <Button asChild>
+              <Link href={path + '?edit=1'}>
+                <FilePlus2 aria-hidden />
+                保存新版本
+              </Link>
+            </Button>
+          )
+        }
+      />
       <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(15rem,1fr)]">
         {editing ? (
           <Card className="grid min-w-0 gap-4">

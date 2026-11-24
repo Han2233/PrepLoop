@@ -1,3 +1,4 @@
+import { PageHeader } from '@/components/common/page-header';
 import { StartLesson } from '@/components/lessons/start-lesson';
 import { BookOpen, ChevronRight, CircleHelp, Mic, NotebookPen } from 'lucide-react';
 import Link from 'next/link';
@@ -16,12 +17,7 @@ export default async function LearningPage() {
   const tasks = await listPendingReviewActions(await requireOwner());
   return (
     <div className="grid gap-5">
-      <header className="grid gap-1">
-        <h1 className="text-heading font-semibold">学习空间</h1>
-        <p className="text-meta text-muted-foreground">
-          按每场面试的最新复盘整理待处理的行动建议。
-        </p>
-      </header>
+      <PageHeader title="学习空间" description="按每场面试的最新复盘整理待处理的行动建议。" />
       {tasks.length ? (
         activities.map((type) => {
           const group = tasks.filter((task) => task.activity === type);

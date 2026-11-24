@@ -1,3 +1,4 @@
+import { PageHeader } from '@/components/common/page-header';
 import { StartLesson } from '@/components/lessons/start-lesson';
 import { ArrowLeft, BookOpen } from 'lucide-react';
 import Link from 'next/link';
@@ -32,21 +33,19 @@ export default async function SkillLearningPage({
   const { item, progress, versions, activity } = view;
   return (
     <>
-      <header className="flex flex-wrap items-center justify-between gap-3">
-        <div className="grid min-w-0 gap-1">
-          <p className="text-meta text-muted-foreground wrap-anywhere">{view.projectTitle}</p>
-          <div className="flex flex-wrap items-center gap-2">
-            <h1 className="text-heading font-semibold wrap-anywhere">{item.skillTitle}</h1>
-            <SkillStatusBadge status={progress.status} />
-          </div>
-        </div>
-        <Button asChild size="sm" variant="secondary">
-          <Link href={'/projects/' + projectId + '#preparation'}>
-            <ArrowLeft aria-hidden />
-            返回准备清单
-          </Link>
-        </Button>
-      </header>
+      <PageHeader
+        eyebrow={view.projectTitle}
+        title={item.skillTitle}
+        meta={<SkillStatusBadge status={progress.status} />}
+        actions={
+          <Button asChild size="sm" variant="secondary">
+            <Link href={'/projects/' + projectId + '#preparation'}>
+              <ArrowLeft aria-hidden />
+              返回准备清单
+            </Link>
+          </Button>
+        }
+      />
       <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,3fr)_minmax(18rem,2fr)]">
         <div className="grid min-w-0 gap-4">
           <Card className="grid min-w-0 gap-3">

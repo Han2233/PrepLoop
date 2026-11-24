@@ -2,7 +2,7 @@
 
 - 状态：已接受（项目负责人决定）
 - 日期：2026-11-23
-- 相关：O1-20 至 O1-23、[frontend.md](../frontend.md)、[ADR-0001](0001-greenfield-with-openmaic-reference.md)、[ADR-0013](0013-lesson-generation.md)、[ADR-0018](0018-reading-first-classroom.md)、[端到端体验试用](../end-to-end-trial.md)
+- 相关：O1-20 至 O1-25、[frontend.md](../frontend.md)、[ADR-0001](0001-greenfield-with-openmaic-reference.md)、[ADR-0013](0013-lesson-generation.md)、[ADR-0018](0018-reading-first-classroom.md)、[ADR-0026](0026-model-generated-html-widgets.md)、[OpenMAIC 参考说明](../openmaic-reference.md#课堂)、[端到端体验试用](../end-to-end-trial.md)
 
 ## 背景
 
@@ -41,11 +41,11 @@ OpenMAIC 的课堂界面见参考 commit `a2aeffc` 的 `components/stage`、`rou
 
 ### 3. 课堂改为舞台式播放
 
-借鉴 OpenMAIC 的界面交互，不引入它的代码包和运行时。
+借鉴 OpenMAIC 的界面交互，不引入它的代码包和运行时。逐项做法见 OpenMAIC 参考说明的“课堂”一节。
 
 **第一期（O1-21）只改前端，沿用现有课程数据：**
 
-- 图示作为主画面，正文和讲解词作为字幕。没有图示的步骤，用大号正文作主画面。
+- 图示作为主画面，讲解词作为字幕。正文放在舞台下方的阅读区，不播放也能完整阅读（ADR-0018 要求只读正文也能学会）。没有图示的步骤，舞台显示本步标题和讲解词。
 - 自动播放：读完一步自动进入下一步，可以暂停、重听、跳步。提供步骤缩略栏。
 - 显示老师形象和说话状态。
 - 课堂问答放在侧栏或抽屉里，提问时自动暂停。
@@ -53,14 +53,16 @@ OpenMAIC 的课堂界面见参考 commit `a2aeffc` 的 `components/stage`、`rou
 
 **第二期（O1-23，依赖 O1-16）：**
 
-- 讲解按句对应图上的节点，播到哪句就高亮哪个节点。
+- 讲解按句对应图上的节点，节点随讲解逐个展开，播到哪句就高亮哪个节点。
 - 课程 schema 为每句记录节点 ID，由程序校验节点存在。校验不通过的句子只是不高亮，不影响课程发布。
 - 按 ADR-0013 提升提示词版本，旧课程不受影响。
+
+**HTML 互动组件（O1-25）：** 按 ADR-0026，模型可以生成 HTML 互动组件，课堂按讲解句通过消息驱动它。
 
 **不借鉴的部分：**
 
 - 多角色圆桌和 AI 同学：O1-01 已决定不增加角色。
-- 白板自由书写：需要 Agent 工具调用循环，违反 architecture.md 第 8 节。
+- 白板自由书写：OpenMAIC 的讲课脚本不生成白板，白板只由问答中的 Agent 调用工具来画。这需要 Agent 工具调用循环，违反 architecture.md 第 8 节。
 - 幻灯片编辑、PPT 和视频导出、`@openmaic/*` 包：ADR-0001 已排除。
 
 ### 4. 模拟面试复用课堂的“在场感”做法

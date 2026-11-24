@@ -1,3 +1,4 @@
+import { PageHeader } from '@/components/common/page-header';
 import { ChevronRight, History } from 'lucide-react';
 import Link from 'next/link';
 import { EmptyState } from '@/components/common/page-state';
@@ -14,7 +15,7 @@ export default async function InterviewsPage() {
   const rows = await listInterviews(await requireOwner());
   return (
     <>
-      <h1 className="text-heading font-semibold">面试记录</h1>
+      <PageHeader title="面试记录" />
       <Card>
         {!rows.length ? (
           <EmptyState

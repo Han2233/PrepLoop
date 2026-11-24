@@ -49,7 +49,10 @@ export function ReportOverview({
     },
   ].map((s) => ({ ...s, count: rows.filter((row) => row.group === s.key).length }));
   return (
-    <Card className="grid gap-5 p-5 sm:grid-cols-[minmax(0,0.85fr)_minmax(0,1.15fr)] sm:items-center sm:gap-8 sm:p-6">
+    <Card
+      variant="raised"
+      className="grid gap-5 p-5 sm:grid-cols-[minmax(0,0.85fr)_minmax(0,1.15fr)] sm:items-center sm:gap-8 sm:p-6"
+    >
       <div className="flex items-center gap-4">
         <div className="relative grid size-[76px] shrink-0 place-items-center">
           <svg
@@ -58,7 +61,7 @@ export function ReportOverview({
             className="absolute inset-0 size-full -rotate-90 fill-none"
             strokeWidth="5"
           >
-            <circle cx="40" cy="40" r="35" className="stroke-muted" />
+            <circle cx="40" cy="40" r="35" className="stroke-track" />
             {answered > 0 && (
               <circle
                 cx="40"
@@ -89,12 +92,12 @@ export function ReportOverview({
           </p>
         </div>
       </div>
-      <div className="border-border-subtle grid gap-3 border-t pt-4 sm:border-t-0 sm:border-l sm:pt-0 sm:pl-8">
+      <div className="border-raised-border grid gap-3 border-t pt-4 sm:border-t-0 sm:border-l sm:pt-0 sm:pl-8">
         <h2 className="text-meta text-muted-foreground flex items-center gap-1.5">
           <ChartNoAxesColumnIncreasing aria-hidden className="size-4" />
           本场反馈分布
         </h2>
-        <div aria-hidden className="bg-muted flex h-2 gap-0.5 overflow-hidden rounded-full">
+        <div aria-hidden className="bg-track flex h-2 gap-0.5 overflow-hidden rounded-full">
           {stats
             .filter((s) => s.count)
             .map((s) => (
@@ -111,8 +114,8 @@ export function ReportOverview({
                 aria-controls="review-overview-findings"
                 className={cn(
                   'text-meta inline-flex min-h-8 items-center gap-1.5 rounded-full px-2.5',
-                  count && 'hover:bg-muted',
-                  open === key && 'bg-muted',
+                  count && 'hover:bg-card',
+                  open === key && 'bg-card',
                 )}
                 onClick={() => setOpen(open === key ? null : key)}
               >
@@ -131,14 +134,14 @@ export function ReportOverview({
         </ul>
       </div>
       <div id="review-overview-findings" hidden={!open} className="sm:col-span-2">
-        <ul className="border-border-subtle divide-border-subtle divide-y border-t">
+        <ul className="border-raised-border divide-raised-border divide-y border-t">
           {rows
             .filter((row) => row.group === open)
             .map(({ f, question }) => (
               <li key={f.id}>
                 <button
                   type="button"
-                  className="hover:bg-muted grid w-full gap-1 px-2 py-3 text-left"
+                  className="hover:bg-card rounded-item grid w-full gap-1 px-2 py-3 text-left"
                   onClick={() => {
                     setOpen(null);
                     onSelect(f.id);

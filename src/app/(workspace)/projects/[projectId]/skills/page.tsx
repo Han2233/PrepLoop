@@ -1,3 +1,4 @@
+import { PageHeader } from '@/components/common/page-header';
 import { comparisonPath } from '@/lib/answer-comparison';
 import { ArrowLeft, ArrowRight, ChevronRight, Layers3 } from 'lucide-react';
 import Link from 'next/link';
@@ -125,19 +126,21 @@ export default async function SkillMapPage({
     .filter((a) => a.topics.length);
   return (
     <>
-      <header className="grid gap-2">
-        <Link
-          href={'/projects/' + id.data}
-          className="text-meta text-muted-foreground hover:text-foreground flex min-h-6 w-fit items-center gap-1.5"
-        >
-          <ArrowLeft aria-hidden className="size-4" />
-          {view.projectTitle}
-        </Link>
-        <h1 className="text-heading font-semibold">技能地图</h1>
-        <p className="text-meta text-muted-foreground">
-          {view.roleName} · {view.areas.length} 个领域 · {topics.length} 项技能
-        </p>
-      </header>
+      <PageHeader
+        eyebrow={
+          <Link
+            href={'/projects/' + id.data}
+            className="hover:text-foreground inline-flex min-h-6 w-fit items-center gap-1.5"
+          >
+            <ArrowLeft aria-hidden className="size-4" />
+            {view.projectTitle}
+          </Link>
+        }
+        title="技能地图"
+        description={
+          view.roleName + ' · ' + view.areas.length + ' 个领域 · ' + topics.length + ' 项技能'
+        }
+      />
       <nav
         aria-label="按技能状态筛选"
         className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6"
