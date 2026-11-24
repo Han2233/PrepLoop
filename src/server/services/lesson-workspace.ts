@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
-import { and, eq } from 'drizzle-orm';
+import { and, desc, eq } from 'drizzle-orm';
 import { lessonResponse, type LessonStepTarget } from '../../lib/lesson';
+import { typicalDuration, type LessonGenerationSnapshot } from '../../lib/lesson-generation';
 import { readProject } from '../db/repositories/projects';
 import { jobs, lessonStepAnswers } from '../db/schema';
 import { AppError } from '../errors';
@@ -30,12 +31,55 @@ export async function lessonWorkspace(ctx: ServiceContext, projectId: string, le
   }
   if (!(await readProject(ctx, projectId))) return null;
   const [job] = await ctx.db
-    .select({ status: jobs.status, payload: jobs.payload, error: jobs.lastError })
+    .select({
+      status: jobs.status,
+      step: jobs.step,
+      state: jobs.state,
+      payload: jobs.payload,
+      error: jobs.lastError,
+      runAfter: jobs.runAfter,
+    })
     .from(jobs)
     .where(and(eq(jobs.ownerId, ctx.ownerId), eq(jobs.id, lessonId), eq(jobs.type, lessonJobType)));
   const input = lessonJobPayload.safeParse(job?.payload);
   if (!job || !input.success || input.data.projectId !== projectId) return null;
-  return { kind: 'job' as const, status: job.status, error: job.error, source: input.data.source };
+  const state = job.state;
+  const generation: LessonGenerationSnapshot = {
+    status: job.status,
+    step: job.step,
+    hasPlan: Boolean(state.plan) || job.step !== 'generating',
+    usesPublicSources: input.data.version === 5,
+    hasSourceSelection: Boolean(state.sourceSelection),
+    revisions: Array.isArray(state.revisions) ? state.revisions.length : 0,
+    checkedPractice: Boolean(state.transfer || state.solution),
+  };
+  return {
+    kind: 'job' as const,
+    status: job.status,
+    error: job.error,
+    source: input.data.source,
+    generation,
+    // The current attempt starts when the job became due; a retry moves this forward.
+    attemptStartedAt: job.runAfter.toISOString(),
+    attemptElapsedMs: Date.now() - job.runAfter.getTime(),
+    typical: await typicalLessonDuration(ctx),
+  };
+}
+
+async function typicalLessonDuration(ctx: ServiceContext) {
+  const rows = await ctx.db
+    .select({ runAfter: jobs.runAfter, updatedAt: jobs.updatedAt })
+    .from(jobs)
+    .where(
+      and(
+        eq(jobs.ownerId, ctx.ownerId),
+        eq(jobs.type, lessonJobType),
+        eq(jobs.status, 'succeeded'),
+      ),
+    )
+    .orderBy(desc(jobs.updatedAt))
+    .limit(9);
+  return typicalDuration(rows.map((row) => row.updatedAt.getTime() - row.runAfter.getTime()));
 }
 
 export async function saveStepAnswer(

@@ -44,6 +44,8 @@ databaseTest(
       kind: 'job',
       status: 'queued',
       source,
+      generation: { status: 'queued', step: 'start', revisions: 0, checkedPractice: false },
+      typical: null,
     });
     expect(await lessonWorkspace(outsider, projectId, id)).toBeNull();
     const otherProject = await createProject(ctx, randomUUID(), {
@@ -545,6 +547,7 @@ databaseTest(
       kind: 'job',
       status: 'failed',
       error: 'lesson_provider_error',
+      generation: { status: 'failed', step: 'auditing', hasPlan: true, revisions: 0 },
     });
     expect(await lessonWorkspace({ db, ...other! }, projectId, id)).toBeNull();
     const audits = await db.select().from(llmCalls).where(eq(llmCalls.relatedId, id));

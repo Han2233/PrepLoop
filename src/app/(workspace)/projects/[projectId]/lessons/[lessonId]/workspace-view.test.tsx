@@ -271,16 +271,39 @@ it('shows remaining audit notes at the quoted step and lesson-level notes in the
   expect(plain).not.toContain('审课备注');
 });
 
-async function readStatus(error: string) {
+type JobView = Extract<Parameters<typeof LessonGenerationStatus>[0]['view'], { kind: 'job' }>;
+const generation: JobView['generation'] = {
+  status: 'failed',
+  step: 'auditing',
+  hasPlan: true,
+  usesPublicSources: true,
+  hasSourceSelection: true,
+  revisions: 0,
+  checkedPractice: false,
+};
+
+async function renderStatus(view: Partial<JobView>) {
   const stream = await renderToReadableStream(
     <LessonGenerationStatus
       projectId={course.projectId}
-      view={{ kind: 'job', status: 'failed', error, source: course.source }}
+      view={{
+        kind: 'job',
+        status: 'failed',
+        error: null,
+        source: course.source,
+        generation,
+        attemptStartedAt: '2026-11-24T06:00:00.000Z',
+        attemptElapsedMs: 0,
+        typical: null,
+        ...view,
+      }}
     />,
   );
   await stream.allReady;
   return new Response(stream).text();
 }
+
+const readStatus = (error: string) => renderStatus({ error });
 
 it('tells a quality review apart from an interrupted service call', async () => {
   const quality = await readStatus('lesson_quality_review');
@@ -291,5 +314,29 @@ it('tells a quality review apart from an interrupted service call', async () => 
   expect(service).toContain('生成中断');
   expect(service).toContain('已完成的步骤都已保存');
   expect(service).toContain('继续生成');
-  expect(service).not.toContain('审课');
+  expect(service).not.toContain('审课未通过');
+  expect(service).toContain('在“审课”这一步停了下来');
+});
+
+it("shows the running stage, the elapsed time and the learner's usual wait", async () => {
+  const html = await renderStatus({
+    status: 'running',
+    generation: { ...generation, status: 'running', step: 'revising', revisions: 1 },
+    attemptStartedAt: '2026-11-24T06:00:00.000Z',
+    attemptElapsedMs: 125_000,
+    typical: { minutes: 7, samples: 3 },
+  });
+  expect(html).toContain('正在生成短课');
+  expect(html).toContain('正在按审课意见修改（第 2 轮，最多两轮）。');
+  expect(html).toContain('aria-current="step"');
+  expect(html).toMatch(/本次已用时 (<!-- -->)?<span[^>]*>2 分 05 秒/);
+  expect(html).toContain('你之前的短课一般需要约 7 分钟');
+  expect(html).toContain('可以先离开本页');
+  const queued = await renderStatus({
+    status: 'queued',
+    generation: { ...generation, status: 'queued', step: 'start', hasPlan: false },
+    typical: { minutes: 9, samples: 1 },
+  });
+  expect(queued).toContain('前面还有其他任务');
+  expect(queued).toContain('上一节短课用了约 9 分钟');
 });

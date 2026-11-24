@@ -15,6 +15,7 @@ import { StepQuestion } from '@/components/lessons/step-question';
 import { StepNarration } from '@/components/lessons/step-narration';
 import { StartLesson } from '@/components/lessons/start-lesson';
 import { ReviewNotes } from '@/components/lessons/review-notes';
+import { LessonGenerationProgress } from '@/components/lessons/lesson-generation-progress';
 import { Card } from '@/components/ui/card';
 import { reviewPath } from '@/lib/review-detail';
 import type { Lesson, LessonSource, LessonStepTarget, ReviewNote } from '@/lib/lesson';
@@ -52,10 +53,17 @@ export function LessonGenerationStatus({
   const retry = (label: string) => (
     <StartLesson projectId={projectId} source={view.source} label={label} />
   );
+  const active = view.status === 'queued' || view.status === 'running';
   return (
     <Card className="mx-auto grid w-full max-w-[720px] gap-4">
       <Origin projectId={projectId} source={view.source} />
-      <h1 className="text-heading font-semibold">生成短课</h1>
+      <h1 className="text-heading font-semibold">{active ? '正在生成短课' : '生成短课'}</h1>
+      <LessonGenerationProgress
+        generation={view.generation}
+        attemptStartedAt={view.attemptStartedAt}
+        elapsedMs={view.attemptElapsedMs}
+        typical={view.typical}
+      />
       {view.status === 'failed' ? (
         <JobProgress
           status="failed"
@@ -64,14 +72,14 @@ export function LessonGenerationStatus({
           reason={failure.reason}
           action={retry(failure.action)}
         />
+      ) : view.status === 'cancelled' ? (
+        <JobProgress status="cancelled" step="短课生成已取消" action={retry('继续生成')} />
       ) : (
         <>
-          <JobProgress
-            status={view.status}
-            step={view.status === 'cancelled' ? '短课生成已取消' : '正在准备讲解和图示'}
-            action={view.status === 'cancelled' && retry('继续生成')}
-          />
-          {view.status !== 'cancelled' && <RefreshWhilePending />}
+          <p className="text-caption text-muted-foreground">
+            可以先离开本页，生成会在后台继续；完成后本页会直接打开这节课。
+          </p>
+          <RefreshWhilePending />
         </>
       )}
     </Card>
