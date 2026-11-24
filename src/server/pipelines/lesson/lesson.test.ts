@@ -4,8 +4,8 @@ import { createModelAdapter } from '../../ai/model';
 import { FakeLLM } from '../../ai/fake';
 import { loadRoleConfig } from '../../content/load-role-config';
 import { loadKnowledgeCards } from '../../content/load-knowledge-cards';
-import { lessonDiagramRenderer } from '../../domain/lesson-diagram';
 import { draftSchema, tutorSchema } from '../../agents/tutor/schema';
+import { flowDiagramSchema } from '../../../lib/flow-diagram';
 import { diagramSchema, lessonSchema, practiceSchema } from '../../../lib/lesson';
 import { LessonQualityError, prepareLesson, runLesson } from './index';
 
@@ -45,13 +45,10 @@ it.each([
       'lesson.generate',
       'lesson.audit',
     ]);
-    const render = await lessonDiagramRenderer();
     const diagram = content.steps[0]!.diagram;
-    expect(diagram?.kind).toBe('mermaid');
-    const svg = diagram?.kind === 'mermaid' ? render(diagram.code) : null;
-    expect(svg).toContain('<svg');
-    expect(svg).not.toContain('@import');
-    const schema = tutorSchema(1, render);
+    expect(diagram?.kind).toBe('flow');
+    expect(flowDiagramSchema.safeParse(diagram).success).toBe(true);
+    const schema = tutorSchema(1);
     const draft = {
       title: content.title,
       objectives: content.objectives,
@@ -80,34 +77,42 @@ it('keeps new openings brief without cutting off later explanations or rejecting
     narration: atLimit,
     sourceNumbers: [],
     diagram: {
-      kind: 'mermaid',
-      code: 'flowchart TD\nA["甲"]\nB["乙"]\nA --> B',
+      kind: 'flow',
+      direction: 'right',
+      nodes: [
+        { id: 'a', label: '甲' },
+        { id: 'b', label: '乙' },
+      ],
+      edges: [{ from: 'a', to: 'b' }],
       caption: '先后顺序',
     },
   };
   const next = { ...opening, narration: long };
   const draft = { title: '例子', objectives: ['说明理由'], practice: [], steps: [opening, next] };
-  const schema = tutorSchema(0, () => '<svg/>');
+  const schema = tutorSchema(0);
   expect(schema.safeParse(draft).success).toBe(true);
-  expect(tutorSchema(0, () => '<svg/>', 'capacity').safeParse(draft).success).toBe(false);
+  expect(tutorSchema(0, 'capacity').safeParse(draft).success).toBe(false);
   const previous = { ...draft, steps: [next, next] };
   expect(draftSchema.safeParse(previous).success).toBe(true);
   const checked = schema.safeParse(previous);
   expect(checked.error?.issues[0]?.path).toEqual(['steps', 0, 'narration']);
 });
 
-it('checks Mermaid syntax, message endpoints and bounded diagrams before rendering', async () => {
-  const render = await lessonDiagramRenderer();
-  const seq =
-    'sequenceDiagram\nparticipant R as 读者\nparticipant C as 缓存\nR->>C: 查询价格\nC-->>R: 返回旧值';
-  expect(render(seq)).toContain('返回旧值');
-  for (const code of [
-    seq.replace('R->>C', 'X->>C'),
-    seq + '\nunsupported syntax',
-    'flowchart TD\nA --> B',
-    'flowchart TD\nA["断开的节点"]',
-  ])
-    expect(render(code)).toBeNull();
+it('writes new diagrams as flow or sequence data while saved Mermaid drafts stay readable', () => {
+  const legacy = {
+    title: '旧稿',
+    body: '说明眼前的情况和依据。',
+    narration: '先看图。',
+    sourceNumbers: [],
+    diagram: {
+      kind: 'mermaid',
+      code: 'flowchart TD\nA["甲"]\nB["乙"]\nA --> B',
+      caption: '先后顺序',
+    },
+  };
+  const draft = { title: '例子', objectives: ['说明理由'], practice: [], steps: [legacy, legacy] };
+  expect(draftSchema.safeParse(draft).success).toBe(true);
+  expect(tutorSchema(0).safeParse(draft).success).toBe(false);
 });
 
 it('checks numerical chart series against the displayed categories, unit and finite plotting bounds', () => {
@@ -215,7 +220,7 @@ it('keeps the route exercise and criteria ahead of optional bank material', asyn
     ...first.initial.output,
     steps: first.initial.output.steps.map((s) => ({ ...s, sourceNumbers: [] })),
   };
-  const schema = tutorSchema(cards.length, await lessonDiagramRenderer());
+  const schema = tutorSchema(cards.length);
   const choiceOnly = {
     kind: 'single_choice',
     prompt: '哪个是正确结果？',

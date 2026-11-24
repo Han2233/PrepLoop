@@ -1,4 +1,4 @@
-import type { LessonDiagram } from '../../../lib/lesson';
+import { currentDiagram, type AuthoredDiagram, type LessonDiagram } from '../../../lib/lesson';
 import { capacityMaximum, capacityTrace, eventTrace } from '../../../lib/interactive-lesson';
 import { generateStructured } from '../../ai';
 import type { CallContext } from '../../ai/call-record';
@@ -10,7 +10,6 @@ import {
   readingIssues,
   type ReadingCheck,
 } from './reading-checks';
-import { lessonDiagramRenderer } from '../../domain/lesson-diagram';
 import {
   lessonAuditPrompt,
   lessonPrompt,
@@ -21,6 +20,7 @@ import {
 import {
   currentLessonAuditSchema,
   tutorSchema,
+  type AuthoredLessonDraft,
   type LessonDraft,
   type LessonAudit,
 } from './schema';
@@ -57,10 +57,15 @@ export interface LessonMaterials {
 }
 
 // Production examples describe the shape without seeding a scenario, vocabulary, or decision.
-function example(experiment?: JudgmentPlan['visualExperiment']): LessonDraft {
-  let opening: LessonDiagram = {
-    kind: 'mermaid',
-    code: 'flowchart TD\nA["题中条件"]\nB["与之有关的结果"]\nA --> B',
+function example(experiment?: JudgmentPlan['visualExperiment']): AuthoredLessonDraft {
+  let opening: AuthoredDiagram = {
+    kind: 'flow',
+    direction: 'right',
+    nodes: [
+      { id: 'given', label: '题中条件', role: 'event' },
+      { id: 'result', label: '与之有关的结果', role: 'outcome' },
+    ],
+    edges: [{ from: 'given', to: 'result', label: '导致' }],
     caption: '本题中图上两个具体对象的关系。',
   };
   if (experiment === 'capacity')
@@ -105,7 +110,10 @@ function example(experiment?: JudgmentPlan['visualExperiment']): LessonDraft {
   };
 }
 
-function offlineLesson(materials: LessonMaterials, decisionPlan?: JudgmentPlan): LessonDraft {
+function offlineLesson(
+  materials: LessonMaterials,
+  decisionPlan?: JudgmentPlan,
+): AuthoredLessonDraft {
   const exercise = materials.exercise ?? materials.feedback?.instruction;
   const explanation = materials.passages[0]?.text ?? materials.criteria[0] ?? materials.skill;
   return {
@@ -118,8 +126,13 @@ function offlineLesson(materials: LessonMaterials, decisionPlan?: JudgmentPlan):
         narration: '从图里“题目给的事实”看过去，本次选择要能用这些事实说得通。',
         sourceNumbers: materials.passages.length ? [1] : [],
         diagram: {
-          kind: 'mermaid',
-          code: 'flowchart TD\nA["题目给的事实"]\nB["取决于它的选择"]\nA --> B',
+          kind: 'flow',
+          direction: 'right',
+          nodes: [
+            { id: 'facts', label: '题目给的事实' },
+            { id: 'choice', label: '取决于它的选择', role: 'decision' },
+          ],
+          edges: [{ from: 'facts', to: 'choice' }],
           caption: '用题目给的事实说明一次选择。',
         },
       },
@@ -143,6 +156,16 @@ function offlineLesson(materials: LessonMaterials, decisionPlan?: JudgmentPlan):
         : [],
   };
 }
+function currentDraft(draft: LessonDraft): AuthoredLessonDraft {
+  return {
+    ...draft,
+    steps: draft.steps.map(({ diagram, ...step }) => {
+      const drawn = diagram && currentDiagram(diagram);
+      return drawn ? { ...step, diagram: drawn } : step;
+    }),
+  };
+}
+
 export async function generateLesson(
   materials: LessonMaterials,
   ctx: CallContext,
@@ -152,6 +175,8 @@ export async function generateLesson(
   decisionPlan?: JudgmentPlan,
 ) {
   const sample = example(decisionPlan?.visualExperiment);
+  // A draft saved before ADR-0027 is revised in the current diagram format.
+  const current = revision && { ...revision, draft: currentDraft(revision.draft) };
   const base = revision ? lessonRevisionPrompt : lessonPrompt;
   return generate({
     purpose: revision ? 'lesson.revise' : 'lesson.generate',
@@ -169,14 +194,10 @@ export async function generateLesson(
                 : ''),
           }
         : base,
-    schema: tutorSchema(
-      materials.passages.length,
-      await lessonDiagramRenderer(),
-      decisionPlan?.visualExperiment,
-    ),
+    schema: tutorSchema(materials.passages.length, decisionPlan?.visualExperiment),
     example: sample,
     offlineOutput: () =>
-      revision?.draft ??
+      current?.draft ??
       (decisionPlan?.visualExperiment ? sample : offlineLesson(materials, decisionPlan)),
     messages: [
       {
@@ -184,7 +205,7 @@ export async function generateLesson(
         content: JSON.stringify({
           materials: materials.personalGoal ? { ...materials, learnerGoal: undefined } : materials,
           decisionPlan,
-          ...revision,
+          ...current,
         }),
       },
     ],

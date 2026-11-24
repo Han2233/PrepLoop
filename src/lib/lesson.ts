@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { capacityDiagramSchema, eventOrderDiagramSchema } from './interactive-lesson';
+import { flowDiagramSchema, parseLegacyMermaid, sequenceDiagramSchema } from './flow-diagram';
 
 const text = z.string().trim().min(1);
 const short = text.max(480);
@@ -25,6 +26,7 @@ export const practiceSchema = z
     'Use unique options and the exact correct option as the answer.',
   );
 export type PracticeItem = z.infer<typeof practiceSchema>;
+// Read-only: lessons generated before ADR-0027 are drawn by converting this source.
 const mermaid = z.strictObject({
   kind: z.literal('mermaid'),
   code: text.max(2400),
@@ -118,14 +120,20 @@ const layoutComparison = z
       });
   });
 
-export const diagramSchema = z.discriminatedUnion('kind', [
-  mermaid,
+const authoredKinds = [
+  flowDiagramSchema,
+  sequenceDiagramSchema,
   chart,
   layoutComparison,
   capacityDiagramSchema,
   eventOrderDiagramSchema,
-]);
+] as const;
+/** What new lessons may contain (ADR-0027 replaced Mermaid with flow and sequence diagrams). */
+export const authoredDiagramSchema = z.discriminatedUnion('kind', [...authoredKinds]);
+/** What stored lessons may contain: earlier lessons keep their Mermaid source. */
+export const diagramSchema = z.discriminatedUnion('kind', [...authoredKinds, mermaid]);
 export type LessonDiagram = z.infer<typeof diagramSchema>;
+export type AuthoredDiagram = z.infer<typeof authoredDiagramSchema>;
 export const stepSchema = z.strictObject({
   title: text.max(100),
   body: text.max(2400),
@@ -133,6 +141,14 @@ export const stepSchema = z.strictObject({
   diagram: diagramSchema.optional(),
   check: practiceSchema.optional(),
 });
+export const authoredStepSchema = stepSchema.extend({ diagram: authoredDiagramSchema.optional() });
+
+/** Reads a stored diagram in the current format; earlier Mermaid sources are converted. */
+export function currentDiagram(diagram: LessonDiagram): AuthoredDiagram | undefined {
+  if (diagram.kind !== 'mermaid') return diagram;
+  const parsed = parseLegacyMermaid(diagram.code);
+  return parsed ? { ...parsed, caption: diagram.caption } : undefined;
+}
 import { materialHintSchema } from './personal-materials';
 
 /** An audit comment left on a course whose route criteria were all located before publication. */

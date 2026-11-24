@@ -1,6 +1,6 @@
 # ADR-0002：技术栈与工程约定
 
-- 状态：已接受
+- 状态：已接受；课程图示不再用 Mermaid，见 [ADR-0027](0027-own-flow-and-sequence-diagrams.md)
 - 日期：2026-11-19
 - 相关：[实现方案第 7 节](../background/implementation-plan.md)、[architecture.md](../architecture.md)
 

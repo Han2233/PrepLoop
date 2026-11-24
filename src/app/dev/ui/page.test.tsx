@@ -18,6 +18,7 @@ it('renders the gallery groups in both themes and labels the fictional first ans
     '层级与页面标题',
     '技能状态与回答证据',
     '复盘反馈',
+    '课程图示',
     '基础控件',
     '页面状态',
   ]) {

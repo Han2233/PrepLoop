@@ -1,27 +1,27 @@
 import { z } from 'zod';
 import { deliveryReviewSchema } from './delivery-review';
 import { readingCheckSchema } from './reading-checks';
-import { lessonSchema, stepSchema } from '../../../lib/lesson';
+import { authoredStepSchema, lessonSchema, stepSchema } from '../../../lib/lesson';
 import type { JudgmentPlan } from './judgment';
 
-export const draftSchema = lessonSchema
-  .pick({ title: true, objectives: true, practice: true })
-  .extend({
+const draftOf = <S extends typeof stepSchema | typeof authoredStepSchema>(step: S) =>
+  lessonSchema.pick({ title: true, objectives: true, practice: true }).extend({
     steps: z
-      .array(stepSchema.extend({ sourceNumbers: z.array(z.int().positive()).max(5) }))
+      .array(step.extend({ sourceNumbers: z.array(z.int().positive()).max(5) }))
       .min(2)
       .max(6),
   });
+/** Saved drafts and checkpoints, including ones written with the former Mermaid diagrams. */
+export const draftSchema = draftOf(stepSchema);
 export type LessonDraft = z.infer<typeof draftSchema>;
+/** What the tutor may write now: flow and sequence diagrams instead of Mermaid (ADR-0027). */
+export const authoredDraftSchema = draftOf(authoredStepSchema);
+export type AuthoredLessonDraft = z.infer<typeof authoredDraftSchema>;
 
 export const openingNarrationMaxLength = 95;
 
-export function tutorSchema(
-  sourceCount: number,
-  renderDiagram: (code: string) => string | null,
-  experiment?: JudgmentPlan['visualExperiment'],
-) {
-  return draftSchema.superRefine((draft, ctx) => {
+export function tutorSchema(sourceCount: number, experiment?: JudgmentPlan['visualExperiment']) {
+  return authoredDraftSchema.superRefine((draft, ctx) => {
     if (experiment && !draft.steps.some((s) => s.diagram?.kind === experiment)) {
       ctx.addIssue({
         code: 'custom',
@@ -54,14 +54,6 @@ export function tutorSchema(
     }
     if (draft.steps.some((step) => step.sourceNumbers.some((n) => n > sourceCount))) {
       ctx.addIssue({ code: 'custom', message: 'Cite only supplied passages by number.' });
-    }
-    for (const [i, step] of draft.steps.entries()) {
-      if (step.diagram?.kind === 'mermaid' && !renderDiagram(step.diagram.code))
-        ctx.addIssue({
-          code: 'custom',
-          path: ['steps', i, 'diagram'],
-          message: 'Invalid lesson diagram.',
-        });
     }
   });
 }

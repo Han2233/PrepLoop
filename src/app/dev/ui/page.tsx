@@ -8,12 +8,14 @@ import {
   SlidersHorizontal,
   Sun,
   TextQuote,
+  Workflow,
 } from 'lucide-react';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import type { ReactNode } from 'react';
 import { Brand } from '@/components/common/brand';
 import { ControlsPreview } from '@/components/dev/controls-preview';
+import { DiagramPreview } from '@/components/dev/diagram-preview';
 import { ReviewPreview } from '@/components/dev/review-preview';
 import { StatePreview } from '@/components/dev/state-preview';
 import { SurfacePreview } from '@/components/dev/surface-preview';
@@ -36,6 +38,7 @@ const sections = [
     content: <SkillEvidencePreview />,
   },
   { id: 'feedback', title: '复盘反馈', icon: TextQuote, content: <ReviewPreview /> },
+  { id: 'diagrams', title: '课程图示', icon: Workflow, content: <DiagramPreview /> },
   { id: 'controls', title: '基础控件', icon: SlidersHorizontal, content: <ControlsPreview /> },
   { id: 'states', title: '页面状态', icon: PanelsTopLeft, content: <StatePreview /> },
 ] as const;

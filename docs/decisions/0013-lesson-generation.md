@@ -1,6 +1,6 @@
 # ADR-0013 可追溯的短课生成与服务端图示
 
-- 状态：已接受，2026-11-22 按课程体验试用修订；“项目组件负责渲染”不适用于模型生成的 HTML 互动组件，见 [ADR-0026](0026-model-generated-html-widgets.md)
+- 状态：已接受，2026-11-22 按课程体验试用修订；“项目组件负责渲染”不适用于模型生成的 HTML 互动组件，见 [ADR-0026](0026-model-generated-html-widgets.md)；关系图改为自研流程图和时序图，见 [ADR-0027](0027-own-flow-and-sequence-diagrams.md)
 - 相关任务：M5-02
 - 日期：2026-11-21
 

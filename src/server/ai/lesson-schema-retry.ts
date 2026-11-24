@@ -4,6 +4,12 @@ import { preparePrompt, type ModelPrompt } from './prompt';
 // Only these application-authored refinement messages may be sent verbatim.
 const lessonRules = new Set([
   'Include the interactive visual selected in the lesson plan.',
+  'Use distinct node ids and labels.',
+  'Connect two different declared nodes, once per direction.',
+  'Connect every node to the diagram.',
+  'Use distinct participant ids and labels.',
+  'Send messages only between declared participants.',
+  'Every participant must send or receive a message.',
   'Classify each listed opening identifier exactly once.',
   'Quote the draft at the listed field, including every claimed item name.',
   'Include a period with arriving work.',
@@ -53,8 +59,6 @@ function reason(issue: z.core.$ZodIssue): string {
     case 'invalid_format':
       return '字段格式须符合 schema 中的规定';
     case 'custom':
-      if (issue.message === 'Invalid lesson diagram.')
-        return 'Mermaid 图未通过课程渲染校验，请改用课程支持的简单图语法';
       if (lessonRules.has(issue.message)) return issue.message;
   }
   return '须符合该字段的课程约束';

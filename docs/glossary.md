@@ -80,7 +80,9 @@
 | 后续行动 | next action | `NextActionType` | `learn`、`re_answer`、`supply_facts`、`clarify` |
 | 学习任务 | learning task | `learning_tasks` | `origin`：`checklist`、`finding`。复盘生成的任务初始状态为 `pending`（待处理） |
 | 课堂练习偏好 | classroom practice preference | `lessonPracticeEnabled` | 账户级开关，默认关闭。关闭时直接阅读，可以不作答完成课程。 |
-| 课程图示 | lesson diagram | `LessonDiagram` | 课程存档中的可渲染图示，包括关系图、数值图、版式对照和互动课件。 |
+| 课程图示 | lesson diagram | `LessonDiagram` | 课程存档中的可渲染图示，包括流程图、时序图、数值图、版式对照和互动课件。旧课的 Mermaid 源码在读取时转换成流程图或时序图。 |
+| 流程图 | flow diagram | `flow` | 节点和连线组成的关系图，节点可标人、系统、数据、队列、判断、事件或结果（`role`）。 |
+| 时序图 | sequence diagram | `sequence` | 参与者之间按顺序收发的消息，图上带消息编号。 |
 | 互动课件 | interactive lesson visual | `capacity`、`event_order` | 在课堂步骤里调每期容量或交换两个事件，由程序重新计算结果；操作可以跳过。 |
 | 随堂题 | embedded question | `Lesson.steps[].check` | 穿插在讲解步骤中的单选或简答题，附参考答案和解析。课后练习存入 `Lesson.practice`。 |
 | 随堂作答 | step answer | `lesson_step_answers` | 学员在某一课程步骤的最近一次正式提交，用于回看或修改。 |

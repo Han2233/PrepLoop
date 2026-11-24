@@ -21,7 +21,7 @@
 | 编号 | 标题 | 状态 |
 | --- | --- | --- |
 | [0001](0001-greenfield-with-openmaic-reference.md) | 新建项目，OpenMAIC 仅作参考 | 已接受 |
-| [0002](0002-tech-stack.md) | 技术栈与工程约定 | 已接受 |
+| [0002](0002-tech-stack.md) | 技术栈与工程约定 | 已接受，课程图示见 0027 |
 | [0003](0003-llm-deepseek.md) | 大模型使用 DeepSeek，官方 openai SDK 直连 | 已接受 |
 | [0004](0004-pglite-database-tests.md) | 数据库集成测试使用 PGlite | 已接受 |
 | [0005](0005-development-registration.md) | 开发阶段使用邮箱与密码自助注册 | 已接受 |
@@ -32,7 +32,7 @@
 | [0010](0010-speech-provider-trial.md) | 中文面试的录音转写与播题试验 | 模型选型已被 ADR-0011 替代 |
 | [0011](0011-bailian-qwen-audio.md) | 百炼北京区录音转写与面试播题模型 | 已接受 |
 | [0012](0012-interview-narration-settings.md) | 按账号保存面试官朗读偏好 | 已接受 |
-| [0013](0013-lesson-generation.md) | 可追溯的短课生成与服务端图示 | 已接受，HTML 互动组件见 0026 |
+| [0013](0013-lesson-generation.md) | 可追溯的短课生成与服务端图示 | 已接受，HTML 互动组件见 0026，关系图见 0027 |
 | [0014](0014-review-supplements.md) | 单条反馈的事后补充与来源追溯 | 已接受 |
 | [0015](0015-open-role-preparation.md) | 对话式入口、项目专属准备路线与开放岗位 | 已接受 |
 | [0016](0016-review-demonstration.md) | 允许用可复算的反例核验知识错误 | 已接受 |
@@ -46,3 +46,4 @@
 | [0024](0024-visual-refresh-and-stage-classroom.md) | 放开视觉风格限制，课堂改为舞台式播放 | 已接受 |
 | [0025](0025-publish-lessons-with-review-notes.md) | 已讲到全部路线要求的短课带审课备注发布 | 已接受 |
 | [0026](0026-model-generated-html-widgets.md) | 短课可以使用模型生成的 HTML 互动组件 | 已接受 |
+| [0027](0027-own-flow-and-sequence-diagrams.md) | 课程关系图改用自研的流程图和时序图 | 已接受 |
