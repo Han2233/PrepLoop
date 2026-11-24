@@ -50,6 +50,22 @@ function diagramText(diagram: LessonDiagram | undefined) {
   return [diagram.caption, diagram.kind === 'mermaid' ? diagram.code : JSON.stringify(diagram)];
 }
 
+/** Whether a reviewer's quote is a passage of the draft's own text, diagrams or questions. */
+export function draftQuotes(draft: ReviewedDraft, quote: string) {
+  return [
+    draft.title,
+    ...draft.objectives,
+    ...draft.steps.flatMap((step) => [
+      step.title,
+      step.body,
+      step.narration,
+      ...diagramText(step.diagram),
+      ...(step.check ? questionText(step.check) : []),
+    ]),
+    ...draft.practice.flatMap(questionText),
+  ].some((text) => text.includes(quote));
+}
+
 /**
  * Attach the remaining audit comments to the step whose text they quote. A comment on an optional
  * question withholds that practice instead of publishing a disputed answer.

@@ -4,6 +4,7 @@ import { preparePrompt, type ModelPrompt } from './prompt';
 // Only these application-authored refinement messages may be sent verbatim.
 const lessonRules = new Set([
   'Include the interactive visual selected in the lesson plan.',
+  'Plan a widget only when the lesson plan selects one.',
   'Use distinct node ids and labels.',
   'Connect two different declared nodes, once per direction.',
   'Connect every node to the diagram.',

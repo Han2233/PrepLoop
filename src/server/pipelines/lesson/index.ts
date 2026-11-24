@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
 import { lessonSchema } from '../../../lib/lesson';
 import { auditLesson, generateLesson, type LessonMaterials } from '../../agents/tutor';
@@ -22,7 +23,12 @@ import {
   type PublicLessonSources,
 } from '../../retrieval/retrieval-snapshot';
 import { searchKnowledgeCards, tokenize } from '../../retrieval/search-knowledge-cards';
-import { locateReviewNotes, publishableDraftIndex } from '../../domain/lesson-review';
+import { draftQuotes, locateReviewNotes, publishableDraftIndex } from '../../domain/lesson-review';
+import { widgetReviewText } from '../../domain/lesson-widget';
+import { generateWidget } from '../../agents/tutor/widget';
+import { ModelCallError } from '../../ai/types';
+import { lessonWidgetSchema, usableCues } from '../../../lib/lesson-widget';
+import { splitSentences } from '../../../lib/narration-sentences';
 
 export function prepareLesson(
   role: RoleConfig,
@@ -126,6 +132,16 @@ const reviewedQuestion = z.object({ output: transferSchema, call: callSchema });
 const authored = z.object({ output: draftSchema, call: callSchema });
 
 const audited = z.object({ output: lessonAuditSchema, call: callSchema });
+/** The widget generated for the planned step, or why the step keeps its static content (O1-25). */
+const widgetAttempt = z.union([
+  z.object({ widget: lessonWidgetSchema, invocationId: z.uuid() }),
+  z.object({
+    rejected: z.string().min(1).max(40),
+    /** Which field or element failed the check, for diagnosis; never widget content. */
+    detail: z.string().max(200).optional(),
+    invocationId: z.uuid().optional(),
+  }),
+]);
 const revisionPass = z.object({ draft: authored, audit: audited.optional() });
 const maxRevisions = 2;
 
@@ -139,6 +155,7 @@ export const lessonProgressSchema = z.object({
   choiceCheck: z.object({ output: choiceCheckSchema, call: callSchema }).optional(),
   solution: z.object({ output: choiceSolutionSchema, call: callSchema }).optional(),
   initial: authored,
+  widget: widgetAttempt.optional(),
   revised: authored.optional(),
   audit: audited.optional(),
   revisions: z.array(revisionPass).max(maxRevisions).optional(),
@@ -166,6 +183,7 @@ export async function runLesson(
   publicCandidates?: PublicLessonSources,
 ) {
   const previous = progress && 'initial' in progress ? progress : undefined;
+  let widget = previous?.widget;
   let plan = progress?.plan;
   // A previously checkpointed legacy course can finish using the draft it actually authored.
   if (!plan && !previous) {
@@ -230,6 +248,7 @@ export async function runLesson(
     state: LessonProgress,
   ) =>
     checkpoint?.(step, {
+      ...(widget && { widget }),
       ...state,
       ...(plan && { plan }),
       ...(hints && { selectedHints: hints }),
@@ -248,6 +267,56 @@ export async function runLesson(
     initial = { output, call: callSchema.parse(call) };
     await save('auditing', { initial });
   }
+  // One widget per lesson, written by a separate call for the step the author planned it on.
+  const plannedAt = initial.output.steps.findIndex((step) => step.widgetPlan);
+  const widgetStep = initial.output.steps[plannedAt];
+  if (!widget && plan?.output.visualExperiment === 'widget' && widgetStep?.widgetPlan) {
+    try {
+      widget = await generateWidget(
+        teaching,
+        widgetStep.widgetPlan,
+        {
+          title: widgetStep.title,
+          body: widgetStep.body,
+          narration: widgetStep.narration,
+          ...(widgetStep.diagram && { caption: widgetStep.diagram.caption }),
+        },
+        plan.output,
+        ctx,
+        signal,
+        generate,
+      );
+    } catch (error) {
+      // A failed widget leaves the step static; cancellation and account errors still stop the job.
+      if (!(error instanceof ModelCallError) || error.code === 'cancelled' || signal?.aborted)
+        throw error;
+      widget = { rejected: 'generation_failed' };
+    }
+    await save('auditing', { initial, widget });
+  }
+  const generated = widget && 'widget' in widget ? widget.widget : undefined;
+  const widgetText = generated && widgetReviewText(generated);
+  // An audit comment that quotes only the widget rejects the widget instead of revising the text.
+  const widgetOnly = (draft: typeof initial.output, quote: string) =>
+    Boolean(widgetText?.includes(quote)) && !draftQuotes(draft, quote);
+  const teachingEdits = (pass: { draft: typeof initial; audit?: typeof audit }) =>
+    (pass.audit?.output.edits ?? []).filter((edit) => !widgetOnly(pass.draft.output, edit.quote));
+  let widgetDropped = false;
+  // The widget was written for one step. A revision that moves the plan to another step (new
+  // position and new title) or changes what it should show leaves the widget out.
+  const widgetIndex = (draft: typeof initial.output) => {
+    const index = draft.steps.findIndex((step) => step.widgetPlan);
+    const step = draft.steps[index];
+    const same =
+      step !== undefined &&
+      isDeepStrictEqual(step.widgetPlan, widgetStep?.widgetPlan) &&
+      (index === plannedAt || step.title === widgetStep?.title);
+    return generated && !widgetDropped && same ? index : -1;
+  };
+  const reviewedWidget = (draft: typeof initial.output) => {
+    const index = widgetIndex(draft);
+    return generated && index >= 0 ? { index, widget: generated } : undefined;
+  };
   let audit = previous?.audit;
   if (!audit) {
     const { output, ...call } = await auditLesson(
@@ -258,15 +327,23 @@ export async function runLesson(
       generate,
       undefined,
       plan?.output.timeFocus,
+      reviewedWidget(initial.output),
     );
     audit = { output, call: callSchema.parse(call) };
-    await save(audit.output.edits.length ? 'revising' : 'publishing', { initial, audit });
+    const edits = teachingEdits({ draft: initial, audit });
+    await save(edits.length ? 'revising' : 'publishing', {
+      initial,
+      audit,
+      ...(widget && { widget }),
+    });
   }
+  widgetDropped ||= audit.output.edits.some((edit) => widgetOnly(initial.output, edit.quote));
   let final = initial;
   let finalAudit = audit;
+  let finalEdits = teachingEdits({ draft: initial, audit });
   const revisions: z.infer<typeof revisionPass>[] =
     previous?.revisions ?? (previous?.revised ? [{ draft: previous.revised }] : []);
-  for (let index = 0; finalAudit.output.edits.length; index++) {
+  for (let index = 0; finalEdits.length; index++) {
     if (index >= maxRevisions) {
       const passes = [
         { draft: initial, audit },
@@ -281,6 +358,7 @@ export async function runLesson(
       // Every criterion is taught; the remaining comments are published as notes, not a veto.
       final = chosen.draft;
       finalAudit = chosen.audit;
+      finalEdits = teachingEdits(chosen);
       break;
     }
     let pass = revisions[index];
@@ -292,7 +370,7 @@ export async function runLesson(
         generate,
         {
           draft: final.output,
-          edits: finalAudit.output.edits,
+          edits: finalEdits,
         },
         plan?.output,
       );
@@ -308,20 +386,23 @@ export async function runLesson(
         ctx,
         signal,
         generate,
-        finalAudit.output.edits,
+        finalEdits,
         plan?.output.timeFocus,
+        reviewedWidget(final.output),
       );
       pass.audit = { output, call: callSchema.parse(call) };
-      await save(output.edits.length ? 'revising' : 'publishing', {
+      await save(teachingEdits(pass).length ? 'revising' : 'publishing', {
         initial,
         audit,
         revisions,
       });
     }
     finalAudit = pass.audit;
+    widgetDropped ||= finalAudit.output.edits.some((edit) => widgetOnly(final.output, edit.quote));
+    finalEdits = teachingEdits({ draft: final, audit: finalAudit });
   }
   const { output, call } = final;
-  const review = locateReviewNotes(output, finalAudit.output.edits);
+  const review = locateReviewNotes(output, finalEdits);
   const question = review.practiceDisputed
     ? undefined
     : (output.practice[0] ?? output.steps.find((s) => s.check)?.check);
@@ -401,11 +482,20 @@ export async function runLesson(
         transfer?.output.verdict === 'keep' &&
         agreesWithKey &&
         (question?.kind !== 'single_choice' || choiceCheck?.output.verdict === 'consistent')));
-  const steps = output.steps.map(({ sourceNumbers, check, ...step }, i) => ({
+  const widgetAt = widgetIndex(output);
+  const steps = output.steps.map(({ sourceNumbers, check, widgetPlan: _plan, ...step }, i) => ({
     ...(keepPractice && check && { check }),
     ...step,
     id: 'step-' + (i + 1),
     sourcePassageIds: [...new Set(sourceNumbers.map((n) => retrieval.hits[n - 1]!.passageId))],
+    // Cues follow the published narration, which a revision may have reworded.
+    ...(generated &&
+      i === widgetAt && {
+        widget: {
+          ...generated,
+          cues: usableCues(generated.config, generated.cues, splitSentences(step.narration).length),
+        },
+      }),
   }));
   const previousTopic = input.materials.sequence?.previous;
   const content = lessonSchema.parse({
@@ -431,6 +521,7 @@ export async function runLesson(
     sourceSelection,
     call,
     initial,
+    widget,
     audit,
     finalAudit,
     revisions,

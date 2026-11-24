@@ -13,16 +13,18 @@ import {
   SkipBack,
   SkipForward,
 } from 'lucide-react';
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import Link from 'next/link';
 import type { CourseTarget } from '@/lib/classroom';
 import type { StageStep, StopReason } from '@/lib/classroom-player';
 import type { FlowDiagram, SequenceDiagram } from '@/lib/flow-diagram';
+import type { LessonWidget } from '@/lib/lesson-widget';
 import { diagramView } from '@/lib/narration-sentences';
 import { cn } from '@/lib/utils';
 import { Button } from '../ui/button';
 import { Card } from '../ui/card';
 import { FlowFigure } from './flow-graphic';
+import { LessonWidgetFrame } from './lesson-widget-frame';
 import { SequenceFigure } from './sequence-graphic';
 import { StageContext } from './stage-context';
 import { useLessonPlayer, type AudioPhase } from './use-lesson-player';
@@ -87,6 +89,7 @@ export function LessonReader({
   sources,
   chat,
   stageDiagram,
+  stageWidget,
 }: {
   chapters: Chapter[];
   at: number;
@@ -102,6 +105,8 @@ export function LessonReader({
   chat?: ReactNode;
   /** The current step's flow or sequence diagram, drawn here so narration can reveal it (O1-23). */
   stageDiagram?: FlowDiagram | SequenceDiagram;
+  /** The current step's generated widget (O1-25); its static diagram is the fallback. */
+  stageWidget?: LessonWidget;
 }) {
   useEffect(() => {
     // Keep the diagram and practice bookmarks from the original single-page reader.
@@ -118,12 +123,17 @@ export function LessonReader({
   }, [diagramStepId, practiceEnabled]);
   const player = useLessonPlayer({ steps, at, target, rate });
   const [tab, setTab] = useState<'script' | 'chat'>('script');
+  const widgetSummary = useRef<string | null>(null);
+  const reportWidget = useCallback((summary: string | null) => {
+    widgetSummary.current = summary;
+  }, []);
   const stage = useMemo(
     () => ({
       ask: () => {
         setTab('chat');
         player.ask();
       },
+      widgetSummary: () => widgetSummary.current,
     }),
     [player],
   );
@@ -265,7 +275,25 @@ export function LessonReader({
                   </p>
                 </div>
               </div>
-              {stageFigure || visual ? (
+              {stageWidget ? (
+                <div className="bg-card text-foreground rounded-item border-stage-border min-w-0 border p-2 sm:p-3">
+                  <LessonWidgetFrame
+                    key={step?.id}
+                    widget={stageWidget}
+                    cues={stageWidget.cues}
+                    sentence={spoken}
+                    onSummary={reportWidget}
+                    fallback={
+                      stageFigure ??
+                      visual ?? (
+                        <p className="text-body px-2 py-4 leading-relaxed">
+                          {stageWidget.config.summary}
+                        </p>
+                      )
+                    }
+                  />
+                </div>
+              ) : stageFigure || visual ? (
                 <div className="bg-card text-foreground rounded-item border-stage-border min-w-0 border p-2 sm:p-3">
                   {stageFigure ?? visual}
                 </div>

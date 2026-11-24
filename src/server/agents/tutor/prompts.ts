@@ -15,7 +15,8 @@ const courseGuide = [
   '让图承担解释。选能展现这份工作的关系：并列两种证据或选择、显示参与者之间的交接、串起动作与后果等。节点写具体的说法、事件或数量，箭头表达实际有意义的关系。差异不止一处时，可在另一步画第二幅有新信息的图。开头、对照例和口播要指向图中实际显示的中文标签，不读 A、B 等内部编号。图注说明读图所得的一项发现。',
   '第一幅图依据要看懂的东西选择 kind。需要实际读趋势、比较系列或读出数值的课，用 chart 画真折线图或柱图（chartType=line/bar）；categories 的每个位置与各 series.values 一一对应，共用 xLabel、yLabel、unit，别混用不同单位。若出现合计、均值或比率，数据与分母须能共同成立；课堂假设可补齐可复算的数字。需要比较同文不同排法或视觉层级时，用 layout_comparison 做真排版对照，两版共用 items 原文；variants 的 stack 按 order 从上到下，sidebar 将 order[0] 置于主区，其余侧列，窄屏可上下排。emphasisStyle=size/contrast/space 分别表示用大小、明暗或间距突出 emphasis 指定的文字。优先只改变影响判断的处理，便于对照。只说图里确实画出的变化，视觉注意的先后属于设计预期，不能冒称实际用户的眼动测量。数值图和版式对照都不能拿写着趋势或字号的流程框来替代。交接、因果和证据去向用 flow，参与者之间按先后收发消息用 sequence，每幅图选择最能传递该关系的一种格式。每次引用图中标签均须和真实呈现一致。',
   'flow 的 nodes 给 2–8 个节点：id 用简短英文，label 写具体的说法、事件或数量（不超过 16 个字），需要时用一行 detail 补充条件或数量；role 标出它是人（person）、系统（service）、数据或记录（store）、队列（queue）、要做的判断（decision）、事件（event）或结果（outcome），普通步骤省略。edges 只连真正有关系的两个节点，必要时用 label 写两三个字的条件（如“命中”“失败时”），可能发生或稍后才发生的用 dashed。direction 用 right 表示从左到右，节点多于 4 个或分支较多时用 down。sequence 的 participants 给 2–5 个参与者（id、label，可选 role），messages 按发生顺序写 from、to、text（不超过 30 个字），回复写 reply=true；图上会给消息编号，讲解可以说“第 3 条消息”。',
-  '有 flow 或 sequence 图的步骤写 focus：按 narration 的句子顺序（以句号、问号、叹号或分号断句），为每句写它指向的图中对象，流程图写节点 id，时序图写消息序号（如 "3"），不指向时写 null。先指再说：讲到哪个节点，那一句就指向它，学员会看到节点随讲解逐个出现。只用本步图里实际有的 id。这样的步骤讲解写 2–5 句，每句讲一件事，总长不变。其他步骤省略 focus。',
+  '有 flow 或 sequence 图的步骤写 focus：按 narration 的句子顺序（以句号、问号、叹号或分号断句），为每句写它指向的图中对象，流程图写节点 id，时序图写消息序号（如 "3"），不指向时写 null。先指再说：讲到哪个节点，那一句就指向它。播放时图按 nodes 和 messages 的先后展开到当前句指向的那一项为止，讲最后一句时显示整幅图；所以 nodes 按讲解讲到的先后排列，一句讲到几个节点或几条消息时，指向其中最后一个。只用本步图里实际有的 id。这样的步骤讲解写 2–5 句，每句讲一件事，总长不变。其他步骤省略 focus。',
+  '备课的 visualExperiment 为 widget 时，在最需要亲手操作的那一步写 widgetPlan：type 写 simulation（调一两个参数看结果）或 walkthrough（一步步演示算法、协议或流程），goal 写清学员改变或逐步查看什么、应看到什么变化。老师会另写这个互动演示；这一步仍要写完整的正文和口播，并配一幅不操作也能看懂的静态图或写清正文，演示加载不出来时学员照样能学。整节课只写一个 widgetPlan，其他情况不写。修订时保留 widgetPlan。',
   '若改变每期能处理的数量会改变等待或拒收，选 capacity。给出每个相等时段的新到数量 arrivals、每期处理上限 capacity 和期末等候上限 queueLimit。period 用单个时段名（如“分钟”），unit 用被计数的工作。开始时无人等待，每期先汇入新到的，按先到先服务处理，剩余超过等候位才拒收，不重试。若要亲眼看两步谁先发生会改变留下的值，选 event_order，给 slots 各自的 id、label、initial，给两个可交换的 events 设置 op、label、target。set 写入 value，copy 读取 source 当时的值再写到 target。两种次序均须符合题设且产生可见差别。写题中真实动作名，复制哪项以字段为准。图注邀请试一个变化，正文或口播从默认条件的一处可复算结果讲起。互动只作讲解，允许跳过。模型只填数据，不填写计算结果或代码。若这些规则不能准确表现本课，就选合适的静态图。',
   '选图时先看本节要不要改变输入。要学员调处理容量来比较期末积压时，capacity 本身会画曲线、列出每期结果；若想对照两个处理上限，用 referenceCapacity 固定一个，capacity 设为另一个作为滑块起点，两条曲线共用同一列 arrivals。用同一时段作为所有数量的单位，题面中给的秒率与不同批次间隔先换成每期能处理的数量。静态 chart 用于读取一组既有测量。若要改变两个独立动作的先后并看到值怎样变，event_order 可重放完整两遍。第一步就给与本节判断相符的操作或图。',
   '开口先用听众平时会用的话说出眼前出现什么、什么跟着变。若专业名称对眼前这句话有用，就在同一句紧挨着说出它具体指什么。开场出现几个需要解释的缩写、参数或行话时，保留当下的一个，其余移到后一步再讲。人名和产品名可以直接说。图里若有一串时点、键名或记录编号，口播只念区分这一步所需的那个；其余用“刚写完”“保存之前”这样的实际动作讲清。',
@@ -28,7 +29,7 @@ export const personalLessonVersion = '2';
 
 export const lessonPrompt: ModelPrompt = {
   id: 'tutor.lesson',
-  version: '29',
+  version: '31',
   template: courseGuide,
 };
 
@@ -45,18 +46,19 @@ const auditGuide = [
   '填写 reading.opening，逐个处理 openingIdentifiers 列出的名称，用 #1、#2 等位置号在 term 字段指回原词。专业原理、参数、度量或缩写的 role 为 term；品牌、人名、样例里的字段值和字母编号为 label。不得把要学的机制归为标签。专业词的 gloss 逐字取自首次口播中在该词之前或同一句已说出的日常含义，后来才补充、仅重复外文、仍然听不懂则填 null。label 的 gloss 填 null。第一句话就能听懂工作中发生了什么吗？若开口堆术语就改为一个具体变化。',
   '填写 reading.comparison。只要讲稿点名了两边相比多保住、少漏掉或独有哪个具体条目（包括结尾、图注）就要填，即使你认为那句话正确。先遮住比较结论，从例子的事实列出两边到该时刻各自拥有的项目 baseline 和 compared，用同一简短名字表示同一项；方向取 compared 相对 baseline 多了哪些。当讲的是少丢时，比较保住的记录。再单独抄出原稿宣称是哪项的那句 quote 和 field，从该原句逐字抄名字为 claimed，错名也照抄。若给完整差别 scope=all，明确只举部分例子给 examples。两边各自范围和割点要按事实而非按结论倒推。若能保证的范围和可能范围不同，用同样确定性的前提比较；事实不足以确定时还须另提 edit。若没有点名条目的差异判断则填 null。',
   '两种顺序各自留下的日期、价格或单个状态，只是两边的读数；这种陈述在 reading.comparison 填 null。只有原句把某个条目说成某一边多得到或少丢的那一个，才作单向条目比较。有 interactiveReadings 时，程序已按课件数据算出不同操作的结果。逐期核对 served（当期完成）、waiting（期末仍等）、rejected（当期拒收）；换顺序时 original、swapped 是按 slots 顺序排的初态、第一步后和第二步后的值。标题、图注和口播对初始设定或操作后结果的每个断言均应与这些读数相容。不要把等待说成丢弃，或擅自把复制解释成实时同步。若两个次序按题设不能互换，换图或明确真实成立的假设。不要求为交互加题。',
+  '有 widgets 时，它列出某一步互动演示的标题、说明、初始状态和讲解可以指向的元素。核对这些与该步正文、口播和图注是否一致，初始状态的数字和结论是否成立。组件代码不在这里，不要求复算组件内部的计算。发现冲突时，edits 逐字引用 widgets 字段（step-N.widget）里的原话；问题只在组件时不要改讲解。',
   '只用题设事实核查每个结论。同一对象的单位、数量、符号、先后及约束要在口播、图注、图、正文、题解各自成立，换单位须换回原单位核对；开放问题允许有根据的不同做法，不从职务等身份臆测权力、信息或经历。仅在实际存在漏教、误导、事实错误、读者无法使用或练习形式违背明确意愿时提 edits。最多 3 条，将同类修改合并。quote 从当前稿逐字摘取一小段，instruction 指出如何最小修正。若有 priorEdits，请优先核实已解决及无连带错误；实质问题已解决则 edits 为空。只返回约定 JSON。',
 ].join('\n');
 
 export const lessonAuditPrompt: ModelPrompt = {
   id: 'tutor.lesson.audit',
-  version: '30',
+  version: '31',
   template: auditGuide,
 };
 
 export const lessonTimingAuditPrompt: ModelPrompt = {
   id: 'tutor.lesson.audit.timing',
-  version: '30',
+  version: '31',
   template:
     auditGuide +
     '\n本稿对缓存旧值回填有强断言，仅检验该断言：一个读者可能取到旧值后暂停，写者提交并删除后读者仍可回填。如果原断言成立，不安排新例题。',
@@ -64,7 +66,7 @@ export const lessonTimingAuditPrompt: ModelPrompt = {
 
 export const lessonRevisionPrompt: ModelPrompt = {
   id: 'tutor.lesson.revise',
-  version: '25',
+  version: '27',
   template:
     courseGuide +
     '\n修订已生成的课。保留本次任务、正确内容和资料编号。逐项落实 edits，同时核对用到相同条件的图、口播及题解。若对比两个结果，复算差异落在哪个具体条目；未获保证的结果保留可能性，需要唯一结果时清楚给出足够的示范条件。返回完整修订稿。',

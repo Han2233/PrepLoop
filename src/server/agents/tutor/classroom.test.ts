@@ -4,6 +4,8 @@ import { createModelAdapter } from '../../ai/model';
 import { practiceFeedback, tutorReply } from './classroom';
 import type { streamChat } from '../../ai';
 import { retrievalDefaults } from '../../retrieval/retrieval-snapshot';
+import { extractWidgetConfig } from '../../../lib/lesson-widget';
+import { sampleWidgetDescription, sampleWidgetHtml } from '../../../lib/lesson-widget-sample';
 
 const question = {
   kind: 'short_answer' as const,
@@ -304,4 +306,58 @@ it('verifies relationship rules against the current case and keeps an earlier tu
     question: input.question,
     relation: { ...labels, ruleQuote: null },
   });
+});
+
+it('passes the widget description and the learner-visible widget state as data, never its code', async () => {
+  const stream = vi.fn(
+    (_request: Parameters<typeof streamChat>[0]) => new ReadableStream<string>(),
+  );
+  const widget = {
+    html: sampleWidgetHtml,
+    config: extractWidgetConfig(sampleWidgetHtml)!,
+    description: sampleWidgetDescription,
+    cues: [],
+    promptRef: 'tutor.lesson.widget@1#test',
+    model: 'fake',
+  };
+  const widgetCourse = {
+    content: {
+      title: '分批',
+      objectives: ['读结果'],
+      skillId: 'open.batch',
+      sourcePassageIds: [],
+      practice: [],
+      steps: [
+        {
+          id: 'step-1',
+          title: '调数量',
+          body: '正文',
+          narration: '看批数。',
+          sourcePassageIds: [],
+          widget,
+        },
+      ],
+    },
+    retrieval: { ...retrievalDefaults, roleId: 'open', query: '', skillIds: [], hits: [] },
+  };
+  const message = {
+    turnId: '1f0ff90a-ae05-4058-a7ec-22d039c73e30',
+    stepId: 'step-1',
+    question: '为什么现在是 4 批？',
+    widgetState: '每批 6 项时，24 项工作要分 4 批，最后一批 6 项。',
+  };
+  const adapter = createModelAdapter(new FakeLLM(), 'fake');
+  await tutorReply(ctx, widgetCourse, [], message, undefined, stream, adapter.generateStructured);
+  const request = stream.mock.calls[0]![0];
+  expect(request.prompt.template).toContain('widgetState');
+  const course = JSON.parse(request.messages[0]!.content as string).course;
+  expect(course.steps[0].widget).toEqual({
+    title: '分批处理 24 项工作',
+    description: sampleWidgetDescription,
+    initialState: '每批 5 项时，24 项工作要分 5 批，最后一批 4 项。',
+  });
+  expect(JSON.stringify(request.messages)).not.toContain('PrepLoop.register');
+  expect(JSON.parse(request.messages.at(-1)!.content as string).widgetState).toBe(
+    message.widgetState,
+  );
 });

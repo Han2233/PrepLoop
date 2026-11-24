@@ -8,6 +8,8 @@ export const chatQuestion = z.strictObject({
   stepId: lessonStepTarget.shape.stepId,
   question: z.string().trim().min(1).max(1600),
   intent: z.literal('hint').optional(),
+  /** What the step's interactive widget shows right now, as the widget itself reports it (O1-25). */
+  widgetState: z.string().trim().min(1).max(300).optional(),
 });
 export type ChatQuestion = z.infer<typeof chatQuestion>;
 export const practiceSubmission = z.strictObject({

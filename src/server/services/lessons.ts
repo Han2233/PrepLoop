@@ -17,6 +17,7 @@ import {
   transferPrompt,
 } from '../agents/tutor/judgment';
 import { sourceSelectionPrompt } from '../agents/tutor/select-sources';
+import { lessonWidgetPrompt } from '../agents/tutor/widget';
 import { findPublicLessonSources } from '../retrieval/search-knowledge-cards';
 import {
   publicLessonSourcesSchema,
@@ -273,6 +274,9 @@ export async function resolveLesson(
                 lessonAuditPrompt.version,
                 lessonTimingAuditPrompt.version,
                 lessonRevisionPrompt.version,
+                ...(inputVersion >= 4
+                  ? [lessonWidgetPrompt.version, generationParams('lesson.widget', 'json_object')]
+                  : []),
               ]),
           generationParams('lesson.audit', 'json_object'),
           generationParams('lesson.revise', 'json_object'),

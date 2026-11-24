@@ -190,7 +190,11 @@ export async function LessonContent({
         ? []
         : stageSentences(item.narration, item.focus, item.diagram && currentDiagram(item.diagram)),
       questionFirst,
-      interactive: item.diagram?.kind === 'capacity' || item.diagram?.kind === 'event_order',
+      // Operable visuals, including a generated widget (O1-25), stop autoplay after the step.
+      interactive:
+        item.diagram?.kind === 'capacity' ||
+        item.diagram?.kind === 'event_order' ||
+        Boolean(item.widget),
     };
   });
   let panel;
@@ -386,6 +390,7 @@ export async function LessonContent({
         rate={narrationRate}
         practiceEnabled={practiceEnabled}
         stageDiagram={stageDiagram}
+        stageWidget={step?.widget && !predicting ? step.widget : undefined}
         visual={
           step?.diagram && !predicting && !stageDiagram ? (
             <LessonVisual diagram={step.diagram} />

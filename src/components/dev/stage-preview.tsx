@@ -1,6 +1,13 @@
 import type { StageStep } from '@/lib/classroom-player';
 import { stageSentences } from '@/lib/narration-sentences';
 import type { FlowDiagram } from '@/lib/flow-diagram';
+import { extractWidgetConfig, type LessonWidget } from '@/lib/lesson-widget';
+import {
+  sampleWidgetCues,
+  sampleWidgetDescription,
+  sampleWidgetHtml,
+  sampleWidgetNarration,
+} from '@/lib/lesson-widget-sample';
 import { LessonReader } from '../lessons/lesson-reader';
 
 // A fictional two-step lesson for reviewing the stage layout; narration requests fail without a
@@ -46,9 +53,29 @@ const stageSteps: StageStep[] = steps.map((step, i) => ({
   sentences: stageSentences(step.narration, pointers[i], i === 0 ? flow : undefined),
 }));
 
+// A step with the fixed sample widget (O1-25), to review the sandboxed frame and narration cues.
+const widgetSteps: StageStep[] = [
+  {
+    id: 'widget-step',
+    title: '调一调每批的数量',
+    narration: sampleWidgetNarration,
+    sentences: stageSentences(sampleWidgetNarration, undefined, undefined),
+    questionFirst: false,
+    interactive: true,
+  },
+];
+const widget: LessonWidget = {
+  html: sampleWidgetHtml,
+  config: extractWidgetConfig(sampleWidgetHtml)!,
+  description: sampleWidgetDescription,
+  cues: sampleWidgetCues,
+  promptRef: 'tutor.lesson.widget@sample',
+  model: 'sample',
+};
+
 export function StagePreview() {
   return (
-    <div className="p-4 sm:p-5">
+    <div className="grid gap-8 p-4 sm:p-5">
       <LessonReader
         chapters={steps.map(({ id, title }) => ({ id, title }))}
         at={0}
@@ -69,6 +96,31 @@ export function StagePreview() {
         }
         chat={<p className="text-meta text-muted-foreground">课堂问答显示在这里。</p>}
       />
+      <WidgetStagePreview />
     </div>
+  );
+}
+
+function WidgetStagePreview() {
+  return (
+    <LessonReader
+      chapters={widgetSteps.map(({ id, title }) => ({ id, title }))}
+      at={0}
+      steps={widgetSteps}
+      target={{
+        projectId: '00000000-0000-4000-8000-000000000000',
+        lessonId: '00000000-0000-4000-8000-000000000000',
+      }}
+      rate={1}
+      practiceEnabled={false}
+      stageWidget={widget}
+      sources={null}
+      panel={
+        <p className="text-body leading-relaxed">
+          24 项工作按每批固定数量处理，批数是总数除以每批数量后向上取整，最后一批可能不满。
+        </p>
+      }
+      chat={<p className="text-meta text-muted-foreground">课堂问答显示在这里。</p>}
+    />
   );
 }

@@ -28,6 +28,7 @@ export const generationConfig = {
   'lesson.generate': { reasoningEffort: 'high', maxTokens: 24576 },
   'lesson.audit': { reasoningEffort: 'high', maxTokens: 49152 },
   'lesson.revise': { reasoningEffort: 'high', maxTokens: 24576 },
+  'lesson.widget': { reasoningEffort: 'high', maxTokens: 32768 },
   'tutor.ground': { reasoningEffort: 'high', maxTokens: 8192 },
   'tutor.chat': { reasoningEffort: 'high', maxTokens: 8192 },
   'tutor.practice': { reasoningEffort: 'low', maxTokens: 2048 },

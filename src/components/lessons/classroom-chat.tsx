@@ -74,6 +74,8 @@ export function ClassroomChat({
     if (!question || request.current) return;
     // Asking pauses the narration; continuing afterwards is the learner's choice.
     stage?.ask();
+    // The widget's own one-line report of what it shows, so the tutor can refer to it (O1-25).
+    const widgetState = stage?.widgetSummary() ?? undefined;
     const turnId =
       retry.current?.question === question ? retry.current.turnId : crypto.randomUUID();
     retry.current = { question, turnId };
@@ -87,7 +89,7 @@ export function ClassroomChat({
         {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ stepId, turnId, question, intent }),
+          body: JSON.stringify({ stepId, turnId, question, intent, widgetState }),
           signal: control.signal,
         },
       );

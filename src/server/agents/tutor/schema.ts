@@ -4,10 +4,24 @@ import { readingCheckSchema } from './reading-checks';
 import { authoredStepSchema, lessonSchema, stepSchema } from '../../../lib/lesson';
 import type { JudgmentPlan } from './judgment';
 
+/** What the lesson author asks for on the step that needs a widget (O1-25). */
+export const widgetPlanSchema = z.strictObject({
+  type: z.enum(['simulation', 'walkthrough']),
+  /** What the learner changes or steps through, and what they should see change. */
+  goal: z.string().trim().min(1).max(240),
+});
+export type WidgetPlan = z.infer<typeof widgetPlanSchema>;
+
 const draftOf = <S extends typeof stepSchema | typeof authoredStepSchema>(step: S) =>
   lessonSchema.pick({ title: true, objectives: true, practice: true }).extend({
     steps: z
-      .array(step.extend({ sourceNumbers: z.array(z.int().positive()).max(5) }))
+      .array(
+        step.extend({
+          sourceNumbers: z.array(z.int().positive()).max(5),
+          /** Asks for a separately generated HTML widget on this step (O1-25). */
+          widgetPlan: widgetPlanSchema.optional(),
+        }),
+      )
       .min(2)
       .max(6),
   });
@@ -22,11 +36,24 @@ export const openingNarrationMaxLength = 95;
 
 export function tutorSchema(sourceCount: number, experiment?: JudgmentPlan['visualExperiment']) {
   return authoredDraftSchema.superRefine((draft, ctx) => {
-    if (experiment && !draft.steps.some((s) => s.diagram?.kind === experiment)) {
+    const planned = draft.steps.filter((s) => s.widgetPlan).length;
+    if (
+      experiment &&
+      (experiment === 'widget'
+        ? planned !== 1
+        : !draft.steps.some((s) => s.diagram?.kind === experiment))
+    ) {
       ctx.addIssue({
         code: 'custom',
         path: ['steps'],
         message: 'Include the interactive visual selected in the lesson plan.',
+      });
+    }
+    if (experiment !== 'widget' && planned > 0) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['steps'],
+        message: 'Plan a widget only when the lesson plan selects one.',
       });
     }
     if (draft.steps[0] && draft.steps[0].narration.length > openingNarrationMaxLength) {

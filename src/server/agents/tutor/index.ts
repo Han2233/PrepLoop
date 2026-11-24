@@ -1,4 +1,6 @@
 import { currentDiagram, type AuthoredDiagram, type LessonDiagram } from '../../../lib/lesson';
+import type { LessonWidget } from '../../../lib/lesson-widget';
+import { widgetReviewText } from '../../domain/lesson-widget';
 import { capacityMaximum, capacityTrace, eventTrace } from '../../../lib/interactive-lesson';
 import { generateStructured } from '../../ai';
 import type { CallContext } from '../../ai/call-record';
@@ -105,6 +107,12 @@ function example(experiment?: JudgmentPlan['visualExperiment']): AuthoredLessonD
         body: '说明这一步如何用上新条件。',
         narration: '自然地说清这一步怎么判断。',
         sourceNumbers: [],
+        ...(experiment === 'widget' && {
+          widgetPlan: {
+            type: 'simulation' as const,
+            goal: '学员改变题中的一个量，看到与本步判断有关的结果跟着变化。',
+          },
+        }),
       },
     ],
     practice: [],
@@ -224,6 +232,7 @@ export async function auditLesson(
   generate = generateStructured,
   priorEdits?: LessonAudit['edits'],
   timeFocus?: JudgmentPlan['timeFocus'],
+  widget?: { index: number; widget: LessonWidget },
 ) {
   const questions = [
     ...draft.steps.flatMap((step) => (step.check ? [step.check] : [])),
@@ -244,6 +253,9 @@ export async function auditLesson(
       );
     }
   });
+  // The reviewer reads the widget's declared configuration and initial state (ADR-0026).
+  const widgetField = widget && 'step-' + (widget.index + 1) + '.widget';
+  if (widget && widgetField) draftFields.set(widgetField, widgetReviewText(widget.widget));
   questions.forEach((q, i) => {
     const prefix = 'question-' + (i + 1) + '.';
     draftFields.set(prefix + 'prompt', q.prompt);
@@ -495,6 +507,18 @@ export async function auditLesson(
           }),
           openingIdentifiers: identifiers,
           interactiveReadings,
+          ...(widget &&
+            widgetField && {
+              widgets: {
+                [widgetField]: {
+                  title: widget.widget.config.title,
+                  description: widget.widget.description,
+                  initialState: widget.widget.config.state,
+                  summary: widget.widget.config.summary,
+                  targets: widget.widget.config.targets.map((t) => t.label),
+                },
+              },
+            }),
           reviewKinds,
           fieldNames: [...draftFields.keys()],
         }),

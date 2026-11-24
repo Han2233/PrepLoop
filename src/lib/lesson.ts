@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { capacityDiagramSchema, eventOrderDiagramSchema } from './interactive-lesson';
 import { flowDiagramSchema, parseLegacyMermaid, sequenceDiagramSchema } from './flow-diagram';
+import { lessonWidgetSchema } from './lesson-widget';
 
 const text = z.string().trim().min(1);
 const short = text.max(480);
@@ -187,7 +188,14 @@ export const lessonSchema = z.strictObject({
   title: text.max(100),
   objectives: z.array(short).min(1).max(4),
   steps: z
-    .array(stepSchema.extend({ id: text, sourcePassageIds: z.array(text) }))
+    .array(
+      stepSchema.extend({
+        id: text,
+        sourcePassageIds: z.array(text),
+        /** A checked, separately generated HTML widget (O1-25); drafts never carry one. */
+        widget: lessonWidgetSchema.optional(),
+      }),
+    )
     .min(2)
     .max(6),
   practice: z.array(practiceSchema).max(4),

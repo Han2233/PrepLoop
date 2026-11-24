@@ -86,6 +86,9 @@
 | 讲解指向 | narration focus | `Lesson.steps[].focus` | 讲解词每句指向图中的一个对象：流程图节点 `id` 或时序图消息序号，不指向写 null。播放到这一句时高亮该对象，图按节点和消息的先后展开到它为止；指向无效的句子不高亮。 |
 | 讲解句 | narration sentence | `StageSentence` | 讲解词按句号、问号、叹号、分号或换行断开的一句，课堂逐句朗读和显示字幕，朗读接口用 `sentence` 序号取句。 |
 | 互动课件 | interactive lesson visual | `capacity`、`event_order` | 在课堂步骤里调每期容量或交换两个事件，由程序重新计算结果；操作可以跳过。 |
+| 互动演示组件 | lesson widget | `Lesson.steps[].widget` | 由单独一次模型调用生成的完整 HTML 页面，在沙箱 iframe 中运行，演示调参数看结果（`simulation`）或逐步演示算法、协议（`walkthrough`）。校验、审课或加载不通过时退回静态图示。 |
+| 组件需求 | widget plan | `widgetPlan` | 编课稿在一步上写的组件类型和要演示的内容，只在备课选了 `widget` 时允许，发布时去掉。 |
+| 讲解指令 | widget cue | `WidgetCue` | 讲解某一句时课堂对组件做的动作：`reveal`（显示并高亮）、`highlight`、`annotate`、`setState`。 |
 | 随堂题 | embedded question | `Lesson.steps[].check` | 穿插在讲解步骤中的单选或简答题，附参考答案和解析。课后练习存入 `Lesson.practice`。 |
 | 随堂作答 | step answer | `lesson_step_answers` | 学员在某一课程步骤的最近一次正式提交，用于回看或修改。 |
 | 短课来源 | lesson source | `LessonSource` | `skill` 记录面试前选定的岗位技能，`finding` 记录有已核验回答证据的复盘反馈。 |
@@ -146,7 +149,7 @@
 | --- | --- | --- |
 | 模型调用状态 | `succeeded`、`failed`、`cancelled` | `llm_calls.status` |
 | 计费时段 | `peak`、`off_peak` | `llm_calls.pricing_period` |
-| 模型调用用途 | `planner.prepare`、`interview.question`、`interview.follow_up`、`review.generate`、`review.verify`、`review.direct_baseline`、`lesson.generate`、`tutor.chat`、`smoke.json` | `llm_calls.purpose` 与生成参数配置 |
+| 模型调用用途 | `planner.prepare`、`interview.question`、`interview.follow_up`、`review.generate`、`review.verify`、`review.direct_baseline`、`lesson.generate`、`lesson.widget`、`tutor.chat`、`smoke.json` | `llm_calls.purpose` 与生成参数配置 |
 | `SkillObservationKind` | `resume_claim`、`jd_requirement`、`answer_evidence`（经核验的正向回答证据）、`finding`、`lesson_completed`、`retake_reviewed` | `skill_observations.kind` |
 | `MediaAssetKind` | `recording`（外部录音）、`answer_clip`（模拟面试回答音频）、`tts`（合成语音）、`document`（资料原文件） | `media_assets.kind` |
 | 回答录音状态 | `submitting`（正在提交）、`processing`（已取得任务 ID）、`ready`（已完成转写）、`failed`（转写失败） | `answer_clips.status` |
