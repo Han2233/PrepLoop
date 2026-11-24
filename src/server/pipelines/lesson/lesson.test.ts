@@ -6,7 +6,8 @@ import { loadRoleConfig } from '../../content/load-role-config';
 import { loadKnowledgeCards } from '../../content/load-knowledge-cards';
 import { draftSchema, tutorSchema } from '../../agents/tutor/schema';
 import { flowDiagramSchema } from '../../../lib/flow-diagram';
-import { diagramSchema, lessonSchema, practiceSchema } from '../../../lib/lesson';
+import { currentDiagram, diagramSchema, lessonSchema, practiceSchema } from '../../../lib/lesson';
+import { stageSentences } from '../../../lib/narration-sentences';
 import { LessonQualityError, prepareLesson, runLesson } from './index';
 
 it.each([
@@ -113,6 +114,62 @@ it('writes new diagrams as flow or sequence data while saved Mermaid drafts stay
   const draft = { title: '例子', objectives: ['说明理由'], practice: [], steps: [legacy, legacy] };
   expect(draftSchema.safeParse(draft).success).toBe(true);
   expect(tutorSchema(0).safeParse(draft).success).toBe(false);
+});
+
+it('publishes narration pointers as written and highlights only the ones that name a diagram node', async () => {
+  const role = await loadRoleConfig('backend');
+  const input = prepareLesson(role, [], 'backend.cache.invalidation', null)!;
+  const plain = await runLesson(
+    input,
+    { evalRunId: 'unit', recordCall: vi.fn() },
+    undefined,
+    createModelAdapter(new FakeLLM(), 'fake').generateStructured,
+  );
+  const [opening, ...rest] = plain.initial.output.steps;
+  expect(opening?.diagram?.kind).toBe('flow');
+  const pointed = {
+    ...plain.initial.output,
+    steps: [
+      {
+        ...opening!,
+        narration: '先看题目给的事实。再看没有画出的环节。然后看这次选择。最后说回结论。',
+        // An existing node, an unknown node, an overlong id and an object the schema cannot read.
+        focus: ['facts', 'nowhere', 'x'.repeat(40), { id: 'choice' }],
+      },
+      ...rest,
+    ],
+  };
+  const recordCall = vi.fn();
+  const { content } = await runLesson(
+    input,
+    { evalRunId: 'unit', recordCall },
+    undefined,
+    createModelAdapter(
+      new FakeLLM({
+        'lesson.generate': [{ content: JSON.stringify(pointed) }],
+        'lesson.audit': [{ content: JSON.stringify(plain.audit.output) }],
+      }),
+      'fake',
+    ).generateStructured,
+  );
+  // Malformed pointers neither block publication nor cost a schema retry.
+  expect(recordCall.mock.calls.map(([row]) => row.purpose)).toEqual([
+    'lesson.plan',
+    'lesson.generate',
+    'lesson.audit',
+  ]);
+  const step = content.steps[0]!;
+  expect(step.focus).toEqual(['facts', 'nowhere', null, null]);
+  const drawn = step.diagram && currentDiagram(step.diagram);
+  expect(stageSentences(step.narration, step.focus, drawn)).toEqual([
+    { text: '先看题目给的事实。', node: 'facts' },
+    { text: '再看没有画出的环节。' },
+    { text: '然后看这次选择。' },
+    { text: '最后说回结论。' },
+  ]);
+  // Lessons saved before O1-23 have no pointers and keep playing as before.
+  const { focus: _dropped, ...legacy } = step;
+  expect(lessonSchema.shape.steps.element.parse(legacy).focus).toBeUndefined();
 });
 
 it('checks numerical chart series against the displayed categories, unit and finite plotting bounds', () => {

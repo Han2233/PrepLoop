@@ -7,6 +7,7 @@ import { createProject } from './projects';
 import { lessonWorkspace, saveStepAnswer } from './lesson-workspace';
 import { resolveLesson } from './lessons';
 import { createNarrator } from './narration';
+import { splitSentences } from '../../lib/narration-sentences';
 
 databaseTest(
   'restores submitted choices and short answers for the owning learner and narrates saved steps',
@@ -137,5 +138,12 @@ databaseTest(
       code: 'not_found',
     });
     expect(speak).toHaveBeenCalledTimes(1);
+    // One sentence at a time, split the same way as the stage (O1-23).
+    const first = splitSentences(shared.narration)[0]!;
+    await narrate(ctx, { ...request, sentence: '0' });
+    expect(speak).toHaveBeenLastCalledWith(first, expect.anything());
+    await expect(narrate(ctx, { ...request, sentence: '40' })).rejects.toMatchObject({
+      code: 'not_found',
+    });
   },
 );

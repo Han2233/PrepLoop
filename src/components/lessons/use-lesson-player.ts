@@ -27,6 +27,8 @@ type Run = {
   /** Bumped on every release; callbacks from an older narration compare and give up. */
   gen: number;
   index: number;
+  /** Sentence of the step being spoken (O1-23). */
+  sentence: number;
   started: boolean;
   audioDone: boolean;
   /** Reading-time budget, and how much of it has passed before `since`. */
@@ -53,11 +55,15 @@ export function useLessonPlayer({
   const router = useRouter();
   const [state, dispatch] = useReducer(playerReducer, undefined, () => initialPlayer(true));
   const [phase, setPhase] = useState<AudioPhase>('none');
+  // The sentence the stage shows as spoken; kept while paused, cleared when playback stops.
+  const [sentence, setSentence] = useState<number | null>(null);
+  const startRef = useRef<(index: number, sentence?: number) => void>(() => undefined);
   const audio = useRef<HTMLAudioElement | null>(null);
   const timer = useRef<number | null>(null);
   const run = useRef<Run>({
     gen: 0,
     index: -1,
+    sentence: 0,
     started: false,
     audioDone: false,
     budget: 0,
@@ -107,9 +113,15 @@ export function useLessonPlayer({
       if (gen !== run.current.gen) return;
       const { steps, state } = latest.current;
       const index = run.current.index;
+      const following = run.current.sentence + 1;
+      if (following < (steps[index]?.sentences.length ?? 0)) {
+        startRef.current(index, following);
+        return;
+      }
       const decision = afterStep(steps, index, state.autoplay);
       release();
       if (!decision.advance) {
+        setSentence(null);
         dispatch({ type: 'stop', reason: decision.reason });
         return;
       }
@@ -144,13 +156,22 @@ export function useLessonPlayer({
   );
 
   const start = useCallback(
-    (index: number) => {
+    (index: number, at = 0) => {
       release();
       const { steps, rate } = latest.current;
       const step = steps[index];
       const blocked = stopBefore(step);
-      run.current = { ...run.current, index, started: false, audioDone: false, elapsed: 0 };
-      if (blocked || !step) {
+      run.current = {
+        ...run.current,
+        index,
+        sentence: at,
+        started: false,
+        audioDone: false,
+        elapsed: 0,
+      };
+      const line = step?.sentences[at];
+      if (blocked || !step || !line) {
+        setSentence(null);
         dispatch({ type: 'stop', reason: blocked ?? 'end' });
         return;
       }
@@ -158,12 +179,14 @@ export function useLessonPlayer({
       run.current = {
         gen,
         index,
+        sentence: at,
         started: true,
         audioDone: false,
-        budget: estimateNarrationMs(step.narration, rate),
+        budget: estimateNarrationMs(line.text, rate),
         elapsed: 0,
         since: Date.now(),
       };
+      setSentence(at);
       const player = new Audio();
       audio.current = player;
       setPhase('loading');
@@ -177,17 +200,27 @@ export function useLessonPlayer({
         settle(gen);
       };
       player.onerror = silent;
-      player.src = narrationUrl({ kind: 'lesson', ...target, stepId: step.id });
+      player.src = narrationUrl({
+        kind: 'lesson',
+        ...target,
+        stepId: step.id,
+        sentence: String(at),
+      });
       void player.play().catch(silent);
-      // Speech is synthesized on demand; asking for the next step early avoids a pause later.
-      const following = steps[index + 1];
-      if (following && !following.questionFirst)
-        void fetch(narrationUrl({ kind: 'lesson', ...target, stepId: following.id })).catch(
-          () => undefined,
-        );
+      // Speech is synthesized on demand; asking for the next sentence early avoids a pause later.
+      const nextLine = step.sentences[at + 1]
+        ? { stepId: step.id, sentence: String(at + 1) }
+        : steps[index + 1] && !steps[index + 1]!.questionFirst
+          ? { stepId: steps[index + 1]!.id, sentence: '0' }
+          : null;
+      if (nextLine)
+        void fetch(narrationUrl({ kind: 'lesson', ...target, ...nextLine })).catch(() => undefined);
     },
     [release, settle, target],
   );
+  useEffect(() => {
+    startRef.current = start;
+  }, [start]);
 
   const hold = useCallback(() => {
     const r = run.current;
@@ -240,6 +273,15 @@ export function useLessonPlayer({
     [release, router],
   );
 
+  /** Plays from one sentence of the current step, as when the learner clicks it in the transcript. */
+  const seek = useCallback(
+    (at: number) => {
+      dispatch({ type: 'play' });
+      start(latest.current.at, at);
+    },
+    [start],
+  );
+
   const setAutoplay = useCallback((on: boolean) => {
     dispatch({ type: 'autoplay', on });
     try {
@@ -257,7 +299,15 @@ export function useLessonPlayer({
       return;
     }
     release();
-    run.current = { ...run.current, index: at, started: false, audioDone: false, elapsed: 0 };
+    setSentence(null);
+    run.current = {
+      ...run.current,
+      index: at,
+      sentence: 0,
+      started: false,
+      audioDone: false,
+      elapsed: 0,
+    };
     if (latest.current.state.mode !== 'idle') dispatch({ type: 'jump' });
   }, [at, release, start]);
 
@@ -280,5 +330,5 @@ export function useLessonPlayer({
 
   useEffect(() => release, [release]);
 
-  return { state, phase, play, pause, resume, ask, go, setAutoplay };
+  return { state, phase, sentence, play, pause, resume, ask, go, seek, setAutoplay };
 }

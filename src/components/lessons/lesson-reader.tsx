@@ -17,9 +17,13 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import Link from 'next/link';
 import type { CourseTarget } from '@/lib/classroom';
 import type { StageStep, StopReason } from '@/lib/classroom-player';
+import type { FlowDiagram, SequenceDiagram } from '@/lib/flow-diagram';
+import { diagramView } from '@/lib/narration-sentences';
 import { cn } from '@/lib/utils';
 import { Button } from '../ui/button';
 import { Card } from '../ui/card';
+import { FlowFigure } from './flow-graphic';
+import { SequenceFigure } from './sequence-graphic';
 import { StageContext } from './stage-context';
 import { useLessonPlayer, type AudioPhase } from './use-lesson-player';
 
@@ -82,6 +86,7 @@ export function LessonReader({
   panel,
   sources,
   chat,
+  stageDiagram,
 }: {
   chapters: Chapter[];
   at: number;
@@ -95,6 +100,8 @@ export function LessonReader({
   panel: ReactNode;
   sources: ReactNode;
   chat?: ReactNode;
+  /** The current step's flow or sequence diagram, drawn here so narration can reveal it (O1-23). */
+  stageDiagram?: FlowDiagram | SequenceDiagram;
 }) {
   useEffect(() => {
     // Keep the diagram and practice bookmarks from the original single-page reader.
@@ -148,6 +155,24 @@ export function LessonReader({
       ? '先想一想这一步的问题，回答之后再听我讲。'
       : step.narration
     : '最后留一点时间自己练一练。';
+  // Sentence pointers reveal and highlight the diagram while narration runs; idle shows it whole.
+  const spoken = step && !step.questionFirst && mode !== 'idle' ? player.sentence : null;
+  const lines = step && !step.questionFirst && step.sentences.length > 1 ? step.sentences : null;
+  const view = stageDiagram && step ? diagramView(step.sentences, spoken, stageDiagram) : {};
+  const stageFigure =
+    stageDiagram?.kind === 'flow' ? (
+      <FlowFigure
+        diagram={stageDiagram}
+        visible={view.visibleNodes && new Set(view.visibleNodes)}
+        focus={view.focusNode}
+      />
+    ) : stageDiagram?.kind === 'sequence' ? (
+      <SequenceFigure
+        diagram={stageDiagram}
+        visible={view.visibleMessages}
+        focus={view.focusMessage}
+      />
+    ) : null;
 
   const main =
     mode === 'playing' ? (
@@ -225,13 +250,24 @@ export function LessonReader({
                     aria-live="polite"
                     className="bg-card text-foreground rounded-item text-body border-stage-border rounded-tl-sm border px-4 py-3 leading-relaxed wrap-anywhere"
                   >
-                    {subtitle}
+                    {lines && spoken !== null
+                      ? lines.map((line, i) => (
+                          <span
+                            key={i}
+                            className={
+                              i === spoken ? 'text-foreground font-medium' : 'text-muted-foreground'
+                            }
+                          >
+                            {line.text}
+                          </span>
+                        ))
+                      : subtitle}
                   </p>
                 </div>
               </div>
-              {visual ? (
+              {stageFigure || visual ? (
                 <div className="bg-card text-foreground rounded-item border-stage-border min-w-0 border p-2 sm:p-3">
-                  {visual}
+                  {stageFigure ?? visual}
                 </div>
               ) : (
                 <div className="rounded-item border-stage-border bg-stage-surface grid min-h-28 place-items-center border px-4 py-6 text-center">
@@ -391,40 +427,66 @@ export function LessonReader({
               <nav aria-label="课程目录" className="grid gap-1">
                 {chapters.map((chapter, i) => {
                   const narration = steps[i]?.narration;
+                  const sentenceList = at === i ? lines : null;
                   return (
-                    <Link
-                      key={chapter.id}
-                      href={stepUrl(chapter.id)}
-                      scroll={false}
-                      aria-current={at === i ? 'step' : undefined}
-                      className={cn(
-                        'rounded-item grid gap-1 px-3 py-2',
-                        at === i
-                          ? 'bg-primary-soft text-primary-soft-foreground'
-                          : 'hover:bg-muted',
-                      )}
-                    >
-                      <span className="text-meta flex items-baseline gap-2 font-medium">
-                        {chapter.id === 'practice' ? (
-                          <ListChecks aria-hidden className="size-4 shrink-0 self-center" />
-                        ) : (
-                          <span aria-hidden className="w-4 shrink-0 tabular-nums">
-                            {i + 1}.
+                    <div key={chapter.id} className="grid gap-1">
+                      <Link
+                        href={stepUrl(chapter.id)}
+                        scroll={false}
+                        aria-current={at === i ? 'step' : undefined}
+                        className={cn(
+                          'rounded-item grid gap-1 px-3 py-2',
+                          at === i
+                            ? 'bg-primary-soft text-primary-soft-foreground'
+                            : 'hover:bg-muted',
+                        )}
+                      >
+                        <span className="text-meta flex items-baseline gap-2 font-medium">
+                          {chapter.id === 'practice' ? (
+                            <ListChecks aria-hidden className="size-4 shrink-0 self-center" />
+                          ) : (
+                            <span aria-hidden className="w-4 shrink-0 tabular-nums">
+                              {i + 1}.
+                            </span>
+                          )}
+                          {chapter.title}
+                        </span>
+                        {(narration || steps[i]?.questionFirst) && !sentenceList && (
+                          <span
+                            className={cn(
+                              'text-caption leading-relaxed',
+                              at === i ? 'text-primary-soft-foreground' : 'text-muted-foreground',
+                            )}
+                          >
+                            {steps[i]?.questionFirst ? '先作答，再听讲解。' : narration}
                           </span>
                         )}
-                        {chapter.title}
-                      </span>
-                      {(narration || steps[i]?.questionFirst) && (
-                        <span
-                          className={cn(
-                            'text-caption leading-relaxed',
-                            at === i ? 'text-primary-soft-foreground' : 'text-muted-foreground',
-                          )}
+                      </Link>
+                      {sentenceList && (
+                        <ol
+                          aria-label="本步讲解词，点一句从这里讲"
+                          className="grid gap-0.5 px-2 pb-1"
                         >
-                          {steps[i]?.questionFirst ? '先作答，再听讲解。' : narration}
-                        </span>
+                          {sentenceList.map((line, k) => (
+                            <li key={k}>
+                              <button
+                                type="button"
+                                onClick={() => player.seek(k)}
+                                aria-current={spoken === k ? 'true' : undefined}
+                                className={cn(
+                                  'text-caption w-full rounded-lg px-2 py-1 text-left leading-relaxed',
+                                  spoken === k
+                                    ? 'bg-primary-soft text-primary-soft-foreground font-medium'
+                                    : 'text-muted-foreground hover:bg-muted',
+                                )}
+                              >
+                                {line.text}
+                              </button>
+                            </li>
+                          ))}
+                        </ol>
                       )}
-                    </Link>
+                    </div>
                   );
                 })}
               </nav>

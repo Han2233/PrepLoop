@@ -134,10 +134,26 @@ export const authoredDiagramSchema = z.discriminatedUnion('kind', [...authoredKi
 export const diagramSchema = z.discriminatedUnion('kind', [...authoredKinds, mermaid]);
 export type LessonDiagram = z.infer<typeof diagramSchema>;
 export type AuthoredDiagram = z.infer<typeof authoredDiagramSchema>;
+/**
+ * Per narration sentence, the flow node id or sequence message number it points at (O1-23).
+ * A malformed pointer only loses its highlight: it never fails the lesson or triggers a retry.
+ */
+export const narrationFocusSchema = z
+  .array(
+    z
+      .union([z.string().trim().max(24), z.int().min(1).max(99)])
+      .nullable()
+      .catch(null),
+  )
+  .max(12)
+  .optional()
+  .catch(undefined);
+export type NarrationFocus = z.infer<typeof narrationFocusSchema>;
 export const stepSchema = z.strictObject({
   title: text.max(100),
   body: text.max(2400),
   narration: text.max(1000),
+  focus: narrationFocusSchema,
   diagram: diagramSchema.optional(),
   check: practiceSchema.optional(),
 });

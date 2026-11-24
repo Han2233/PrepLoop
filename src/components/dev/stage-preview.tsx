@@ -1,16 +1,16 @@
 import type { StageStep } from '@/lib/classroom-player';
+import { stageSentences } from '@/lib/narration-sentences';
 import type { FlowDiagram } from '@/lib/flow-diagram';
-import { FlowFigure } from '../lessons/flow-graphic';
 import { LessonReader } from '../lessons/lesson-reader';
 
 // A fictional two-step lesson for reviewing the stage layout; narration requests fail without a
 // signed-in lesson, so the preview also shows the silent reading-time fallback.
-const steps: StageStep[] = [
+const steps: Omit<StageStep, 'sentences'>[] = [
   {
     id: 'step-1',
     title: '先看旧值从哪里回来',
     narration:
-      '读请求先在缓存里没找到价格，就去数据库读到了 18 元。注意它拿到旧值之后暂停了一下，这一停决定了后面会发生什么。',
+      '读请求先在缓存里没找到价格。它接着去数据库读到了 18 元。拿到旧值后它停了一下才回填缓存，这一停决定了后面会发生什么。',
     questionFirst: false,
     interactive: false,
   },
@@ -39,20 +39,27 @@ const flow: FlowDiagram = {
   caption: '旧值可能在删除之后被写回。',
 };
 
+// Each sentence points at the node it talks about, so playback reveals the diagram (O1-23).
+const pointers = [['miss', 'db', 'fill'], [null]];
+const stageSteps: StageStep[] = steps.map((step, i) => ({
+  ...step,
+  sentences: stageSentences(step.narration, pointers[i], i === 0 ? flow : undefined),
+}));
+
 export function StagePreview() {
   return (
     <div className="p-4 sm:p-5">
       <LessonReader
         chapters={steps.map(({ id, title }) => ({ id, title }))}
         at={0}
-        steps={steps}
+        steps={stageSteps}
         target={{
           projectId: '00000000-0000-4000-8000-000000000000',
           lessonId: '00000000-0000-4000-8000-000000000000',
         }}
         rate={1}
         practiceEnabled={false}
-        visual={<FlowFigure diagram={flow} />}
+        stageDiagram={flow}
         sources={null}
         panel={
           <p className="text-body leading-relaxed">

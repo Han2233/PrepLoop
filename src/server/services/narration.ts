@@ -6,6 +6,7 @@ import { readNarrationSettings } from '../db/repositories/users';
 import { AppError } from '../errors';
 import { synthesizeNarration } from '../speech/tts';
 import { readLesson } from './lessons';
+import { splitSentences } from '../../lib/narration-sentences';
 import type { ServiceContext } from './context';
 
 // Media players may request overlapping ranges of the same rendition.
@@ -48,8 +49,12 @@ export function createNarrator(synthesize = synthesizeNarration, byteLimit = 32 
     if (input.kind === 'lesson') {
       const course = await readLesson(ctx, input.projectId, input.lessonId);
       const step = course?.content.steps.find((s) => s.id === input.stepId);
-      if (!step) throw new AppError('not_found');
-      return render(ctx.ownerId, step.narration, await readNarrationSettings(ctx));
+      const text =
+        input.sentence === undefined
+          ? step?.narration
+          : step && splitSentences(step.narration)[Number(input.sentence)];
+      if (!text) throw new AppError('not_found');
+      return render(ctx.ownerId, text, await readNarrationSettings(ctx));
     }
     const [project, row] = await Promise.all([
       readProject(ctx, input.projectId),

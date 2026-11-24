@@ -15,10 +15,18 @@ const stageSteps = [
     id: 'step-1',
     title: '问题',
     narration: '先看问题。',
+    sentences: [{ text: '先看问题。' }],
     questionFirst: false,
     interactive: false,
   },
-  { id: 'step-2', title: '解释', narration: '再看解释。', questionFirst: false, interactive: true },
+  {
+    id: 'step-2',
+    title: '解释',
+    narration: '再看解释。',
+    sentences: [{ text: '再看解释。' }],
+    questionFirst: false,
+    interactive: true,
+  },
 ];
 const target = {
   projectId: '00000000-0000-4000-8000-000000000001',
@@ -124,4 +132,42 @@ it('puts the teacher, the subtitle and the controls on the stage', () => {
   expect(markup).toMatch(/id="stage-panel-chat"[^>]*hidden/);
   expect(markup).toContain('问答区');
   expect(markup).toContain('再看解释。');
+});
+
+it('shows the whole diagram before playback and lists the current step sentence by sentence', () => {
+  const sentences = [
+    { text: '先看读请求。', node: 'read' },
+    { text: '再看回填。', node: 'fill' },
+  ];
+  const markup = renderToStaticMarkup(
+    <LessonReader
+      chapters={stageSteps.map(({ id, title }) => ({ id, title }))}
+      at={0}
+      steps={[
+        { ...stageSteps[0]!, narration: '先看读请求。再看回填。', sentences },
+        stageSteps[1]!,
+      ]}
+      target={target}
+      rate={1}
+      practiceEnabled={false}
+      stageDiagram={{
+        kind: 'flow',
+        direction: 'right',
+        nodes: [
+          { id: 'read', label: '读请求未命中' },
+          { id: 'fill', label: '回填旧值' },
+        ],
+        edges: [{ from: 'read', to: 'fill' }],
+        caption: '旧值被写回。',
+      }}
+      sources={null}
+      panel={<p>正文</p>}
+    />,
+  );
+  // Reading the diagram alone still works: nothing is hidden until narration starts (ADR-0018).
+  expect(markup).toContain('读请求未命中');
+  expect(markup).toContain('回填旧值');
+  expect(markup).toContain('aria-label="本步讲解词，点一句从这里讲"');
+  expect(markup.match(/<button[^>]*>先看读请求。<\/button>/)).not.toBeNull();
+  expect(markup.match(/<button[^>]*>再看回填。<\/button>/)).not.toBeNull();
 });

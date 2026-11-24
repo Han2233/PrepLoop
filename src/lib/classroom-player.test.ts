@@ -14,6 +14,7 @@ const step = (id: string, patch: Partial<StageStep> = {}): StageStep => ({
   id,
   title: id,
   narration: '看这条记录。',
+  sentences: [{ text: '看这条记录。' }],
   questionFirst: false,
   interactive: false,
   ...patch,

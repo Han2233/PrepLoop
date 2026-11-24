@@ -1,3 +1,5 @@
+import type { StageSentence } from './narration-sentences';
+
 // The stage classroom's playback rules (O1-21). Pure, so the component only wires audio and
 // navigation to these decisions. Modelled on OpenMAIC's playback engine; see openmaic-reference.md.
 
@@ -5,6 +7,8 @@ export type StageStep = {
   id: string;
   title: string;
   narration: string;
+  /** The narration split into the sentences the stage speaks one at a time (O1-23). */
+  sentences: StageSentence[];
   /** Practice is on and the question comes before the explanation. */
   questionFirst: boolean;
   /** The step's diagram can be operated (capacity, event order). */

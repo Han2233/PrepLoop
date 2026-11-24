@@ -96,6 +96,7 @@ function example(experiment?: JudgmentPlan['visualExperiment']): AuthoredLessonD
         title: '当前要解决的问题',
         body: '用题设中的事实讲清一个容易误判的地方。',
         narration: '说一句与本题有关、听完能照做的话。',
+        ...(opening.kind === 'flow' && { focus: ['given'] }),
         sourceNumbers: [],
         diagram: opening,
       },
@@ -123,7 +124,8 @@ function offlineLesson(
       {
         title: '看清这个决定依赖的事实',
         body: explanation.slice(0, 2400),
-        narration: '从图里“题目给的事实”看过去，本次选择要能用这些事实说得通。',
+        narration: '先看图里“题目给的事实”。本次选择要能用这些事实说得通。',
+        focus: ['facts', 'choice'],
         sourceNumbers: materials.passages.length ? [1] : [],
         diagram: {
           kind: 'flow',

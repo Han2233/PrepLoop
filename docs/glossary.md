@@ -83,6 +83,8 @@
 | 课程图示 | lesson diagram | `LessonDiagram` | 课程存档中的可渲染图示，包括流程图、时序图、数值图、版式对照和互动课件。旧课的 Mermaid 源码在读取时转换成流程图或时序图。 |
 | 流程图 | flow diagram | `flow` | 节点和连线组成的关系图，节点可标人、系统、数据、队列、判断、事件或结果（`role`）。 |
 | 时序图 | sequence diagram | `sequence` | 参与者之间按顺序收发的消息，图上带消息编号。 |
+| 讲解指向 | narration focus | `Lesson.steps[].focus` | 讲解词每句指向图中的一个对象：流程图节点 `id` 或时序图消息序号，不指向写 null。播放到这一句时高亮该对象，图按节点和消息的先后展开到它为止；指向无效的句子不高亮。 |
+| 讲解句 | narration sentence | `StageSentence` | 讲解词按句号、问号、叹号、分号或换行断开的一句，课堂逐句朗读和显示字幕，朗读接口用 `sentence` 序号取句。 |
 | 互动课件 | interactive lesson visual | `capacity`、`event_order` | 在课堂步骤里调每期容量或交换两个事件，由程序重新计算结果；操作可以跳过。 |
 | 随堂题 | embedded question | `Lesson.steps[].check` | 穿插在讲解步骤中的单选或简答题，附参考答案和解析。课后练习存入 `Lesson.practice`。 |
 | 随堂作答 | step answer | `lesson_step_answers` | 学员在某一课程步骤的最近一次正式提交，用于回看或修改。 |

@@ -15,6 +15,7 @@ const courseGuide = [
   '让图承担解释。选能展现这份工作的关系：并列两种证据或选择、显示参与者之间的交接、串起动作与后果等。节点写具体的说法、事件或数量，箭头表达实际有意义的关系。差异不止一处时，可在另一步画第二幅有新信息的图。开头、对照例和口播要指向图中实际显示的中文标签，不读 A、B 等内部编号。图注说明读图所得的一项发现。',
   '第一幅图依据要看懂的东西选择 kind。需要实际读趋势、比较系列或读出数值的课，用 chart 画真折线图或柱图（chartType=line/bar）；categories 的每个位置与各 series.values 一一对应，共用 xLabel、yLabel、unit，别混用不同单位。若出现合计、均值或比率，数据与分母须能共同成立；课堂假设可补齐可复算的数字。需要比较同文不同排法或视觉层级时，用 layout_comparison 做真排版对照，两版共用 items 原文；variants 的 stack 按 order 从上到下，sidebar 将 order[0] 置于主区，其余侧列，窄屏可上下排。emphasisStyle=size/contrast/space 分别表示用大小、明暗或间距突出 emphasis 指定的文字。优先只改变影响判断的处理，便于对照。只说图里确实画出的变化，视觉注意的先后属于设计预期，不能冒称实际用户的眼动测量。数值图和版式对照都不能拿写着趋势或字号的流程框来替代。交接、因果和证据去向用 flow，参与者之间按先后收发消息用 sequence，每幅图选择最能传递该关系的一种格式。每次引用图中标签均须和真实呈现一致。',
   'flow 的 nodes 给 2–8 个节点：id 用简短英文，label 写具体的说法、事件或数量（不超过 16 个字），需要时用一行 detail 补充条件或数量；role 标出它是人（person）、系统（service）、数据或记录（store）、队列（queue）、要做的判断（decision）、事件（event）或结果（outcome），普通步骤省略。edges 只连真正有关系的两个节点，必要时用 label 写两三个字的条件（如“命中”“失败时”），可能发生或稍后才发生的用 dashed。direction 用 right 表示从左到右，节点多于 4 个或分支较多时用 down。sequence 的 participants 给 2–5 个参与者（id、label，可选 role），messages 按发生顺序写 from、to、text（不超过 30 个字），回复写 reply=true；图上会给消息编号，讲解可以说“第 3 条消息”。',
+  '有 flow 或 sequence 图的步骤写 focus：按 narration 的句子顺序（以句号、问号、叹号或分号断句），为每句写它指向的图中对象，流程图写节点 id，时序图写消息序号（如 "3"），不指向时写 null。先指再说：讲到哪个节点，那一句就指向它，学员会看到节点随讲解逐个出现。只用本步图里实际有的 id。这样的步骤讲解写 2–5 句，每句讲一件事，总长不变。其他步骤省略 focus。',
   '若改变每期能处理的数量会改变等待或拒收，选 capacity。给出每个相等时段的新到数量 arrivals、每期处理上限 capacity 和期末等候上限 queueLimit。period 用单个时段名（如“分钟”），unit 用被计数的工作。开始时无人等待，每期先汇入新到的，按先到先服务处理，剩余超过等候位才拒收，不重试。若要亲眼看两步谁先发生会改变留下的值，选 event_order，给 slots 各自的 id、label、initial，给两个可交换的 events 设置 op、label、target。set 写入 value，copy 读取 source 当时的值再写到 target。两种次序均须符合题设且产生可见差别。写题中真实动作名，复制哪项以字段为准。图注邀请试一个变化，正文或口播从默认条件的一处可复算结果讲起。互动只作讲解，允许跳过。模型只填数据，不填写计算结果或代码。若这些规则不能准确表现本课，就选合适的静态图。',
   '选图时先看本节要不要改变输入。要学员调处理容量来比较期末积压时，capacity 本身会画曲线、列出每期结果；若想对照两个处理上限，用 referenceCapacity 固定一个，capacity 设为另一个作为滑块起点，两条曲线共用同一列 arrivals。用同一时段作为所有数量的单位，题面中给的秒率与不同批次间隔先换成每期能处理的数量。静态 chart 用于读取一组既有测量。若要改变两个独立动作的先后并看到值怎样变，event_order 可重放完整两遍。第一步就给与本节判断相符的操作或图。',
   '开口先用听众平时会用的话说出眼前出现什么、什么跟着变。若专业名称对眼前这句话有用，就在同一句紧挨着说出它具体指什么。开场出现几个需要解释的缩写、参数或行话时，保留当下的一个，其余移到后一步再讲。人名和产品名可以直接说。图里若有一串时点、键名或记录编号，口播只念区分这一步所需的那个；其余用“刚写完”“保存之前”这样的实际动作讲清。',
@@ -27,7 +28,7 @@ export const personalLessonVersion = '2';
 
 export const lessonPrompt: ModelPrompt = {
   id: 'tutor.lesson',
-  version: '28',
+  version: '29',
   template: courseGuide,
 };
 
@@ -63,7 +64,7 @@ export const lessonTimingAuditPrompt: ModelPrompt = {
 
 export const lessonRevisionPrompt: ModelPrompt = {
   id: 'tutor.lesson.revise',
-  version: '24',
+  version: '25',
   template:
     courseGuide +
     '\n修订已生成的课。保留本次任务、正确内容和资料编号。逐项落实 edits，同时核对用到相同条件的图、口播及题解。若对比两个结果，复算差异落在哪个具体条目；未获保证的结果保留可能性，需要唯一结果时清楚给出足够的示范条件。返回完整修订稿。',

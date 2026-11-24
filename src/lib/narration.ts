@@ -28,7 +28,14 @@ export type NarrationResult = { saved?: NarrationSettings; error?: string };
 export const previewText = '如果 Redis 缓存失效，大量请求同时打到 MySQL，你会如何保护数据库？';
 export const narrationRequest = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('preview'), voice: narrationVoice, speed: narrationSpeed }),
-  lessonStepTarget.extend({ kind: z.literal('lesson') }),
+  lessonStepTarget.extend({
+    kind: z.literal('lesson'),
+    /** One sentence of the step narration (O1-23), split by `splitSentences`. */
+    sentence: z
+      .string()
+      .regex(/^(0|[1-9]\d?)$/)
+      .optional(),
+  }),
   interviewIds.extend({ kind: z.literal('question'), seq: z.string().regex(/^[1-9]\d{0,3}$/) }),
 ]);
 export type NarrationRequest = z.infer<typeof narrationRequest>;

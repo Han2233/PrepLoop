@@ -17,7 +17,8 @@ import { ReviewNotes } from '@/components/lessons/review-notes';
 import { LessonGenerationProgress } from '@/components/lessons/lesson-generation-progress';
 import { Card } from '@/components/ui/card';
 import { reviewPath } from '@/lib/review-detail';
-import type { Lesson, LessonSource, ReviewNote } from '@/lib/lesson';
+import { currentDiagram, type Lesson, type LessonSource, type ReviewNote } from '@/lib/lesson';
+import { stageSentences } from '@/lib/narration-sentences';
 import type { StageStep } from '@/lib/classroom-player';
 import { lessonFailureCopy, lessonFailureKind } from '@/lib/lesson-failure';
 import type { lessonWorkspace } from '@/server/services/lesson-workspace';
@@ -167,6 +168,10 @@ export async function LessonContent({
   const answered = canShowSolution(attempts) || (attempts.length === 0 && answer !== undefined);
   const predicting = Boolean(practiceEnabled && step?.check && !answered && !explain);
   const courseTarget = { projectId, lessonId };
+  // Flow and sequence diagrams are drawn on the stage so the narration can reveal them (O1-23).
+  const shownDiagram = step?.diagram && !predicting ? currentDiagram(step.diagram) : undefined;
+  const stageDiagram =
+    shownDiagram?.kind === 'flow' || shownDiagram?.kind === 'sequence' ? shownDiagram : undefined;
   // The stage narrates explanation steps; a question that comes first holds its narration back.
   const stageSteps: StageStep[] = content.steps.map((item) => {
     const itemAttempts = view.stepAttempts[item.id] ?? [];
@@ -181,6 +186,9 @@ export async function LessonContent({
       title: item.title,
       // A hidden explanation stays on the server until the learner answers or reveals it.
       narration: questionFirst ? '' : item.narration,
+      sentences: questionFirst
+        ? []
+        : stageSentences(item.narration, item.focus, item.diagram && currentDiagram(item.diagram)),
       questionFirst,
       interactive: item.diagram?.kind === 'capacity' || item.diagram?.kind === 'event_order',
     };
@@ -377,7 +385,12 @@ export async function LessonContent({
         target={courseTarget}
         rate={narrationRate}
         practiceEnabled={practiceEnabled}
-        visual={step?.diagram && !predicting ? <LessonVisual diagram={step.diagram} /> : undefined}
+        stageDiagram={stageDiagram}
+        visual={
+          step?.diagram && !predicting && !stageDiagram ? (
+            <LessonVisual diagram={step.diagram} />
+          ) : undefined
+        }
         panel={panel}
         chat={
           <ClassroomChat
