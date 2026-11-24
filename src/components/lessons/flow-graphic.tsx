@@ -173,25 +173,28 @@ export function FlowFigure({
 }) {
   const wide = pickFlowDirection(diagram, diagram.direction, available);
   const narrow = pickFlowDirection(diagram, 'down', 340, { nodeWidth: phoneNodeWidth });
+  // Variants switch on the space the figure gets (a container query), not on the viewport.
   return (
-    <LessonDiagramFigure width={layoutFlow(diagram, wide).width} caption={diagram.caption}>
-      <FlowGraphic
-        diagram={diagram}
-        direction={wide}
-        label={diagram.caption}
-        visible={visible}
-        focus={focus}
-        className="hidden py-3 sm:block"
-      />
-      <FlowGraphic
-        diagram={diagram}
-        direction={narrow}
-        nodeWidth={phoneNodeWidth}
-        label={diagram.caption}
-        visible={visible}
-        focus={focus}
-        className="py-3 sm:hidden"
-      />
-    </LessonDiagramFigure>
+    <div className="@container min-w-0">
+      <LessonDiagramFigure width={layoutFlow(diagram, wide).width} caption={diagram.caption}>
+        <FlowGraphic
+          diagram={diagram}
+          direction={wide}
+          label={diagram.caption}
+          visible={visible}
+          focus={focus}
+          className="hidden py-3 @2xl:block"
+        />
+        <FlowGraphic
+          diagram={diagram}
+          direction={narrow}
+          nodeWidth={phoneNodeWidth}
+          label={diagram.caption}
+          visible={visible}
+          focus={focus}
+          className="py-3 @2xl:hidden"
+        />
+      </LessonDiagramFigure>
+    </div>
   );
 }

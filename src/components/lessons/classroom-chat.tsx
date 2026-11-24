@@ -15,6 +15,7 @@ import { sendsOnEnter } from '@/lib/enter-to-send';
 import { isPersonalKeyErrorCode, personalKeyErrorMessage } from '@/lib/deepseek-key';
 import { Button } from '../ui/button';
 import { Card } from '../ui/card';
+import { useStage } from './stage-context';
 
 async function consumeReply(response: Response, receive: (event: ChatEvent) => void) {
   if (!response.ok) {
@@ -58,6 +59,7 @@ export function ClassroomChat({
   hintFor?: string;
 }) {
   const router = useRouter();
+  const stage = useStage();
   const [local, setLocal] = useState<ClassroomMessage[]>([]);
   const [draft, setDraft] = useState('');
   const [streaming, setStreaming] = useState<string | null>(null);
@@ -70,6 +72,8 @@ export function ClassroomChat({
 
   async function send(question: string, intent?: 'hint') {
     if (!question || request.current) return;
+    // Asking pauses the narration; continuing afterwards is the learner's choice.
+    stage?.ask();
     const turnId =
       retry.current?.question === question ? retry.current.turnId : crypto.randomUUID();
     retry.current = { question, turnId };

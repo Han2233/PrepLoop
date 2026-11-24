@@ -1,8 +1,29 @@
 import { renderToStaticMarkup } from 'react-dom/server';
-import { expect, it } from 'vitest';
+import type * as navigation from 'next/navigation';
+import { expect, it, vi } from 'vitest';
 import { LessonReader } from './lesson-reader';
 import { presentQuestion } from './question-presentation';
 import { StepQuestion } from './step-question';
+
+vi.mock('next/navigation', async (original) => ({
+  ...(await original<typeof navigation>()),
+  useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }),
+}));
+
+const stageSteps = [
+  {
+    id: 'step-1',
+    title: '问题',
+    narration: '先看问题。',
+    questionFirst: false,
+    interactive: false,
+  },
+  { id: 'step-2', title: '解释', narration: '再看解释。', questionFirst: false, interactive: true },
+];
+const target = {
+  projectId: '00000000-0000-4000-8000-000000000001',
+  lessonId: '00000000-0000-4000-8000-000000000002',
+};
 
 const prompt = {
   kind: 'short_answer' as const,
@@ -44,6 +65,9 @@ it('renders the requested step with reloadable links and its previously submitte
     <LessonReader
       chapters={chapters}
       at={1}
+      steps={stageSteps}
+      target={target}
+      rate={1}
       practiceEnabled
       diagramStepId="step-2"
       sources={null}
@@ -70,4 +94,34 @@ it('renders the requested step with reloadable links and its previously submitte
   expect(markup).toContain('?step=step-1#lesson-step');
   expect(markup).toContain('?step=practice#lesson-step');
   expect(markup).toContain('?step=step-2&amp;explain=1#lesson-diagram');
+});
+
+it('puts the teacher, the subtitle and the controls on the stage', () => {
+  const markup = renderToStaticMarkup(
+    <LessonReader
+      chapters={stageSteps.map(({ id, title }) => ({ id, title }))}
+      at={0}
+      steps={stageSteps}
+      target={target}
+      rate={1}
+      practiceEnabled={false}
+      visual={<svg aria-label="图示" />}
+      sources={null}
+      panel={<p>正文</p>}
+      chat={<p>问答区</p>}
+    />,
+  );
+  expect(markup).toContain('aria-label="课堂舞台"');
+  expect(markup).toContain('老师 · 第 1 步 / 共 2 步 · 问题');
+  expect(markup).toContain('先看问题。');
+  expect(markup).toContain('开始讲解');
+  expect(markup).toContain('重听本步');
+  expect(markup).toContain('aria-pressed="true"');
+  expect(markup).toContain('自动翻页');
+  expect(markup).toContain('空格键播放或暂停');
+  expect(markup).toContain('role="tablist"');
+  // The chat stays mounted behind its tab so an answer in progress is not cut off.
+  expect(markup).toMatch(/id="stage-panel-chat"[^>]*hidden/);
+  expect(markup).toContain('问答区');
+  expect(markup).toContain('再看解释。');
 });

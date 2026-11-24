@@ -65,8 +65,8 @@ it('draws flow diagrams from data, with a top-down copy for phones', () => {
     })!,
   );
   expect(html.match(/<svg[^>]*role="img"/g)).toHaveLength(2);
-  expect(html).toContain('hidden py-3 sm:block');
-  expect(html).toContain('py-3 sm:hidden');
+  expect(html).toContain('hidden py-3 @2xl:block');
+  expect(html).toContain('py-3 @2xl:hidden');
   expect(html).toContain('从数据库读到 18 元');
   expect(html).toContain('发生在删除之后');
   expect(html).toContain('暂停后');

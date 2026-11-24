@@ -2,7 +2,7 @@
 
 适用于 `src/app/` 与 `src/components/` 中的所有界面代码。风格经 O1-20 从三个方向的可交互原型中选定（[改版方向原型](https://claude.ai/artifact/QKTSPrqCGZmyborrmciZy3)，需要权限）：**全站采用“明亮引导”方向；课堂和模拟面试另用“舞台”做法**。原来的“清爽工具”风格已按 [ADR-0024](decisions/0024-visual-refresh-and-stage-classroom.md) 放开并替换。
 
-> **舞台：** 舞台式课堂（O1-21）和模拟面试（O1-24）使用原型中“舞台”方向的做法：页面顶部一块深色舞台区，显示老师或面试官头像（文字缩写，不用插图）和说话状态，当前播放的内容用醒目的强调色。舞台的颜色沿用本方向的靛蓝，舞台变量在 O1-21 中按第 2 节的规则新增（浅色、深色都要给值）。其他页面不用舞台。
+> **舞台：** 舞台式课堂（O1-21）和模拟面试（O1-24）使用原型中“舞台”方向的做法：页面顶部一块深色舞台区，显示老师或面试官头像（文字缩写，不用插图）和说话状态，当前播放的内容用醒目的强调色。舞台的颜色沿用本方向的靛蓝，变量见第 2 节（O1-21 新增）；说话时头像外圈用 `motion-safe:animate-speaking`，音频条用 `motion-safe:animate-audio-bar`。舞台上的图示放在 `bg-card` 底板上。其他页面不用舞台。
 >
 > **浏览器走查：** 用 `next dev --hostname 127.0.0.1` 启动开发服务器，用无头 Chromium 或 Edge 截图检查桌面、390px 宽度和深色模式。浏览器加上 `--remote-debugging-address=127.0.0.1 --disable-background-networking --disable-features=MediaRouter,DialMediaRouteProvider,CastMediaRouteProvider`，避免触发 macOS 的本地网络权限。在离线模式（`AI_PROVIDER=fake`）下同时运行 `pnpm worker`，注册测试账号即可走完整流程，但离线复盘不会保留反馈，反馈卡片的样式要在 `/dev/ui` 上看。
 
@@ -70,6 +70,11 @@
 | `--speaker-interviewer` | `#71717A` | `#6B6B76` | 时间轴：面试官发言段 |
 | `--speaker-candidate` | `#6366F1` | `#8179FF` | 时间轴：候选人发言段 |
 | `--marker` | `#F59E0B` | `#F59E0B` | 时间轴：反馈位置（选中时改用 `--primary`） |
+| `--stage` / `--stage-solid` | 渐变 `#1D1B45 → #26226A → #2E2A7E` / `#1F1C4A` | 渐变 `#0E0D24 → #15133A → #1B1850` / `#121030` | 舞台底色：`bg-stage-gradient`；舞台上的主按钮文字用 `text-stage` |
+| `--stage-foreground` / `--stage-muted` | `#F4F3FF` / `#C3C0EA` | `#EEEDFF` / `#B4B1DE` | 舞台上的文字 |
+| `--stage-surface` / `--stage-surface-hover` / `--stage-border` | 白色 8% / 15% / 16% | 白色 6% / 12% / 13% | 舞台上的次要按钮、开关和分隔 |
+| `--live` | `#A5B4FC` | `#A49DFF` | 正在讲解：头像外圈、音频条、“自动翻页”开关 |
+| `--avatar` / `--avatar-foreground` | 渐变 `#6D5CF6 → #3B6CF0` / `#FFFFFF` | 渐变 `#6A58F2 → #3563E0` / `#FFFFFF` | 老师、面试官的文字头像：`bg-avatar` |
 
 ### 2.2 字号
 
@@ -167,6 +172,8 @@
 | `TranscriptView` | `components/review/` | 转写文字，支持定位到发言 |
 | `AudioTimeline` | `components/review/` | 播放器 + 说话人轨道 + 标记 + 播放头 |
 | `JobProgress` | `components/common/` | 后台任务步骤与状态 |
+| `LessonReader` | `components/lessons/` | 舞台式课堂：老师头像与字幕、图示底板、播放控制、讲解词与问答侧栏；播放规则在 `lib/classroom-player.ts`，音频与键盘在 `use-lesson-player.ts` |
+| `FlowFigure`、`SequenceFigure` | `components/lessons/` | 流程图、时序图（ADR-0027），按容器宽度切换横排、竖排和手机窄版 |
 | `PageHeader` | `components/common/` | 页面标题区：上方的项目名或返回链接、h1、说明、版本等信息、右侧操作 |
 | `EmptyState`、`ErrorState`、`LoadingState` | `components/common/` | 空、错、加载状态（加载为页面标题和首张卡片的骨架） |
 

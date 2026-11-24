@@ -12,13 +12,13 @@ import { CompleteCourse, CoursePractice } from '@/components/lessons/course-prac
 import { ClassroomChat } from '@/components/lessons/classroom-chat';
 import { presentQuestion } from '@/components/lessons/question-presentation';
 import { StepQuestion } from '@/components/lessons/step-question';
-import { StepNarration } from '@/components/lessons/step-narration';
 import { StartLesson } from '@/components/lessons/start-lesson';
 import { ReviewNotes } from '@/components/lessons/review-notes';
 import { LessonGenerationProgress } from '@/components/lessons/lesson-generation-progress';
 import { Card } from '@/components/ui/card';
 import { reviewPath } from '@/lib/review-detail';
-import type { Lesson, LessonSource, LessonStepTarget, ReviewNote } from '@/lib/lesson';
+import type { Lesson, LessonSource, ReviewNote } from '@/lib/lesson';
+import type { StageStep } from '@/lib/classroom-player';
 import { lessonFailureCopy, lessonFailureKind } from '@/lib/lesson-failure';
 import type { lessonWorkspace } from '@/server/services/lesson-workspace';
 import { completeAction, practiceAction, submitLessonAnswer } from './actions';
@@ -88,20 +88,17 @@ export function LessonGenerationStatus({
 
 function StepExplanation({
   step,
-  target,
   sourceNumbers,
   previousVisual,
   notes,
 }: {
   step: Lesson['steps'][number];
-  target: LessonStepTarget;
   sourceNumbers: number[];
   previousVisual?: { number: number; diagram: NonNullable<Lesson['steps'][number]['diagram']> };
   notes: ReviewNote[];
 }) {
   return (
     <section aria-label="本步讲解" className="grid min-w-0 gap-3">
-      {step.diagram && <LessonVisual diagram={step.diagram} />}
       {previousVisual && (
         <details className="grid min-w-0">
           <summary className="text-meta text-primary-soft-foreground w-fit cursor-pointer py-1 font-medium">
@@ -112,16 +109,6 @@ function StepExplanation({
           </div>
         </details>
       )}
-      <div className="flex flex-wrap items-start gap-3">
-        <StepNarration target={target} />
-        <details className="group text-meta min-w-0 flex-1">
-          <summary className="text-muted-foreground hover:text-foreground flex min-h-8 w-fit cursor-pointer list-none items-center gap-1.5 font-medium">
-            讲解词
-            <ChevronDown aria-hidden className="size-4 group-open:rotate-180" />
-          </summary>
-          <p className="mt-2 leading-relaxed whitespace-pre-line">{step.narration}</p>
-        </details>
-      </div>
       <p className="text-body leading-relaxed whitespace-pre-line">{step.body}</p>
       <ReviewNotes notes={notes} />
       {sourceNumbers.length > 0 && (
@@ -144,12 +131,14 @@ export async function LessonContent({
   explain,
   practiceAnswer,
   practiceEnabled,
+  narrationRate = 1,
   view,
 }: ViewProps & {
   selected?: string | string[];
   explain: boolean;
   practiceAnswer?: string | string[];
   practiceEnabled: boolean;
+  narrationRate?: number;
   view: Extract<Workspace, { kind: 'ready' }>;
 }) {
   const { content, retrieval, source } = view.course;
@@ -178,6 +167,24 @@ export async function LessonContent({
   const answered = canShowSolution(attempts) || (attempts.length === 0 && answer !== undefined);
   const predicting = Boolean(practiceEnabled && step?.check && !answered && !explain);
   const courseTarget = { projectId, lessonId };
+  // The stage narrates explanation steps; a question that comes first holds its narration back.
+  const stageSteps: StageStep[] = content.steps.map((item) => {
+    const itemAttempts = view.stepAttempts[item.id] ?? [];
+    const itemAnswered =
+      canShowSolution(itemAttempts) ||
+      (itemAttempts.length === 0 && view.answers[item.id] !== undefined);
+    const questionFirst = Boolean(
+      practiceEnabled && item.check && !itemAnswered && !(item.id === step?.id && explain),
+    );
+    return {
+      id: item.id,
+      title: item.title,
+      // A hidden explanation stays on the server until the learner answers or reveals it.
+      narration: questionFirst ? '' : item.narration,
+      questionFirst,
+      interactive: item.diagram?.kind === 'capacity' || item.diagram?.kind === 'event_order',
+    };
+  });
   let panel;
   if (step) {
     const target = { projectId, lessonId, stepId: step.id };
@@ -208,7 +215,6 @@ export async function LessonContent({
                   }
                 : undefined
             }
-            target={target}
             notes={reviewNotes.filter((note) => note.stepId === step.id)}
             sourceNumbers={sources
               .filter((s) => step.sourcePassageIds.includes(s.passageId))
@@ -251,7 +257,7 @@ export async function LessonContent({
     );
   }
   return (
-    <article className="mx-auto grid w-full max-w-[1060px] min-w-0 gap-4 wrap-anywhere">
+    <article className="mx-auto grid w-full max-w-[1180px] min-w-0 gap-4 wrap-anywhere">
       <header className="grid max-w-[720px] gap-2">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <Origin projectId={projectId} source={source} />
@@ -367,7 +373,11 @@ export async function LessonContent({
       <LessonReader
         chapters={chapters}
         at={at}
+        steps={stageSteps}
+        target={courseTarget}
+        rate={narrationRate}
         practiceEnabled={practiceEnabled}
+        visual={step?.diagram && !predicting ? <LessonVisual diagram={step.diagram} /> : undefined}
         panel={panel}
         chat={
           <ClassroomChat

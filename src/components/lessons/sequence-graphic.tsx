@@ -178,22 +178,24 @@ export function SequenceFigure({
   focus?: number;
 }) {
   return (
-    <LessonDiagramFigure width={layoutSequence(diagram).width} caption={diagram.caption}>
-      <SequenceGraphic
-        diagram={diagram}
-        label={diagram.caption}
-        visible={visible}
-        focus={focus}
-        className="hidden py-3 sm:block"
-      />
-      <SequenceGraphic
-        diagram={diagram}
-        label={diagram.caption}
-        visible={visible}
-        focus={focus}
-        compact
-        className="py-3 sm:hidden"
-      />
-    </LessonDiagramFigure>
+    <div className="@container min-w-0">
+      <LessonDiagramFigure width={layoutSequence(diagram).width} caption={diagram.caption}>
+        <SequenceGraphic
+          diagram={diagram}
+          label={diagram.caption}
+          visible={visible}
+          focus={focus}
+          className="hidden py-3 @2xl:block"
+        />
+        <SequenceGraphic
+          diagram={diagram}
+          label={diagram.caption}
+          visible={visible}
+          focus={focus}
+          compact
+          className="py-3 @2xl:hidden"
+        />
+      </LessonDiagramFigure>
+    </div>
   );
 }

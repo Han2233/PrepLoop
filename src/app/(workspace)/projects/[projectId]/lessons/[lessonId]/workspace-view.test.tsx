@@ -166,7 +166,10 @@ it('opens a lesson in reading mode with its diagram, narration and explanation u
   expect(html).toContain('aria-checked="false"');
   expect(html).toContain(step.diagram.caption);
   expect(html.indexOf('<figure')).toBeLessThan(html.indexOf(step.body));
-  expect(html).toContain('朗读本步');
+  expect(html).toContain('aria-label="课堂舞台"');
+  expect(html).toContain('开始讲解');
+  expect(html).toContain(step.narration);
+  expect(html.indexOf(step.narration)).toBeLessThan(html.indexOf('<figure'));
   expect(html).toContain(step.body);
   expect(html).not.toContain(question.prompt);
   expect(html).not.toContain('给我一点提示');
@@ -219,7 +222,8 @@ it('shows the saved route exercise and the prediction before prose, audio or ans
   expect(html).not.toContain(question.answer);
   expect(html).not.toContain(step.body);
   expect(html).not.toContain(step.narration);
-  expect(html).not.toContain('朗读本步');
+  expect(html).toContain('先想一想这一步的问题');
+  expect(html).toContain('先作答，再听讲解。');
 });
 
 it.each([{ answered: true }, { explain: true }])(
@@ -229,7 +233,7 @@ it.each([{ answered: true }, { explain: true }])(
     expect(html).toContain(course.content.target.criteria[0]);
     expect(html).toContain(question.answer);
     expect(html).toContain(step.body);
-    expect(html).toContain('朗读本步');
+    expect(html).toContain(step.narration);
     expect(html).not.toContain('给我一点提示');
   },
 );

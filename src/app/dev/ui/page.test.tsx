@@ -1,7 +1,13 @@
 import { renderToStaticMarkup } from 'react-dom/server';
+import type * as navigation from 'next/navigation';
 import { afterEach, expect, it, vi } from 'vitest';
 import * as environment from '@/server/env';
 import UiGalleryPage from './page';
+
+vi.mock('next/navigation', async (original) => ({
+  ...(await original<typeof navigation>()),
+  useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }),
+}));
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -19,6 +25,7 @@ it('renders the gallery groups in both themes and labels the fictional first ans
     '技能状态与回答证据',
     '复盘反馈',
     '课程图示',
+    '课堂舞台',
     '基础控件',
     '页面状态',
   ]) {

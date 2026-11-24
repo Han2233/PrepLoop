@@ -5,6 +5,7 @@ import {
   Layers,
   Moon,
   PanelsTopLeft,
+  Presentation,
   SlidersHorizontal,
   Sun,
   TextQuote,
@@ -16,6 +17,7 @@ import type { ReactNode } from 'react';
 import { Brand } from '@/components/common/brand';
 import { ControlsPreview } from '@/components/dev/controls-preview';
 import { DiagramPreview } from '@/components/dev/diagram-preview';
+import { StagePreview } from '@/components/dev/stage-preview';
 import { ReviewPreview } from '@/components/dev/review-preview';
 import { StatePreview } from '@/components/dev/state-preview';
 import { SurfacePreview } from '@/components/dev/surface-preview';
@@ -39,6 +41,7 @@ const sections = [
   },
   { id: 'feedback', title: '复盘反馈', icon: TextQuote, content: <ReviewPreview /> },
   { id: 'diagrams', title: '课程图示', icon: Workflow, content: <DiagramPreview /> },
+  { id: 'stage', title: '课堂舞台', icon: Presentation, content: <StagePreview /> },
   { id: 'controls', title: '基础控件', icon: SlidersHorizontal, content: <ControlsPreview /> },
   { id: 'states', title: '页面状态', icon: PanelsTopLeft, content: <StatePreview /> },
 ] as const;
