@@ -2,6 +2,10 @@
 
 适用于 `src/app/` 与 `src/components/` 中的所有界面代码。风格经组员从三个方向的 demo 中选定（[风格 demo](https://claude.ai/artifact/HCd4hm3zKHWqC9ceEK6CAs)，需要权限）：**整体采用“清爽工具”风格，圆角采用“温和学习”的大圆角，深色模式采用“深色专注”的配色**。
 
+> **2026-11-23 起：** 按 [ADR-0024](decisions/0024-visual-refresh-and-stage-classroom.md)，第 1 节原则 1–2、第 2.5 节，以及第 10 节中的视觉禁止项（渐变、阴影、装饰、颜色只表达语义、不显示分数和进度类元素）不再是硬性规则。O1-20 选定新方向后会重写本文。在那之前，第 2 节的变量值仍是现行样式，ADR-0024 列出的保留约束继续有效。
+>
+> **浏览器走查：** 用 `next dev --hostname 127.0.0.1` 启动开发服务器，用无头 Chromium 或 Edge 截图检查桌面、390px 宽度和深色模式。浏览器加上 `--remote-debugging-address=127.0.0.1 --disable-background-networking --disable-features=MediaRouter,DialMediaRouteProvider,CastMediaRouteProvider`，避免触发 macOS 的本地网络权限。在离线模式（`AI_PROVIDER=fake`）下注册测试账号即可走完整流程，但离线复盘不会保留反馈，反馈卡片的样式要在 `/dev/ui` 上看。
+
 设计变量定义在 [`src/app/globals.css`](../src/app/globals.css)。新增或修改变量时，必须同时给出浅色和深色值，并更新本文第 2 节。
 
 ## 1 风格定位与原则
