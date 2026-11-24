@@ -162,7 +162,42 @@ it('keeps HTTP errors private and disables SDK retries', async () => {
   expect(rows[0]).toMatchObject({
     providerStatus: 503,
     errorCode: 'provider_error',
+    providerErrorType: 'api',
     costUsd: null,
   });
+  expect(JSON.stringify(rows)).not.toContain('private-error-sentinel');
+});
+
+it('records an identifier for connection, timeout and API failures without their messages', async () => {
+  const reset = new TypeError('fetch failed private-error-sentinel', {
+    cause: { code: 'ECONNRESET', message: 'private-error-sentinel' },
+  });
+  const fetcher = vi
+    .fn<typeof fetch>()
+    .mockRejectedValueOnce(reset)
+    .mockRejectedValueOnce(new Error('request timed out private-error-sentinel'))
+    .mockResolvedValueOnce(
+      Response.json(
+        { error: { message: 'private-error-sentinel', type: 'server_error' } },
+        { status: 503 },
+      ),
+    )
+    .mockResolvedValueOnce(
+      Response.json(
+        { error: { message: 'private', type: 'private-error-sentinel' } },
+        { status: 500 },
+      ),
+    );
+  const { input, rows, model } = setup(fetcher);
+  for (let i = 0; i < 4; i++)
+    await expect(model.generateStructured(input)).rejects.toMatchObject({
+      code: 'provider_error',
+    });
+  expect(rows.map((row) => [row.providerStatus, row.providerErrorType])).toEqual([
+    [null, 'connection.ECONNRESET'],
+    [null, 'timeout'],
+    [503, 'api.server_error'],
+    [500, 'api'],
+  ]);
   expect(JSON.stringify(rows)).not.toContain('private-error-sentinel');
 });

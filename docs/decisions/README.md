@@ -43,3 +43,4 @@
 | [0021](0021-personal-interview-materials.md) | 私人面经整理与按学习目标选用 | 已接受 |
 | [0022](0022-lesson-source-selection.md) | 按本课判断从公开岗位库选教学资料 | 已接受 |
 | [0023](0023-personal-deepseek-keys.md) | 网站按登录账户使用个人 DeepSeek API Key | 已接受 |
+| [0025](0025-publish-lessons-with-review-notes.md) | 已讲到全部路线要求的短课带审课备注发布 | 已接受 |

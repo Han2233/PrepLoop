@@ -57,10 +57,40 @@ export class ModelCallError extends Error {
   constructor(
     readonly code: CallErrorCode,
     readonly httpStatus: number | null = null,
+    /** Diagnostic identifier such as `timeout` or `connection.ECONNRESET`; never a message. */
+    readonly providerErrorType: string | null = null,
   ) {
     super('Model call failed (' + code + ').');
     this.name = 'ModelCallError';
   }
+}
+
+const identifier = /^[A-Za-z][A-Za-z0-9_]{0,47}$/;
+
+/** Keeps only an identifier-shaped value, so messages and response bodies never reach records. */
+export function errorIdentifier(value: unknown) {
+  return typeof value === 'string' && identifier.test(value) ? value : null;
+}
+
+/** The first system error code (e.g. ECONNRESET, UND_ERR_SOCKET) along an error's cause chain. */
+export function errorCauseCode(error: unknown) {
+  let current = error;
+  for (let depth = 0; depth < 4 && current !== null && typeof current === 'object'; depth++) {
+    const code = 'code' in current ? errorIdentifier(current.code) : null;
+    if (code && /^[A-Z][A-Z0-9_]+$/.test(code)) return code;
+    current = 'cause' in current ? current.cause : null;
+  }
+  return null;
+}
+
+export function providerErrorType(kind: string, detail?: string | null) {
+  return detail ? kind + '.' + detail : kind;
+}
+
+/** Describes an unclassified failure by its built-in error name and system code. */
+export function describeError(error: unknown) {
+  const name = error instanceof Error ? (errorIdentifier(error.name) ?? 'Error') : typeof error;
+  return providerErrorType(name, errorCauseCode(error));
 }
 
 export interface CallRecord extends TokenUsage {
@@ -82,6 +112,7 @@ export interface CallRecord extends TokenUsage {
   status: 'succeeded' | 'failed' | 'cancelled';
   errorCode: CallErrorCode | null;
   providerStatus: number | null;
+  providerErrorType: string | null;
   relatedType: string | null;
   relatedId: string | null;
 }

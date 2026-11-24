@@ -5,6 +5,8 @@ import { ModelCallError } from './types';
 export interface FakeReply extends ModelFrame {
   chunks?: readonly ModelFrame[];
   fail?: boolean;
+  /** Diagnostic identifier recorded for a scripted failure. */
+  errorType?: string;
 }
 export type FakeScripts = Partial<Record<LlmPurpose, readonly FakeReply[]>>;
 const offlineUsage = {
@@ -33,7 +35,8 @@ export class FakeLLM implements ModelTransport {
           : (request.exampleJson ?? '这是离线模拟回复。'),
       };
     const reply = script.shift();
-    if (!reply || reply.fail) throw new ModelCallError('provider_error');
+    if (!reply || reply.fail)
+      throw new ModelCallError('provider_error', null, reply?.errorType ?? null);
     return reply;
   }
 

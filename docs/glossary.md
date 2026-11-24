@@ -86,6 +86,7 @@
 | 随堂作答 | step answer | `lesson_step_answers` | 学员在某一课程步骤的最近一次正式提交，用于回看或修改。 |
 | 短课来源 | lesson source | `LessonSource` | `skill` 记录面试前选定的岗位技能，`finding` 记录有已核验回答证据的复盘反馈。 |
 | 短课 | lesson | `lessons` | 分步图文讲解，可朗读；练习可选，整课可以无题。 |
+| 审课备注 | review note | `Lesson.reviewNotes` | 已讲到全部路线要求的短课发布时保留的审课剩余意见，含引用原文、修改意见和所在步骤。 |
 | 课程步骤 | lesson step | `LessonStep` | |
 | 前一节已发布短课 | preceding published lesson | `previousLesson` | 备课时固定的紧邻前一节版本，可以回看那节课的原文。 |
 | 本课的独立判断 | independent judgment | `independentJudgment` | 希望学员能够根据哪些证据做什么决定，课程即使没有题也可以示范这一判断。 |

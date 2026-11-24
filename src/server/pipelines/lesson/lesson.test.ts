@@ -7,7 +7,7 @@ import { loadKnowledgeCards } from '../../content/load-knowledge-cards';
 import { lessonDiagramRenderer } from '../../domain/lesson-diagram';
 import { draftSchema, tutorSchema } from '../../agents/tutor/schema';
 import { diagramSchema, lessonSchema, practiceSchema } from '../../../lib/lesson';
-import { prepareLesson, runLesson } from './index';
+import { LessonQualityError, prepareLesson, runLesson } from './index';
 
 it.each([
   ['backend', 'backend.cache.invalidation'],
@@ -532,4 +532,138 @@ it('withholds a choice when the blind reviewer independently selects a different
     }
     expect(resumed.content).toEqual(outcome.content);
   }
+});
+
+it('publishes the most revised draft that covers every criterion and keeps remaining comments as notes', async () => {
+  const role = await loadRoleConfig('backend');
+  const input = prepareLesson(role, [], 'backend.cache.invalidation', null)!;
+  const ctx = { evalRunId: 'unit', recordCall: vi.fn() };
+  const full = await runLesson(
+    input,
+    ctx,
+    undefined,
+    createModelAdapter(new FakeLLM(), 'fake').generateStructured,
+  );
+  const draft = full.initial.output;
+  const second = draft.steps[1]!;
+  const commented = {
+    ...full.audit.output,
+    edits: [
+      { quote: second.body.slice(0, 8), instruction: '补充删除缓存前已读到旧值的读请求。' },
+      { quote: draft.title, instruction: '标题说清本课的对象。' },
+    ],
+  };
+  const missing = {
+    ...commented,
+    checks: full.audit.output.checks.map((check) => ({ ...check, task: null })),
+  };
+  const recording = vi.fn();
+  const checkpoints: string[] = [];
+  const result = await runLesson(
+    input,
+    { ...ctx, recordCall: recording },
+    undefined,
+    createModelAdapter(
+      new FakeLLM({
+        'lesson.audit': [commented, commented, missing].map((audit) => ({
+          content: JSON.stringify(audit),
+        })),
+      }),
+      'fake',
+    ).generateStructured,
+    undefined,
+    async (step, state) => {
+      jobProgressSchema.parse({ step, state });
+      checkpoints.push(step);
+    },
+  );
+  expect(recording.mock.calls.map(([r]) => r.purpose)).toEqual([
+    'lesson.plan',
+    'lesson.generate',
+    'lesson.audit',
+    'lesson.revise',
+    'lesson.audit',
+    'lesson.revise',
+    'lesson.audit',
+  ]);
+  expect(checkpoints).not.toContain('review_failed');
+  // The last draft dropped a criterion, so the first revision is published with its own notes.
+  expect(result.finalAudit.call.invocationId).toBe(result.revisions[0]!.audit!.call.invocationId);
+  expect(result.content.reviewNotes).toEqual([
+    { stepId: 'step-2', ...commented.edits[0] },
+    commented.edits[1],
+  ]);
+  expect(lessonSchema.parse(result.content)).toEqual(result.content);
+  const resumed = await runLesson(
+    input,
+    ctx,
+    undefined,
+    createModelAdapter(
+      new FakeLLM({ 'lesson.generate': [], 'lesson.audit': [], 'lesson.revise': [] }),
+      'fake',
+    ).generateStructured,
+    {
+      plan: result.plan,
+      initial: result.initial,
+      audit: result.audit,
+      revisions: result.revisions,
+    },
+  );
+  expect(resumed.content).toEqual(result.content);
+
+  await expect(
+    runLesson(
+      input,
+      ctx,
+      undefined,
+      createModelAdapter(
+        new FakeLLM({
+          'lesson.audit': Array.from({ length: 3 }, () => ({ content: JSON.stringify(missing) })),
+        }),
+        'fake',
+      ).generateStructured,
+    ),
+  ).rejects.toBeInstanceOf(LessonQualityError);
+});
+
+it('withholds an optional question that remaining audit comments dispute', async () => {
+  const role = await loadRoleConfig('backend');
+  const input = prepareLesson(role, [], 'backend.cache.invalidation', null)!;
+  const ctx = { evalRunId: 'unit', recordCall: vi.fn() };
+  const plain = await runLesson(
+    input,
+    ctx,
+    undefined,
+    createModelAdapter(new FakeLLM(), 'fake').generateStructured,
+  );
+  const q = {
+    kind: 'short_answer' as const,
+    prompt: '另一份材料有冲突记录，你先核实哪里？',
+    answer: '先核实写入时间。',
+    explanation: '按写入时间判断先后。',
+  };
+  const plan = {
+    ...plain.plan!.output,
+    variation: { changedEvidence: '出现冲突记录。', differentDecision: '应先验证来源。' },
+  };
+  const draft = { ...plain.initial.output, practice: [q] };
+  const audit = {
+    ...plain.audit.output,
+    edits: [{ quote: q.answer, instruction: '参考答案缺少写入成功的前提。' }],
+  };
+  const transport = new FakeLLM({
+    'lesson.plan': [{ content: JSON.stringify(plan) }],
+    'lesson.generate': [{ content: JSON.stringify(draft) }],
+    'lesson.audit': Array.from({ length: 3 }, () => ({ content: JSON.stringify(audit) })),
+    'lesson.transfer': [],
+  });
+  const result = await runLesson(
+    input,
+    ctx,
+    undefined,
+    createModelAdapter(transport, 'fake').generateStructured,
+  );
+  expect(result.content.practice).toEqual([]);
+  expect(result.content.reviewNotes).toBeUndefined();
+  expect(result.transfer).toBeUndefined();
 });

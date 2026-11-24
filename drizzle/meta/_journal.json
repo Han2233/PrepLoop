@@ -183,6 +183,13 @@
       "when": 1795345804510,
       "tag": "0025_personal_deepseek_keys",
       "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1795448528614,
+      "tag": "0026_llm_call_error_type",
+      "breakpoints": true
     }
   ]
 }

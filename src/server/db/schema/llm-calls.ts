@@ -44,6 +44,7 @@ export const llmCalls = pgTable(
     status: text({ enum: ['succeeded', 'failed', 'cancelled'] }).notNull(),
     errorCode: text().$type<CallRecord['errorCode']>(),
     providerStatus: integer(),
+    providerErrorType: text(),
     relatedType: text(),
     relatedId: text(),
   },

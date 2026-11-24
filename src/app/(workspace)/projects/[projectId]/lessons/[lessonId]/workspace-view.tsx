@@ -14,9 +14,11 @@ import { presentQuestion } from '@/components/lessons/question-presentation';
 import { StepQuestion } from '@/components/lessons/step-question';
 import { StepNarration } from '@/components/lessons/step-narration';
 import { StartLesson } from '@/components/lessons/start-lesson';
+import { ReviewNotes } from '@/components/lessons/review-notes';
 import { Card } from '@/components/ui/card';
 import { reviewPath } from '@/lib/review-detail';
-import type { Lesson, LessonSource, LessonStepTarget } from '@/lib/lesson';
+import type { Lesson, LessonSource, LessonStepTarget, ReviewNote } from '@/lib/lesson';
+import { lessonFailureCopy, lessonFailureKind } from '@/lib/lesson-failure';
 import type { lessonWorkspace } from '@/server/services/lesson-workspace';
 import { completeAction, practiceAction, submitLessonAnswer } from './actions';
 
@@ -46,7 +48,10 @@ export function LessonGenerationStatus({
   projectId: string;
   view: Extract<Workspace, { kind: 'job' }>;
 }) {
-  const retry = <StartLesson projectId={projectId} source={view.source} label="重新生成" />;
+  const failure = lessonFailureCopy[lessonFailureKind(view.error)];
+  const retry = (label: string) => (
+    <StartLesson projectId={projectId} source={view.source} label={label} />
+  );
   return (
     <Card className="mx-auto grid w-full max-w-[720px] gap-4">
       <Origin projectId={projectId} source={view.source} />
@@ -54,21 +59,17 @@ export function LessonGenerationStatus({
       {view.status === 'failed' ? (
         <JobProgress
           status="failed"
-          step="短课生成失败"
+          step={failure.step}
           errorCode={view.error}
-          reason={
-            view.error === 'lesson_inputs_changed'
-              ? '课程资料已更新，请重新生成。'
-              : '这次没有生成完整的短课，请重新生成。'
-          }
-          action={retry}
+          reason={failure.reason}
+          action={retry(failure.action)}
         />
       ) : (
         <>
           <JobProgress
             status={view.status}
             step={view.status === 'cancelled' ? '短课生成已取消' : '正在准备讲解和图示'}
-            action={view.status === 'cancelled' && retry}
+            action={view.status === 'cancelled' && retry('继续生成')}
           />
           {view.status !== 'cancelled' && <RefreshWhilePending />}
         </>
@@ -82,11 +83,13 @@ function StepExplanation({
   target,
   sourceNumbers,
   previousVisual,
+  notes,
 }: {
   step: Lesson['steps'][number];
   target: LessonStepTarget;
   sourceNumbers: number[];
   previousVisual?: { number: number; diagram: NonNullable<Lesson['steps'][number]['diagram']> };
+  notes: ReviewNote[];
 }) {
   return (
     <section aria-label="本步讲解" className="grid min-w-0 gap-3">
@@ -112,6 +115,7 @@ function StepExplanation({
         </details>
       </div>
       <p className="text-body leading-relaxed whitespace-pre-line">{step.body}</p>
+      <ReviewNotes notes={notes} />
       {sourceNumbers.length > 0 && (
         <div className="text-caption text-muted-foreground flex flex-wrap gap-3">
           {sourceNumbers.map((number) => (
@@ -145,6 +149,7 @@ export async function LessonContent({
     .map((hit, i) => ({ ...hit, number: i + 1 }))
     .filter((hit) => content.sourcePassageIds.includes(hit.passageId));
   const hasPractice = content.practice.length > 0;
+  const reviewNotes = content.reviewNotes ?? [];
   const hasQuestions = hasPractice || content.steps.some((item) => item.check);
   const chapters = [
     ...content.steps.map(({ id, title }) => ({ id, title })),
@@ -196,6 +201,7 @@ export async function LessonContent({
                 : undefined
             }
             target={target}
+            notes={reviewNotes.filter((note) => note.stepId === step.id)}
             sourceNumbers={sources
               .filter((s) => step.sourcePassageIds.includes(s.passageId))
               .map((s) => s.number)}
@@ -348,6 +354,7 @@ export async function LessonContent({
             </details>
           )
         )}
+        {!predicting && <ReviewNotes notes={reviewNotes.filter((note) => !note.stepId)} />}
       </header>
       <LessonReader
         chapters={chapters}

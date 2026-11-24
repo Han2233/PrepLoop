@@ -1,6 +1,14 @@
 import OpenAI from 'openai';
 import { z } from 'zod';
-import { ModelCallError, type ModelFrame, type ModelRequest, type ModelTransport } from './types';
+import {
+  errorCauseCode,
+  errorIdentifier,
+  ModelCallError,
+  providerErrorType,
+  type ModelFrame,
+  type ModelRequest,
+  type ModelTransport,
+} from './types';
 
 const count = z.int().nonnegative().nullish();
 const wireUsage = z
@@ -49,6 +57,26 @@ function body(request: ModelRequest) {
   };
 }
 
+/** SDK classes do not set `name`, so map them here to identifiers that survive into call records. */
+function providerFailure(error: unknown) {
+  if (error instanceof ModelCallError || error instanceof OpenAI.APIUserAbortError) return error;
+  if (error instanceof OpenAI.APIConnectionTimeoutError)
+    return new ModelCallError('provider_error', null, 'timeout');
+  if (error instanceof OpenAI.APIConnectionError)
+    return new ModelCallError(
+      'provider_error',
+      null,
+      providerErrorType('connection', errorCauseCode(error.cause)),
+    );
+  if (error instanceof OpenAI.APIError)
+    return new ModelCallError(
+      'provider_error',
+      error.status ?? null,
+      providerErrorType('api', errorIdentifier(error.type) ?? errorIdentifier(error.code)),
+    );
+  return error;
+}
+
 export class DeepSeekTransport implements ModelTransport {
   readonly provider = 'deepseek';
   private readonly client: OpenAI;
@@ -68,10 +96,14 @@ export class DeepSeekTransport implements ModelTransport {
   }
 
   async complete(request: ModelRequest, signal?: AbortSignal): Promise<ModelFrame> {
-    const raw = await this.client.chat.completions.create(
-      { ...body(request), stream: false },
-      request.purpose.startsWith('lesson.') ? { signal, timeout: 300_000 } : { signal },
-    );
+    const raw = await this.client.chat.completions
+      .create(
+        { ...body(request), stream: false },
+        request.purpose.startsWith('lesson.') ? { signal, timeout: 300_000 } : { signal },
+      )
+      .catch((error: unknown) => {
+        throw providerFailure(error);
+      });
     const value = completion.safeParse(raw);
     if (!value.success) throw new ModelCallError('invalid_response');
     const choice = value.data.choices[0];
@@ -83,23 +115,27 @@ export class DeepSeekTransport implements ModelTransport {
   }
 
   async *stream(request: ModelRequest, signal: AbortSignal): AsyncIterable<ModelFrame> {
-    const chunks = await this.client.chat.completions.create(
-      {
-        ...body(request),
-        stream: true,
-        stream_options: { include_usage: true },
-      },
-      { signal },
-    );
-    for await (const raw of chunks) {
-      const value = chunk.safeParse(raw);
-      if (!value.success) throw new ModelCallError('invalid_response');
-      const choice = value.data.choices[0];
-      yield {
-        ...metadata(value.data),
-        content: choice?.delta.content,
-        finishReason: choice?.finish_reason,
-      };
+    try {
+      const chunks = await this.client.chat.completions.create(
+        {
+          ...body(request),
+          stream: true,
+          stream_options: { include_usage: true },
+        },
+        { signal },
+      );
+      for await (const raw of chunks) {
+        const value = chunk.safeParse(raw);
+        if (!value.success) throw new ModelCallError('invalid_response');
+        const choice = value.data.choices[0];
+        yield {
+          ...metadata(value.data),
+          content: choice?.delta.content,
+          finishReason: choice?.finish_reason,
+        };
+      }
+    } catch (error) {
+      throw providerFailure(error);
     }
   }
 }

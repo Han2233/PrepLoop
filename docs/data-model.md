@@ -91,7 +91,7 @@
 | 表 | 关键字段 | 说明 |
 | --- | --- | --- |
 | `learning_tasks` | `owner_id`, `project_id`, `skill_id`, `origin`(`checklist`/`finding`), `origin_finding_id?`, `activity`(`learn`/`re_answer`/`supply_facts`/`clarify`), `status`, `retake_interview_id?` | 复盘发布时每条有后续行动的反馈生成一个 `pending` 任务，保存 `instruction`。短课通过 `lessons.learning_task_id` 回查这项任务。 |
-| `lessons` | `owner_id`, `project_id`, `skill_id`, `learning_task_id?`, `source`, `role_config_version`, `content`, `retrieval`, `prompt_ref`, `model`, `idempotency_key` | 完成时写入，ID 与后台任务相同。任务状态由 `jobs` 保存。来源为技能或复盘反馈，来源任务的复合外键核对账户与项目。JSON 正文包含每步和整课引用的段落 ID、可选题和讲解。图示保存关系图或可校验的数值系列、版式数据。无题课程的课后练习数组为空。路线来源的新课在 `content.target` 保存原练习 exercise 和评价点 criteria，老课与复盘来源允许没有该字段。`retrieval` 保存当时的检索快照。账户内幂等键唯一。 |
+| `lessons` | `owner_id`, `project_id`, `skill_id`, `learning_task_id?`, `source`, `role_config_version`, `content`, `retrieval`, `prompt_ref`, `model`, `idempotency_key` | 完成时写入，ID 与后台任务相同。任务状态由 `jobs` 保存。来源为技能或复盘反馈，来源任务的复合外键核对账户与项目。JSON 正文包含每步和整课引用的段落 ID、可选题和讲解。图示保存关系图或可校验的数值系列、版式数据。无题课程的课后练习数组为空。路线来源的新课在 `content.target` 保存原练习 exercise 和评价点 criteria，老课与复盘来源允许没有该字段。`retrieval` 保存当时的检索快照。评价要点都已讲到但仍有审课意见时，`content.reviewNotes` 保存剩余意见的引用原文、修改意见和所在步骤 ID。账户内幂等键唯一。 |
 | `lesson_step_answers` | `owner_id`, `lesson_id`, `step_id`, `response` | 每位学员在每个有随堂题的步骤保留最近一次提交。复合外键限制课程归属，重复提交更新同一行。选择题须匹配原有选项，简答题须有正文。 |
 | `lesson_messages` | `owner_id`, `lesson_id`, `turn_id`, `step_id`, `role`, `content`, `cited_passage_ids text[]`, `created_at` | 一轮问答共享 turn ID，用户问题与助教完整回答一次写入。引用按课程快照校验。以账户、课程、轮次和角色为主键。 |
 | `practice_attempts` | `owner_id`, `lesson_id`, `attempt_id`, `item_index`, `step_id?`, `previous_attempt_id?`, `response`, `is_correct?`, `retry_suggested`, `feedback`, `created_at` | 记录随堂与课后尝试。随堂记录保存步骤 ID 和下标；课后记录按练习下标定位。新提交追加一行，重放相同请求可复用。重试须关联同账号、同课程、同题且曾返回提示的尝试。旧记录的步骤与前次标识为空，按原课后记录读取。 |
@@ -114,11 +114,11 @@
 | 表 | 关键字段 | 说明 |
 | --- | --- | --- |
 | `jobs` | `owner_id`, `type`, `status`, `step`, `payload jsonb`, `state jsonb`, `idempotency_key`, `attempts`, `max_attempts`, `run_after`, `locked_by`, `claim_token`, `heartbeat_at`, `last_error` | `(type, idempotency_key)` 唯一。入队时由服务端将会话用户 ID 加到业务幂等键前，同一用户重复提交返回第一次的任务。 |
-| `llm_calls` | `owner_id?`, `eval_run_id?`, `invocation_id`, `attempt`, `provider`, `purpose`, `requested_model`, `response_model?`, `system_fingerprint?`, `params jsonb`, `prompt_ref`, 四项 token 用量、`cost_usd?`、`pricing_period?`、`price_version?`、`latency_ms`、`called_at`、`status`、`finish_reason?`、`error_code?`、`provider_status?`、`related_type?`、`related_id?` | 每次实际尝试一行，`(invocation_id, attempt)` 唯一，所属用户和运行 ID 恰有一个。用户按 `(owner_id, called_at)` 汇总。 |
+| `llm_calls` | `owner_id?`, `eval_run_id?`, `invocation_id`, `attempt`, `provider`, `purpose`, `requested_model`, `response_model?`, `system_fingerprint?`, `params jsonb`, `prompt_ref`, 四项 token 用量、`cost_usd?`、`pricing_period?`、`price_version?`、`latency_ms`、`called_at`、`status`、`finish_reason?`、`error_code?`、`provider_status?`、`provider_error_type?`、`related_type?`、`related_id?` | 每次实际尝试一行，`(invocation_id, attempt)` 唯一，所属用户和运行 ID 恰有一个。用户按 `(owner_id, called_at)` 汇总。 |
 
 任务的 `payload` 保存初始输入，`step` 和 `state` 一起保存下一步和恢复所需的 JSON 对象。只有运行中的任务持有 `locked_by` 和 `heartbeat_at`。每次认领分配新的 `claim_token`。等待用户时保留本次令牌用于确认，其他非运行状态清空令牌。数据库约束检查这些字段与状态的一致性。每阶段的认领次数保存在 `attempts`，默认最多 3 次，用户确认继续后新阶段从 0 开始计数。`last_error` 保存稳定的应用错误码。
 
-用量字段是 `cache_hit_input_tokens`、`cache_miss_input_tokens`、`output_tokens` 和 `reasoning_tokens`。缺失值保留为 `NULL`。费用按请求开始时的美元费率估算并保存至九位小数，离线模拟费用为零。汇总同时返回已知费用和费用未知的调用数。失败及取消记录只保存分类和可用的服务端状态码。
+用量字段是 `cache_hit_input_tokens`、`cache_miss_input_tokens`、`output_tokens` 和 `reasoning_tokens`。缺失值保留为 `NULL`。费用按请求开始时的美元费率估算并保存至九位小数，离线模拟费用为零。汇总同时返回已知费用和费用未知的调用数。失败及取消记录只保存分类、可用的服务端状态码和服务错误类型 `provider_error_type`（如 `timeout`、`connection.ECONNRESET`、`api.server_error`），不保存错误消息或响应正文。
 
 评测运行记录以文件形式保存在 `eval/runs/`（见 evaluation-protocol.md），不入库，便于随代码版本一起提交和重放。
 

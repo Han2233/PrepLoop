@@ -6,6 +6,7 @@ import type { ServiceContext } from '../services/context';
 import type { LlmPurpose } from './config';
 import { estimateCostUsd, priceVersion, pricingPeriod } from './pricing';
 import {
+  describeError,
   ModelCallError,
   unknownUsage,
   type CallRecord,
@@ -52,6 +53,7 @@ export function newAttempt(
     status: 'succeeded',
     errorCode: null,
     providerStatus: null,
+    providerErrorType: null,
     relatedType: ctx.related?.type ?? null,
     relatedId: ctx.related?.id ?? null,
   };
@@ -78,6 +80,7 @@ export async function finishAttempt(ctx: CallContext, row: CallRecord, error?: M
     row.status = error.code === 'cancelled' ? 'cancelled' : 'failed';
     row.errorCode = error.code;
     row.providerStatus = error.httpStatus;
+    row.providerErrorType = error.providerErrorType;
   }
   if ('ownerId' in ctx) await recordOwnerCall(ctx, row);
   else await ctx.recordCall({ ...row, evalRunId: ctx.evalRunId });
@@ -88,7 +91,11 @@ export function callError(error: unknown, signal?: AbortSignal) {
   if (signal?.aborted) return new ModelCallError('cancelled');
   if (error instanceof ModelCallError) return error;
   const http = httpError.safeParse(error);
-  return new ModelCallError('provider_error', http.success ? http.data.status : null);
+  return new ModelCallError(
+    'provider_error',
+    http.success ? http.data.status : null,
+    describeError(error),
+  );
 }
 
 export function accountCallError(ctx: CallContext, error: ModelCallError) {

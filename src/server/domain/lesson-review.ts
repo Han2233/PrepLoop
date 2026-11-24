@@ -1,0 +1,76 @@
+import type { LessonDiagram, PracticeItem, ReviewNote } from '../../lib/lesson';
+import { maxReviewNotes } from '../../lib/lesson';
+
+interface CriterionCheck {
+  task: string | null;
+}
+interface ReviewEdit {
+  quote: string;
+  instruction: string;
+}
+interface ReviewedDraft {
+  title: string;
+  objectives: readonly string[];
+  steps: readonly {
+    title: string;
+    body: string;
+    narration: string;
+    diagram?: LessonDiagram;
+    check?: PracticeItem;
+  }[];
+  practice: readonly PracticeItem[];
+}
+
+/** Every route criterion was located in a default teaching step. */
+export function criteriaCovered(audit: { checks: readonly CriterionCheck[] }) {
+  return audit.checks.every((check) => check.task !== null);
+}
+
+/**
+ * After the revision budget is spent, pick the most revised draft whose own audit located every
+ * criterion. Returns -1 when no reviewed draft qualifies.
+ */
+export function publishableDraftIndex(
+  audits: readonly ({ checks: readonly CriterionCheck[] } | undefined)[],
+) {
+  return audits.findLastIndex((audit) => audit !== undefined && criteriaCovered(audit));
+}
+
+function questionText(question: PracticeItem) {
+  return [
+    question.prompt,
+    question.answer,
+    question.explanation,
+    ...(question.kind === 'single_choice' ? question.options : []),
+  ];
+}
+
+function diagramText(diagram: LessonDiagram | undefined) {
+  if (!diagram) return [];
+  return [diagram.caption, diagram.kind === 'mermaid' ? diagram.code : JSON.stringify(diagram)];
+}
+
+/**
+ * Attach the remaining audit comments to the step whose text they quote. A comment on an optional
+ * question withholds that practice instead of publishing a disputed answer.
+ */
+export function locateReviewNotes(draft: ReviewedDraft, edits: readonly ReviewEdit[]) {
+  const questions = [
+    ...draft.steps.flatMap((step) => (step.check ? [step.check] : [])),
+    ...draft.practice,
+  ];
+  const quotes = (texts: readonly string[], quote: string) =>
+    texts.some((text) => text.includes(quote));
+  let practiceDisputed = false;
+  const notes: ReviewNote[] = [];
+  for (const { quote, instruction } of edits) {
+    const onQuestion = questions.some((question) => quotes(questionText(question), quote));
+    practiceDisputed ||= onQuestion;
+    const index = draft.steps.findIndex((step) =>
+      quotes([step.title, step.body, step.narration, ...diagramText(step.diagram)], quote),
+    );
+    if (index >= 0) notes.push({ stepId: 'step-' + (index + 1), quote, instruction });
+    else if (!onQuestion) notes.push({ quote, instruction });
+  }
+  return { notes: notes.slice(0, maxReviewNotes), practiceDisputed };
+}

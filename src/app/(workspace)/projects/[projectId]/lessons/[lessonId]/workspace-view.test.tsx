@@ -5,7 +5,8 @@ import { StepQuestion } from '@/components/lessons/step-question';
 import { CoursePractice } from '@/components/lessons/course-practice';
 import { ClassroomChat } from '@/components/lessons/classroom-chat';
 import type { ClassroomMessage } from '@/lib/classroom';
-import { LessonContent } from './workspace-view';
+import type { Lesson } from '@/lib/lesson';
+import { LessonContent, LessonGenerationStatus } from './workspace-view';
 
 vi.mock('@/components/lessons/step-question', { spy: true });
 vi.mock('@/components/lessons/course-practice', { spy: true });
@@ -100,11 +101,13 @@ async function readPage(
     practiceEnabled = false,
     noQuestions = false,
     retry = false,
+    reviewNotes = undefined as Lesson['reviewNotes'],
   } = {},
   chat: ClassroomMessage[] = [],
 ) {
   const content = {
     ...course.content,
+    reviewNotes,
     target: legacy ? undefined : course.content.target,
     steps: noQuestions
       ? course.content.steps.map((s) => ({ ...s, check: undefined }))
@@ -249,4 +252,44 @@ it('sends reference answers to the practice client only for the item deliberatel
   expect(props[1]?.solution?.answer).toBe(course.content.practice[1]!.answer);
   expect(html).not.toContain(question.answer);
   expect(html).toContain(course.content.practice[1]!.answer);
+});
+
+it('shows remaining audit notes at the quoted step and lesson-level notes in the header', async () => {
+  const reviewNotes = [
+    { stepId: 'step-1', quote: '已确认的预约记录', instruction: '说明确认记录由谁维护。' },
+    { stepId: 'step-2', quote: '另约时段', instruction: '补充等候客户不同意时怎么办。' },
+    { quote: '预约判断', instruction: '标题说清要判断的对象。' },
+  ];
+  const html = await readPage({ reviewNotes });
+  expect(html).toContain('审课备注（1）');
+  expect(html).toContain('说明确认记录由谁维护。');
+  expect(html).toContain('标题说清要判断的对象。');
+  expect(html).not.toContain('补充等候客户不同意时怎么办。');
+  expect(html.indexOf('标题说清要判断的对象。')).toBeLessThan(html.indexOf(step.body));
+  expect(html.indexOf(step.body)).toBeLessThan(html.indexOf('说明确认记录由谁维护。'));
+  const plain = await readPage();
+  expect(plain).not.toContain('审课备注');
+});
+
+async function readStatus(error: string) {
+  const stream = await renderToReadableStream(
+    <LessonGenerationStatus
+      projectId={course.projectId}
+      view={{ kind: 'job', status: 'failed', error, source: course.source }}
+    />,
+  );
+  await stream.allReady;
+  return new Response(stream).text();
+}
+
+it('tells a quality review apart from an interrupted service call', async () => {
+  const quality = await readStatus('lesson_quality_review');
+  expect(quality).toContain('审课未通过');
+  expect(quality).toContain('从新的初稿开始');
+  expect(quality).toContain('重新生成');
+  const service = await readStatus('lesson_provider_error');
+  expect(service).toContain('生成中断');
+  expect(service).toContain('已完成的步骤都已保存');
+  expect(service).toContain('继续生成');
+  expect(service).not.toContain('审课');
 });

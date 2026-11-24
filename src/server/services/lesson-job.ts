@@ -6,6 +6,7 @@ import { AppError } from '../errors';
 import { JobFailure } from '../jobs/types';
 import type { JobHandler } from '../jobs/worker';
 import {
+  hasPublishableReview,
   LessonQualityError,
   lessonProgressSchema,
   planCheckpointSchema,
@@ -36,11 +37,16 @@ export function createLessonHandler(generate?: typeof generateStructured): JobHa
         ? resolved.sourceHash === parsed.data.sourceHash
         : resolved.basis === basis;
       if (!inputsMatch) throw new JobFailure('lesson_inputs_changed', false);
+      const reviewed =
+        job.step === 'review_failed' ? lessonProgressSchema.safeParse(job.state) : undefined;
       const resumed = ['auditing', 'revising', 'publishing', 'checking_practice'].includes(job.step)
         ? lessonProgressSchema.parse(job.state)
-        : job.step === 'generating' && job.state.plan
-          ? planCheckpointSchema.parse(job.state)
-          : undefined;
+        : // A course rejected before notes were publishable resumes when its criteria were covered.
+          reviewed?.success && hasPublishableReview(reviewed.data)
+          ? reviewed.data
+          : job.step === 'generating' && job.state.plan
+            ? planCheckpointSchema.parse(job.state)
+            : undefined;
       if (!resumed) await checkpoint({ step: 'generating', state: {} });
       const {
         content,

@@ -415,3 +415,161 @@ databaseTest(
     expect(await requestLesson(ctx, projectId, source)).toBe(id);
   },
 );
+
+databaseTest(
+  'publishes a covered course with audit notes, including one rejected before this rule',
+  async ({ db }) => {
+    const [owner] = await db
+      .insert(users)
+      .values({ email: 'notes@example.test', displayName: 'notes' })
+      .returning({ ownerId: users.id });
+    const ctx = { db, ...owner! };
+    const { id: projectId } = await createProject(ctx, randomUUID(), {
+      title: '练习',
+      roleId: 'backend',
+    });
+    const source = { kind: 'skill', skillId: 'backend.cache.invalidation' } as const;
+    const run = (fake: FakeLLM) =>
+      runNextJob(
+        db,
+        'notes',
+        registerJobHandlers([
+          [lessonJobType, createLessonHandler(createModelAdapter(fake, 'fake').generateStructured)],
+        ]),
+      );
+    const { input } = await resolveLesson(ctx, projectId, source);
+    const audit = (draftTitle: string, task: string | null) => ({
+      delivery: { condition: null, spoken: null },
+      reading: { opening: [], comparison: null },
+      timeCheck: null,
+      checks: input.materials.criteria.map((_, i) => ({
+        criterion: i + 1,
+        task,
+        evidence: '第一步用写库和删缓存的先后说明。',
+      })),
+      edits: [{ quote: draftTitle, instruction: '补充删除缓存前已读到旧值的读请求。' }],
+    });
+
+    // A course rejected under the previous rule is published on retry from its saved drafts.
+    const rejectedId = await requestLesson(ctx, projectId, source);
+    await run(new FakeLLM({ 'lesson.audit': [{ content: '{}' }, { content: '{}' }] }));
+    const [paused] = await db.select().from(jobs).where(eq(jobs.id, rejectedId));
+    const title = lessonProgressSchema.parse(paused!.state).initial.output.title;
+    await db
+      .update(jobs)
+      .set({ runAfter: new Date(0) })
+      .where(eq(jobs.id, rejectedId));
+    await run(
+      new FakeLLM({
+        'lesson.audit': Array.from({ length: 3 }, () => ({
+          content: JSON.stringify(audit(title, null)),
+        })),
+      }),
+    );
+    const [rejected] = await db.select().from(jobs).where(eq(jobs.id, rejectedId));
+    expect(rejected).toMatchObject({ status: 'failed', step: 'review_failed' });
+    const progress = lessonProgressSchema.parse(rejected!.state);
+    const covered = <T extends { output: object }>(pass: T) => ({
+      ...pass,
+      output: { ...pass.output, checks: audit(title, 'step-1').checks },
+    });
+    await db
+      .update(jobs)
+      .set({
+        state: {
+          ...rejected!.state,
+          audit: covered(progress.audit!),
+          revisions: progress.revisions!.map((pass) => ({ ...pass, audit: covered(pass.audit!) })),
+        },
+      })
+      .where(eq(jobs.id, rejectedId));
+    expect(await requestLesson(ctx, projectId, source)).toBe(rejectedId);
+    await run(new FakeLLM({ 'lesson.generate': [], 'lesson.audit': [], 'lesson.revise': [] }));
+    const lesson = await readLesson(ctx, projectId, rejectedId);
+    expect(lesson?.content.reviewNotes).toEqual([
+      { quote: title, instruction: '补充删除缓存前已读到旧值的读请求。' },
+    ]);
+    const [published] = await db.select().from(jobs).where(eq(jobs.id, rejectedId));
+    expect(published).toMatchObject({
+      status: 'succeeded',
+      state: { finalAudit: { output: { edits: [{ quote: title }] } } },
+    });
+    const calls = await db.select().from(llmCalls).where(eq(llmCalls.relatedId, rejectedId));
+    expect(calls.filter((c) => c.purpose === 'lesson.generate')).toHaveLength(1);
+  },
+);
+
+databaseTest(
+  'keeps the draft after a provider failure and resumes it on the learner retry',
+  async ({ db }) => {
+    const [owner, other] = await db
+      .insert(users)
+      .values(
+        ['service', 'outsider'].map((name) => ({
+          email: name + '@example.test',
+          displayName: name,
+        })),
+      )
+      .returning({ ownerId: users.id });
+    const ctx = { db, ...owner! };
+    const { id: projectId } = await createProject(ctx, randomUUID(), {
+      title: '练习',
+      roleId: 'backend',
+    });
+    const source = { kind: 'skill', skillId: 'backend.cache.invalidation' } as const;
+    const run = (fake: FakeLLM) =>
+      runNextJob(
+        db,
+        'service',
+        registerJobHandlers([
+          [lessonJobType, createLessonHandler(createModelAdapter(fake, 'fake').generateStructured)],
+        ]),
+      );
+    const id = await requestLesson(ctx, projectId, source);
+    const unavailable = { fail: true, errorType: 'connection.ECONNRESET' };
+    await run(new FakeLLM({ 'lesson.audit': [unavailable] }));
+    await db
+      .update(jobs)
+      .set({ runAfter: new Date(0) })
+      .where(eq(jobs.id, id));
+    await run(
+      new FakeLLM({ 'lesson.plan': [], 'lesson.generate': [], 'lesson.audit': [unavailable] }),
+    );
+    const [failed] = await db.select().from(jobs).where(eq(jobs.id, id));
+    expect(failed).toMatchObject({
+      status: 'failed',
+      step: 'auditing',
+      lastError: 'lesson_provider_error',
+    });
+    expect(await lessonWorkspace(ctx, projectId, id)).toMatchObject({
+      kind: 'job',
+      status: 'failed',
+      error: 'lesson_provider_error',
+    });
+    expect(await lessonWorkspace({ db, ...other! }, projectId, id)).toBeNull();
+    const audits = await db.select().from(llmCalls).where(eq(llmCalls.relatedId, id));
+    expect(
+      audits
+        .filter((row) => row.purpose === 'lesson.audit')
+        .map(({ status, errorCode, providerStatus, providerErrorType }) => ({
+          status,
+          errorCode,
+          providerStatus,
+          providerErrorType,
+        })),
+    ).toEqual(
+      Array.from({ length: 2 }, () => ({
+        status: 'failed',
+        errorCode: 'provider_error',
+        providerStatus: null,
+        providerErrorType: 'connection.ECONNRESET',
+      })),
+    );
+    expect(await requestLesson(ctx, projectId, source)).toBe(id);
+    await run(new FakeLLM({ 'lesson.plan': [], 'lesson.generate': [] }));
+    expect(await readLesson(ctx, projectId, id)).not.toBeNull();
+    const calls = await db.select().from(llmCalls).where(eq(llmCalls.relatedId, id));
+    expect(calls.filter((c) => c.purpose === 'lesson.generate')).toHaveLength(1);
+    expect(calls.filter((c) => c.purpose === 'lesson.plan')).toHaveLength(1);
+  },
+);

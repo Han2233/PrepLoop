@@ -13,6 +13,7 @@ const ctx = {
         status: row.status,
         error: row.errorCode,
         httpStatus: row.providerStatus,
+        errorType: row.providerErrorType,
         model: row.responseModel,
         fingerprint: row.systemFingerprint,
         promptRef: row.promptRef,

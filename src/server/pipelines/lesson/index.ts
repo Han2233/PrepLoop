@@ -22,6 +22,7 @@ import {
   type PublicLessonSources,
 } from '../../retrieval/retrieval-snapshot';
 import { searchKnowledgeCards, tokenize } from '../../retrieval/search-knowledge-cards';
+import { locateReviewNotes, publishableDraftIndex } from '../../domain/lesson-review';
 
 export function prepareLesson(
   role: RoleConfig,
@@ -144,6 +145,12 @@ export const lessonProgressSchema = z.object({
 });
 type LessonProgress = z.infer<typeof lessonProgressSchema>;
 
+/** A spent review budget can still publish when one reviewed draft covered every criterion. */
+export function hasPublishableReview(progress: LessonProgress) {
+  const audits = [progress.audit, ...(progress.revisions ?? []).map((pass) => pass.audit)];
+  return publishableDraftIndex(audits.map((audit) => audit?.output)) >= 0;
+}
+
 export async function runLesson(
   input: NonNullable<ReturnType<typeof prepareLesson>>,
   ctx: CallContext,
@@ -261,9 +268,20 @@ export async function runLesson(
     previous?.revisions ?? (previous?.revised ? [{ draft: previous.revised }] : []);
   for (let index = 0; finalAudit.output.edits.length; index++) {
     if (index >= maxRevisions) {
-      // Keep the rejected versions inspectable until a learner explicitly retries from a fresh draft.
-      await save('review_failed', { initial, audit, revisions });
-      throw new LessonQualityError('The course still requires corrections.');
+      const passes = [
+        { draft: initial, audit },
+        ...revisions.map((pass) => ({ draft: pass.draft, audit: pass.audit })),
+      ];
+      const chosen = passes[publishableDraftIndex(passes.map((pass) => pass.audit?.output))];
+      if (!chosen?.audit) {
+        // Keep the rejected versions inspectable until a learner explicitly retries from a fresh draft.
+        await save('review_failed', { initial, audit, revisions });
+        throw new LessonQualityError('The course still requires corrections.');
+      }
+      // Every criterion is taught; the remaining comments are published as notes, not a veto.
+      final = chosen.draft;
+      finalAudit = chosen.audit;
+      break;
     }
     let pass = revisions[index];
     if (!pass) {
@@ -303,7 +321,10 @@ export async function runLesson(
     finalAudit = pass.audit;
   }
   const { output, call } = final;
-  const question = output.practice[0] ?? output.steps.find((s) => s.check)?.check;
+  const review = locateReviewNotes(output, finalAudit.output.edits);
+  const question = review.practiceDisputed
+    ? undefined
+    : (output.practice[0] ?? output.steps.find((s) => s.check)?.check);
   let transfer = previous?.transfer;
   let solution = previous?.solution;
   // A legacy review may have kept a choice without solving it independently.
@@ -374,11 +395,12 @@ export async function runLesson(
       ...(choiceCheck && { choiceCheck }),
     });
   const keepPractice =
-    !plan ||
-    (plan.output.variation !== null &&
-      transfer?.output.verdict === 'keep' &&
-      agreesWithKey &&
-      (question?.kind !== 'single_choice' || choiceCheck?.output.verdict === 'consistent'));
+    !review.practiceDisputed &&
+    (!plan ||
+      (plan.output.variation !== null &&
+        transfer?.output.verdict === 'keep' &&
+        agreesWithKey &&
+        (question?.kind !== 'single_choice' || choiceCheck?.output.verdict === 'consistent')));
   const steps = output.steps.map(({ sourceNumbers, check, ...step }, i) => ({
     ...(keepPractice && check && { check }),
     ...step,
@@ -391,6 +413,7 @@ export async function runLesson(
       previousLesson: { id: previousTopic.lesson.id, title: previousTopic.title },
     }),
     ...output,
+    ...(review.notes.length && { reviewNotes: review.notes }),
     ...(hints?.length && { personalReferences: hints }),
     ...(input.selectedTopic && { selectedTopic: input.selectedTopic }),
     ...(plan && { independentJudgment: plan.output.judgment }),

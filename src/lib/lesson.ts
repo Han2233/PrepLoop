@@ -135,8 +135,18 @@ export const stepSchema = z.strictObject({
 });
 import { materialHintSchema } from './personal-materials';
 
+/** An audit comment left on a course whose route criteria were all located before publication. */
+export const reviewNoteSchema = z.strictObject({
+  stepId: text.max(160).optional(),
+  quote: text.max(220),
+  instruction: text.max(320),
+});
+export type ReviewNote = z.infer<typeof reviewNoteSchema>;
+export const maxReviewNotes = 8;
+
 export const lessonSchema = z.strictObject({
   skillId: text,
+  reviewNotes: z.array(reviewNoteSchema).min(1).max(maxReviewNotes).optional(),
   independentJudgment: short.optional(),
   personalReferences: z.array(materialHintSchema).max(2).optional(),
   selectedTopic: materialHintSchema.optional(),

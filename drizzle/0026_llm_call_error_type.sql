@@ -1,0 +1,1 @@
+ALTER TABLE "llm_calls" ADD COLUMN "provider_error_type" text;
