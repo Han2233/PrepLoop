@@ -6,11 +6,18 @@ import { lessonPath } from '@/lib/lesson';
 import { continueBySkill, projectLessons } from '@/server/services/classroom';
 import { positionLabel, positionPath } from '@/lib/lesson-progress';
 import { ContinueLesson, type LessonResume } from '@/components/lessons/continue-lesson';
-import { reviewPath } from '@/lib/review-detail';
 import { recordingPath } from '@/lib/recordings';
 import { interviewPath } from '@/lib/interviews';
 import { listInterviews } from '@/server/services/interviews';
-import { BriefcaseBusiness, FileText, Plus, Settings2, Map, ChevronDown } from 'lucide-react';
+import {
+  BriefcaseBusiness,
+  FileText,
+  Plus,
+  Settings2,
+  Map as MapIcon,
+  ChevronDown,
+  Mic,
+} from 'lucide-react';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { ProjectDate } from '@/components/projects/document-meta';
@@ -21,7 +28,17 @@ import { requireOwner } from '@/server/next/auth';
 import { preparationView } from '@/server/services/prep-checklists';
 import { projectOverview, projectRoles } from '@/server/services/projects';
 import { StartLesson } from '@/components/lessons/start-lesson';
-import { personalTopicArea, snapshotSchema } from '@/server/services/project-role';
+import {
+  personalTopicArea,
+  projectCurriculum,
+  snapshotSchema,
+} from '@/server/services/project-role';
+import { skillStates } from '@/server/services/skill-map';
+import { reviewGroupCounts } from '@/server/services/review-detail';
+import { chooseNextStep } from '@/server/domain/next-step';
+import { formatDate } from '@/lib/date-format';
+import { NextStepCard } from './next-step';
+import { RecentSessions } from './recent-sessions';
 import { materialSuggestions } from '@/server/services/personal-materials';
 import { addToPractice } from '../../account/materials/actions';
 import { GeneratedRoute, Planning } from './intake-route';
@@ -47,7 +64,16 @@ export default async function ProjectPage({ params }: PageProps<'/projects/[proj
   const role = project.intakeSnapshot
     ? { version: project.roleConfigVersion, name: project.roleLabel }
     : roles.find((entry) => entry.id === project.roleId);
-  const route = project.intakeSnapshot ? snapshotSchema.parse(project.intakeSnapshot).plan : null;
+  const snapshot = project.intakeSnapshot ? snapshotSchema.parse(project.intakeSnapshot) : null;
+  const route = snapshot?.plan ?? null;
+  const routeTopics = snapshot
+    ? projectCurriculum(
+        snapshot.plan,
+        snapshot.bank,
+        project.id,
+        project.materialTopics,
+      ).areas.flatMap((a) => a.topics)
+    : [];
   const [preparation, sessions, courses, suggestions, intake] = await Promise.all([
     preparationView(ctx, project, role?.version),
     listInterviews(ctx, project.id),
@@ -63,6 +89,11 @@ export default async function ProjectPage({ params }: PageProps<'/projects/[proj
     ),
     intakeDocuments(ctx, project),
   ]);
+  const states = await skillStates(
+    ctx,
+    project.id,
+    routeTopics.map((t) => t.skillId),
+  );
   const resume: Record<string, LessonResume> = Object.fromEntries(
     [...continueBySkill(courses)].map(([skillId, { lessonId, position }]) => [
       skillId,
@@ -70,9 +101,54 @@ export default async function ProjectPage({ params }: PageProps<'/projects/[proj
     ]),
   );
   const recording = sessions.find((row) => row.source === 'upload');
-  const latestReview = sessions.find((s) => s.source !== 'retake' && s.reviewId)?.reviewId;
+  const reviewed = sessions.find((s) => s.source !== 'retake' && s.reviewId);
   const active = sessions.find(
     (row) => row.source !== 'upload' && row.status !== 'completed' && row.status !== 'abandoned',
+  );
+  const lastRead = [...continueBySkill(courses).values()].sort((a, b) => +b.at - +a.at)[0];
+  const step = chooseNextStep({
+    ...(active && {
+      activeInterview: { id: active.id, source: active.source === 'retake' ? 'retake' : 'mock' },
+    }),
+    ...(lastRead && {
+      lastLesson: {
+        lessonId: lastRead.lessonId,
+        title: courses.find((c) => c.id === lastRead.lessonId)?.title ?? '短课',
+        position: lastRead.position,
+        readAt: lastRead.at,
+      },
+    }),
+    ...(reviewed?.reviewId && {
+      latestReview: { reviewId: reviewed.reviewId, interviewAt: reviewed.startedAt },
+    }),
+  });
+  // Review counts for the next step and the three most recent sessions, from kept findings.
+  const recent = sessions.slice(0, 3);
+  const counts = new Map(
+    await Promise.all(
+      [...new Set(recent.flatMap((r) => (r.reviewId ? [r.reviewId] : [])))].map(
+        async (reviewId) => [reviewId, await reviewGroupCounts(ctx, project.id, reviewId)] as const,
+      ),
+    ),
+  );
+  const nextCounts =
+    step.kind === 'view_review'
+      ? (counts.get(step.reviewId) ?? (await reviewGroupCounts(ctx, project.id, step.reviewId)))
+      : null;
+  const routeStates = Object.fromEntries(
+    routeTopics.map((t) => {
+      const state = states.get(t.skillId);
+      const reading = resume[t.skillId]?.position;
+      const note = [
+        state?.source && formatDate(state.source.at) + ' · ' + state.source.name,
+        reading &&
+          !reading.finished &&
+          '短课读到第 ' + reading.step + ' / ' + reading.total + ' 步',
+      ]
+        .filter(Boolean)
+        .join(' · ');
+      return [t.skillId, { status: state?.status ?? 'unverified', note }] as const;
+    }),
   );
   return (
     <>
@@ -86,11 +162,17 @@ export default async function ProjectPage({ params }: PageProps<'/projects/[proj
         actions={
           <Button asChild size="sm" variant="secondary">
             <Link href={'/projects/' + project.id + '/skills'}>
-              <Map aria-hidden />
+              <MapIcon aria-hidden />
               查看技能地图
             </Link>
           </Button>
         }
+      />
+      <NextStepCard
+        projectId={project.id}
+        step={step}
+        statuses={routeTopics.map((t) => routeStates[t.skillId]!.status)}
+        reviewCounts={nextCounts ?? undefined}
       />
       <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,3fr)_minmax(17rem,2fr)]">
         <div className="grid min-w-0 gap-4">
@@ -108,6 +190,7 @@ export default async function ProjectPage({ params }: PageProps<'/projects/[proj
               snapshot={project.intakeSnapshot}
               personalTopics={project.materialTopics}
               resume={resume}
+              states={routeStates}
             />
           )}
           {!route && project.materialTopics.length > 0 && (
@@ -170,35 +253,29 @@ export default async function ProjectPage({ params }: PageProps<'/projects/[proj
           )}
         </div>
         <aside className="grid min-w-0 gap-3 lg:sticky lg:top-4">
-          <Card id="interview" className="flex flex-wrap items-center justify-between gap-3">
-            <div className="grid gap-1">
-              <h2 className="text-title font-semibold">
-                {active ? '继续上次的练习' : latestReview ? '回看这场面试' : '开始模拟面试'}
+          <Card id="interview" className="grid gap-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-title flex items-center gap-2 font-semibold">
+                <Mic aria-hidden className="text-primary-soft-foreground size-5" />
+                模拟面试
               </h2>
-              <p className="text-meta text-muted-foreground">
-                {active?.source === 'retake'
-                  ? '上次的原题复测还在进行，可以继续作答。'
-                  : active
-                    ? '上一场面试还在进行，可以从上次停下的地方继续。'
-                    : latestReview
-                      ? '打开逐题反馈，找到想重新回答的那一题。'
-                      : '按岗位方向练习，面试官会根据你的回答决定是否追问。'}
-              </p>
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
               <Button asChild variant="ghost" size="sm">
                 <Link href="/account#interview-settings">
                   <Settings2 aria-hidden />
                   面试设置
                 </Link>
               </Button>
-              {latestReview && (
-                <Button asChild variant={active ? 'secondary' : 'primary'} size="sm">
-                  <Link href={reviewPath(project.id, latestReview)}>查看最近复盘</Link>
-                </Button>
-              )}
+            </div>
+            <p className="text-meta text-muted-foreground">
+              {active?.source === 'retake'
+                ? '原题复测还在进行，可以继续作答，也可以另开一场。'
+                : active
+                  ? '上一场面试还在进行，可以继续，也可以另开一场。'
+                  : '按岗位方向练习，面试官会根据你的回答决定是否追问。'}
+            </p>
+            <div className="flex flex-wrap items-center gap-2">
               {active && (
-                <Button asChild size="sm">
+                <Button asChild size="sm" variant="secondary">
                   <Link href={interviewPath(project.id, active.id)}>
                     {active.source === 'retake' ? '继续原题复测' : '继续面试'}
                   </Link>
@@ -207,7 +284,7 @@ export default async function ProjectPage({ params }: PageProps<'/projects/[proj
               <form action={begin.bind(null, project.id, randomUUID())}>
                 <SubmitButton
                   size="sm"
-                  variant={active || latestReview ? 'secondary' : 'primary'}
+                  variant={active ? 'ghost' : 'secondary'}
                   pendingLabel="正在开始…"
                 >
                   {active ? '另开一场' : '开始面试'}
@@ -215,6 +292,7 @@ export default async function ProjectPage({ params }: PageProps<'/projects/[proj
               </form>
             </div>
           </Card>
+          <RecentSessions projectId={project.id} sessions={recent} counts={counts} />
           <Card className="flex flex-wrap items-center justify-between gap-3">
             <div className="grid gap-1">
               <h2 className="text-title font-semibold">面试录音</h2>

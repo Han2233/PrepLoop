@@ -125,6 +125,26 @@ async function sourceLink(
   return row.answerEvidence ? reviewSource(ctx, projectId, row, row.answerEvidence) : null;
 }
 
+/**
+ * Each skill's status and the record behind it, for the route on the project page (O1-22).
+ * Statuses come from verified observations only, as on the skill map.
+ */
+export async function skillStates(ctx: ServiceContext, projectId: string, skillIds: string[]) {
+  const observations = await readSkillObservations(ctx, projectId, skillIds);
+  return new Map(
+    skillIds.map((id) => {
+      const { progress, basis } = skillStateBasis(observations.filter((o) => o.skillId === id));
+      return [
+        id,
+        {
+          status: progress.status,
+          source: basis ? { name: sourceNames[basis.kind], at: basis.createdAt } : null,
+        },
+      ] as const;
+    }),
+  );
+}
+
 export async function projectSkillMap(ctx: ServiceContext, projectId: string, skillId?: string) {
   const project = await readProject(ctx, projectId);
   if (!project) return null;

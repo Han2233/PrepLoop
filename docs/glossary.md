@@ -97,6 +97,7 @@
 | 课程步骤 | lesson step | `LessonStep` | |
 | 前一节已发布短课 | preceding published lesson | `previousLesson` | 备课时固定的紧邻前一节版本，可以回看那节课的原文。 |
 | 本课的独立判断 | independent judgment | `independentJudgment` | 希望学员能够根据哪些证据做什么决定，课程即使没有题也可以示范这一判断。 |
+| 下一步 | next step | `chooseNextStep` | 项目主页抬高区块推荐的一项行动：继续面试、继续短课、查看复盘或开始面试，由程序按已保存的记录决定。 |
 | 短课学习进度 | lesson progress | `lesson_progress` | 学员在一节短课当前读到的步骤，可覆盖，换设备也能从这一步继续。显示为“第 n / m 步”，不是学习证据。 |
 | 课堂问答 | lesson chat | `lesson_messages` | 同一短课内保存的提问与助教回答，按轮次成对记录 |
 | 练习题 | practice item | `Lesson.practice` | |

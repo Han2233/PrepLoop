@@ -39,6 +39,8 @@ const statuses = {
   { label: string; icon: typeof BookOpen; color: string; background: string }
 >;
 
+export const skillStatusLabel = (status: SkillStatus) => statuses[status].label;
+
 export function SkillStatusIcon({
   status,
   decorative = false,

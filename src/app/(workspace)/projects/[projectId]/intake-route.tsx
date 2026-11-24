@@ -3,6 +3,9 @@ import { Activity, Waypoints, ChevronDown } from 'lucide-react';
 import Link from 'next/link';
 import { StartLesson } from '@/components/lessons/start-lesson';
 import { ContinueLesson, type LessonResume } from '@/components/lessons/continue-lesson';
+import { SkillStatusBadge } from '@/components/skills/skill-status-badge';
+import { confirmedCount, countStatuses, SkillSegmentBar } from '@/components/skills/route-progress';
+import type { SkillStatus } from '@/lib/review-status';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { RefreshWhilePending } from '@/components/common/refresh-while-pending';
@@ -62,12 +65,15 @@ export function GeneratedRoute({
   snapshot,
   personalTopics = [],
   resume = {},
+  states,
 }: {
   projectId: string;
   snapshot: unknown;
   personalTopics?: MaterialHint[];
   /** Per skill, the lesson the learner last read and where they are in it (O1-26). */
   resume?: Record<string, LessonResume>;
+  /** Per skill, its verified status and the record behind it (O1-22). */
+  states?: Record<string, { status: SkillStatus; note: string }>;
 }) {
   const { plan, bank, matching } = snapshotSchema.parse(snapshot);
   const source = bank
@@ -106,7 +112,29 @@ export function GeneratedRoute({
               {i < areas.length - 1 && <span className="bg-border my-1 w-px flex-1" />}
             </div>
             <Card className="mb-3 grid gap-2">
-              <h3 className="text-title font-semibold">{a.title}</h3>
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                <div className="grid min-w-0 flex-1">
+                  <h3 className="text-title font-semibold">{a.title}</h3>
+                  {states && (
+                    <p className="text-caption text-subtle-foreground tabular-nums">
+                      {confirmedCount(
+                        countStatuses(
+                          a.topics.map((t) => states[t.skillId]?.status ?? 'unverified'),
+                        ),
+                      )}{' '}
+                      / {a.topics.length} 项已展现或已复测
+                    </p>
+                  )}
+                </div>
+                {states && (
+                  <SkillSegmentBar
+                    skills={a.topics.map((t) => ({
+                      title: t.title,
+                      status: states[t.skillId]?.status ?? 'unverified',
+                    }))}
+                  />
+                )}
+              </div>
               {a.topics.map((t, j) => (
                 <details
                   key={t.skillId}
@@ -114,7 +142,17 @@ export function GeneratedRoute({
                   className="group border-border-subtle border-t pt-2"
                 >
                   <summary className="text-body hover:text-primary-soft-foreground flex cursor-pointer list-none items-center justify-between gap-3 py-1 font-medium">
-                    {t.title}
+                    <span className="grid min-w-0 flex-1">
+                      {t.title}
+                      {states?.[t.skillId]?.note && (
+                        <span className="text-caption text-subtle-foreground font-normal">
+                          {states[t.skillId]!.note}
+                        </span>
+                      )}
+                    </span>
+                    {states && (
+                      <SkillStatusBadge status={states[t.skillId]?.status ?? 'unverified'} />
+                    )}
                     <ChevronDown
                       aria-hidden
                       className="text-muted-foreground size-4 shrink-0 group-open:rotate-180"

@@ -1,5 +1,5 @@
 import { speechRange } from '../../lib/review-audio';
-import type { ReportFinding, ReportQuestion } from '../../lib/review-detail';
+import { feedbackGroup, type ReportFinding, type ReportQuestion } from '../../lib/review-detail';
 import { readProject } from '../db/repositories/projects';
 import { readCompletedReview, readReviewArchive } from '../db/repositories/reviews';
 import { locateAnswerEvidence } from '../domain/skill-status';
@@ -124,4 +124,19 @@ export async function reviewDetail(ctx: ServiceContext, projectId: string, revie
       range: recordingId ? speechRange(u.timingPrecision, u.startMs, u.endMs) : null,
     })),
   };
+}
+
+/**
+ * How many kept findings of a completed review were demonstrated, need practice or need
+ * clarification, counted the same way as the review page overview (O1-22).
+ */
+export async function reviewGroupCounts(ctx: ServiceContext, projectId: string, reviewId: string) {
+  const report = await reviewDetail(ctx, projectId, reviewId);
+  if (!report) return null;
+  const counts = { demonstrated: 0, practice: 0, clarify: 0 };
+  for (const finding of report.questions.flatMap((q) => q.findings)) {
+    const group = feedbackGroup(finding);
+    if (group !== 'withdrawn') counts[group]++;
+  }
+  return counts;
 }

@@ -166,6 +166,7 @@
 | 组件 | 位置 | 说明 |
 | --- | --- | --- |
 | `SkillStatusBadge` / `SkillStatusIcon` | `components/skills/` | 第 3.1 节 |
+| `RouteProgressRing`、`SkillSegmentBar` | `components/skills/` | 路线技能按状态分段的进度环（带图例和“完成短课不等于掌握”提示）和每项一格的分段条（O1-22）；计数只来自已核验的技能记录 |
 | `IssueTypeBadge`、`VerdictLabel` | `components/review/` | 第 3.2 节 |
 | `FindingCard` | `components/review/` | 反馈卡片，支持选中态 |
 | `EvidenceHighlight` | `components/review/` | 原话高亮片段 |

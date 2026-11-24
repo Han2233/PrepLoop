@@ -1,0 +1,43 @@
+import type { LessonPosition } from '../../lib/lesson-progress';
+
+/** What the project page can point to next, decided from saved records only (O1-22). */
+export type NextStep =
+  | { kind: 'continue_interview'; interviewId: string; retake: boolean }
+  | { kind: 'continue_lesson'; lessonId: string; title: string; position: LessonPosition }
+  | { kind: 'view_review'; reviewId: string; interviewAt: Date }
+  | { kind: 'start_interview' };
+
+export interface NextStepRecords {
+  /** An interview that is still waiting for the learner's answers. */
+  activeInterview?: { id: string; source: 'mock' | 'retake' };
+  /** The lesson position the learner saved most recently (O1-26). */
+  lastLesson?: { lessonId: string; title: string; position: LessonPosition; readAt: Date };
+  /** The newest interview that has a completed review. */
+  latestReview?: { reviewId: string; interviewAt: Date };
+}
+
+/**
+ * Picks one next step. An interview in progress is waited on, so it comes first. Otherwise the
+ * learner's latest thread wins: a lesson read after the latest reviewed interview continues, while
+ * a review newer than any lesson reading is opened first. A finished lesson leaves the review or a
+ * new interview as the next step.
+ */
+export function chooseNextStep(records: NextStepRecords): NextStep {
+  const { activeInterview, lastLesson, latestReview } = records;
+  if (activeInterview)
+    return {
+      kind: 'continue_interview',
+      interviewId: activeInterview.id,
+      retake: activeInterview.source === 'retake',
+    };
+  const reading = lastLesson && !lastLesson.position.finished ? lastLesson : undefined;
+  if (reading && (!latestReview || reading.readAt >= latestReview.interviewAt))
+    return {
+      kind: 'continue_lesson',
+      lessonId: reading.lessonId,
+      title: reading.title,
+      position: reading.position,
+    };
+  if (latestReview) return { kind: 'view_review', ...latestReview };
+  return { kind: 'start_interview' };
+}

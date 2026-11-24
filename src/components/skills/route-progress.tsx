@@ -1,0 +1,125 @@
+import type { SkillStatus } from '@/lib/review-status';
+import { cn } from '@/lib/utils';
+import { SkillStatusIcon, skillStatusLabel } from './skill-status-badge';
+
+// Ring segments follow the order a skill moves towards confirmation; unverified stays as track.
+const ringOrder = ['reassessed', 'demonstrated', 'studied', 'gap_found'] as const;
+const legendOrder: SkillStatus[] = [
+  'unverified',
+  'gap_found',
+  'studied',
+  'demonstrated',
+  'reassessed',
+];
+const strokes: Record<(typeof ringOrder)[number], string> = {
+  reassessed: 'stroke-status-retested',
+  demonstrated: 'stroke-status-demonstrated',
+  studied: 'stroke-status-studied',
+  gap_found: 'stroke-status-gap',
+};
+const fills: Record<SkillStatus, string> = {
+  unverified: 'bg-track',
+  demonstrated: 'bg-status-demonstrated',
+  gap_found: 'bg-status-gap',
+  studied: 'bg-status-studied',
+  reassessed: 'bg-status-retested',
+};
+
+export function countStatuses(statuses: readonly SkillStatus[]) {
+  const counts = Object.fromEntries(legendOrder.map((s) => [s, 0])) as Record<SkillStatus, number>;
+  for (const status of statuses) counts[status]++;
+  return counts;
+}
+
+/** Skills confirmed by an answer: demonstrated in an interview or reassessed after study. */
+export const confirmedCount = (counts: Record<SkillStatus, number>) =>
+  counts.demonstrated + counts.reassessed;
+
+/**
+ * The route's skills as a ring split by status, with a legend (O1-22). Counts come from verified
+ * records only; finishing a lesson is "studied", never confirmation.
+ */
+export function RouteProgressRing({ statuses }: { statuses: readonly SkillStatus[] }) {
+  const counts = countStatuses(statuses);
+  const total = statuses.length;
+  const confirmed = confirmedCount(counts);
+  // Each present status as a ring segment, starting where the previous one ended.
+  const segments = ringOrder
+    .filter((status) => counts[status] > 0 && total > 0)
+    .map((status) => ({ status, length: (counts[status] / total) * 100 }))
+    .map((segment, i, all) => ({
+      ...segment,
+      start: all.slice(0, i).reduce((sum, s) => sum + s.length, 0),
+    }));
+  return (
+    <div className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-5 gap-y-2">
+      <div
+        role="img"
+        aria-label={
+          '路线共 ' +
+          total +
+          ' 项技能，' +
+          legendOrder.map((s) => skillStatusLabel(s) + ' ' + counts[s]).join('，')
+        }
+        className="relative grid size-32 shrink-0 place-items-center"
+      >
+        <svg viewBox="0 0 120 120" aria-hidden className="absolute inset-0 size-full -rotate-90">
+          <circle cx="60" cy="60" r="52" className="stroke-track fill-none" strokeWidth="11" />
+          {segments.map(({ status, length, start }) => (
+            <circle
+              key={status}
+              cx="60"
+              cy="60"
+              r="52"
+              pathLength="100"
+              strokeWidth="11"
+              className={cn('fill-none', strokes[status])}
+              strokeDasharray={`${Math.max(length - 1.2, 0.4)} 100`}
+              strokeDashoffset={-start}
+            />
+          ))}
+        </svg>
+        <span className="grid justify-items-center text-center" aria-hidden>
+          <span className="text-heading leading-none font-bold tabular-nums">
+            {confirmed}
+            <span className="text-meta text-muted-foreground font-semibold"> / {total}</span>
+          </span>
+          <span className="text-caption text-muted-foreground mt-1">已展现或已复测</span>
+        </span>
+      </div>
+      <ul className="grid min-w-0 gap-1" aria-label="技能状态">
+        {legendOrder.map((status) => (
+          <li key={status} className="text-meta flex items-center gap-2">
+            <SkillStatusIcon status={status} decorative />
+            <span className="flex-1">{skillStatusLabel(status)}</span>
+            <span className="font-semibold tabular-nums">{counts[status]}</span>
+          </li>
+        ))}
+      </ul>
+      <p className="text-caption text-subtle-foreground col-span-full">
+        完成短课不等于掌握，需要复测确认
+      </p>
+    </div>
+  );
+}
+
+/** One segment per skill, coloured by its status, for a route area (O1-22). */
+export function SkillSegmentBar({
+  skills,
+  className,
+}: {
+  skills: readonly { title: string; status: SkillStatus }[];
+  className?: string;
+}) {
+  return (
+    <span
+      role="img"
+      aria-label={skills.map((s) => s.title + '：' + skillStatusLabel(s.status)).join('，')}
+      className={cn('flex w-28 shrink-0 gap-0.5', className)}
+    >
+      {skills.map((skill, i) => (
+        <span key={i} className={cn('h-2 flex-1 rounded-full', fills[skill.status])} />
+      ))}
+    </span>
+  );
+}
