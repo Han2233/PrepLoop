@@ -297,7 +297,7 @@ export function ReportReader({
               {withdrawn.length > 0 && (
                 <details className="group">
                   <summary className="text-meta text-muted-foreground flex cursor-pointer list-none items-center gap-2">
-                    已撤回 {withdrawn.length} 条评价
+                    查看已撤回的草稿（{withdrawn.length}）
                     <ChevronDown aria-hidden className="size-4 group-open:rotate-180" />
                   </summary>
                   <div className="mt-2 grid gap-2">

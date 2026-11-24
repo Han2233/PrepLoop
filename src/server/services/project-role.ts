@@ -1,3 +1,4 @@
+import { projectPlanVersion } from '../../lib/config-version';
 import { materialHintSchema, type MaterialHint } from '../../lib/personal-materials';
 import { z } from 'zod';
 import { intakePlanSchema, type IntakePlan } from '../agents/planner/intake';
@@ -49,7 +50,7 @@ export function projectCurriculum(
   selected: MaterialHint[] = [],
 ) {
   const roleId = bank?.roleId ?? 'open';
-  const version = 'plan-' + projectId;
+  const version = projectPlanVersion(projectId);
   const areas = plan.areas.map((area, i) => ({
     title: area.title,
     areaId: 'practice' + (i + 1),

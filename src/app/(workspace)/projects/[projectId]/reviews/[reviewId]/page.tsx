@@ -6,6 +6,8 @@ import { randomUUID } from 'node:crypto';
 import { beginRetake } from '@/app/(workspace)/interviews/actions';
 import { SubmitButton } from '@/components/common/submit-button';
 import { comparisonPath } from '@/lib/answer-comparison';
+import { versionLabel } from '@/lib/config-version';
+import { formatDate } from '@/lib/date-format';
 import { reportComparisons } from '@/server/services/retakes';
 import { RotateCcw, Columns2, CalendarDays, FileClock, History, ChevronDown } from 'lucide-react';
 import Link from 'next/link';
@@ -19,12 +21,6 @@ import { requireOwner } from '@/server/next/auth';
 import { reviewDetail } from '@/server/services/review-detail';
 
 const ids = z.object({ projectId: z.uuid(), reviewId: z.uuid() });
-const date = new Intl.DateTimeFormat('zh-CN', {
-  year: 'numeric',
-  month: 'long',
-  day: 'numeric',
-  timeZone: 'Asia/Hong_Kong',
-});
 export default async function ReportPage({
   params,
 }: PageProps<'/projects/[projectId]/reviews/[reviewId]'>) {
@@ -68,18 +64,17 @@ export default async function ReportPage({
               className="inline-flex items-center gap-1.5"
             >
               <CalendarDays className="size-3.5" aria-hidden />
-              {date.format(report.completedAt)}
+              {formatDate(report.completedAt)}
             </time>
           )}
           <details className="group">
             <summary className="hover:text-foreground flex cursor-pointer list-none items-center gap-1.5">
               <FileClock aria-hidden className="size-3.5" />
-              转写第 {report.revision} 版 ·{' '}
-              {report.rubric.startsWith('plan-') ? '项目专属评价要点' : '评价规则 ' + report.rubric}
+              转写第 {report.revision} 版 · {versionLabel('rubric', report.rubric)}
               <ChevronDown aria-hidden className="size-3.5 group-open:rotate-180" />
             </summary>
             <p className="mt-2">
-              岗位配置 {report.roleVersion}
+              {versionLabel('role', report.roleVersion)}
               {report.models.length ? ' · ' + report.models.join('、') : ''}
             </p>
           </details>

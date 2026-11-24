@@ -4,6 +4,7 @@ import { IssueTypeBadge } from '@/components/review/issue-type-badge';
 import { VerdictLabel } from '@/components/review/verdict-label';
 import { Card } from '@/components/ui/card';
 import { ProjectDate } from '@/components/projects/document-meta';
+import { versionLabel } from '@/lib/config-version';
 import { reviewPath, type ReportFinding } from '@/lib/review-detail';
 
 import { SkillStatusBadge } from '@/components/skills/skill-status-badge';
@@ -64,8 +65,7 @@ export function AnswerComparison({
                 ]
                   .filter(Boolean)
                   .join(' · ')
-              : '同一道题 · 相同评价规则'}
-            {!changed && ' ' + view.before.rubric}
+              : '同一道题 · 相同的' + versionLabel('rubric', view.before.rubric)}
           </p>
         </div>
       </header>
@@ -94,7 +94,8 @@ export function AnswerComparison({
               </div>
               {changed && (
                 <p className="text-caption text-muted-foreground">
-                  题目版本 {side.questionsVersion} · 评价规则 {side.rubric}
+                  {versionLabel('questions', side.questionsVersion)} ·{' '}
+                  {versionLabel('rubric', side.rubric)}
                 </p>
               )}
               {view.questionChanged && (
@@ -104,7 +105,7 @@ export function AnswerComparison({
                 {side.answer}
               </p>
               <Link
-                className="text-meta text-primary w-fit hover:underline"
+                className="text-meta text-primary relative w-fit after:absolute after:-inset-y-1 hover:underline"
                 href={reviewPath(projectId, side.reportId) + '#q-' + side.qaId}
               >
                 查看这次复盘 <ArrowUpRight aria-hidden className="inline size-3.5" />

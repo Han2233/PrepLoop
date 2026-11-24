@@ -41,7 +41,7 @@ export default async function AccountPage() {
         <h2 className="text-title font-semibold">
           <Link
             href="/account/materials"
-            className="text-primary inline-flex items-center gap-2 hover:underline"
+            className="text-primary inline-flex min-h-6 items-center gap-2 hover:underline"
           >
             <LibraryBig aria-hidden className="size-5" />
             补充我的题库

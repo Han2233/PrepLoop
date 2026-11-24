@@ -3,17 +3,13 @@ import Link from 'next/link';
 import { EmptyState } from '@/components/common/page-state';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
+import { formatDateTime } from '@/lib/date-format';
 import { recordingPath } from '@/lib/recordings';
 import { interviewPath } from '@/lib/interviews';
 import { reviewPath } from '@/lib/review-detail';
 import { requireOwner } from '@/server/next/auth';
 import { listInterviews } from '@/server/services/interviews';
 
-const date = new Intl.DateTimeFormat('zh-CN', {
-  dateStyle: 'medium',
-  timeStyle: 'short',
-  timeZone: 'Asia/Hong_Kong',
-});
 export default async function InterviewsPage() {
   const rows = await listInterviews(await requireOwner());
   return (
@@ -54,7 +50,7 @@ export default async function InterviewsPage() {
                         className="text-caption text-muted-foreground"
                         dateTime={row.startedAt.toISOString()}
                       >
-                        {date.format(row.startedAt)} ·{' '}
+                        {formatDateTime(row.startedAt)} ·{' '}
                         {uploaded ? '外部录音' : row.source === 'retake' ? '原题复测' : '模拟面试'}
                       </time>
                     </span>

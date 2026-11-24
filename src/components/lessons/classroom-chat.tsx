@@ -11,6 +11,7 @@ import {
   type CourseTarget,
 } from '@/lib/classroom';
 import { lessonPath } from '@/lib/lesson';
+import { sendsOnEnter } from '@/lib/enter-to-send';
 import { isPersonalKeyErrorCode, personalKeyErrorMessage } from '@/lib/deepseek-key';
 import { Button } from '../ui/button';
 import { Card } from '../ui/card';
@@ -162,6 +163,14 @@ export function ClassroomChat({
           disabled={streaming !== null}
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
+          onKeyDown={(e) => {
+            const { key, shiftKey, keyCode, nativeEvent } = e;
+            if (!sendsOnEnter({ key, shiftKey, keyCode, isComposing: nativeEvent.isComposing }))
+              return;
+            e.preventDefault();
+            if (streaming === null && draft.trim()) e.currentTarget.form?.requestSubmit();
+          }}
+          aria-describedby="classroom-question-keys"
           placeholder="哪个步骤还想再听一个例子？"
           className="border-input bg-background text-body w-full resize-y rounded-lg border px-3 py-2"
         />
@@ -182,12 +191,13 @@ export function ClassroomChat({
               给我一点提示
             </Button>
           )}
-          <Button
-            type="submit"
-            size="sm"
-            className="ml-auto"
-            disabled={streaming !== null || !draft.trim()}
+          <span
+            id="classroom-question-keys"
+            className="text-caption text-subtle-foreground ml-auto"
           >
+            Enter 发送，Shift + Enter 换行
+          </span>
+          <Button type="submit" size="sm" disabled={streaming !== null || !draft.trim()}>
             <Send aria-hidden />
             {streaming !== null ? '正在回答…' : '发送问题'}
           </Button>

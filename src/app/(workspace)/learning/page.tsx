@@ -4,17 +4,13 @@ import Link from 'next/link';
 import { EmptyState } from '@/components/common/page-state';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
+import { formatDateTime } from '@/lib/date-format';
 import { actionLabels, reviewPath } from '@/lib/review-detail';
 import { requireOwner } from '@/server/next/auth';
 import { listPendingReviewActions } from '@/server/services/reviews';
 
 const icons = { learn: BookOpen, re_answer: Mic, supply_facts: NotebookPen, clarify: CircleHelp };
 const activities = Object.keys(actionLabels) as (keyof typeof actionLabels)[];
-const date = new Intl.DateTimeFormat('zh-CN', {
-  dateStyle: 'medium',
-  timeStyle: 'short',
-  timeZone: 'Asia/Hong_Kong',
-});
 
 export default async function LearningPage() {
   const tasks = await listPendingReviewActions(await requireOwner());
@@ -44,7 +40,7 @@ export default async function LearningPage() {
                     <p className="text-caption text-muted-foreground flex flex-wrap gap-x-3">
                       <span>{task.projectTitle}</span>
                       <time dateTime={task.interviewedAt.toISOString()}>
-                        {date.format(task.interviewedAt)}
+                        {formatDateTime(task.interviewedAt)}
                       </time>
                     </p>
                     <p className="text-body leading-relaxed wrap-anywhere">{task.instruction}</p>

@@ -105,7 +105,7 @@ export function WorkspaceHeader({ keyNotice }: { keyNotice?: 'demo' | 'missing' 
             ? '使用 AI 功能前，请先添加你自己的 DeepSeek Key。'
             : '当前使用离线演示。添加个人 Key 即可使用 DeepSeek。'}
           <Link
-            className="text-primary font-medium underline underline-offset-2"
+            className="text-primary relative font-medium underline underline-offset-2 after:absolute after:-inset-x-1 after:-inset-y-1.5"
             href="/account#deepseek-key"
           >
             设置个人 Key
