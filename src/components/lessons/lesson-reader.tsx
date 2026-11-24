@@ -90,6 +90,7 @@ export function LessonReader({
   chat,
   stageDiagram,
   stageWidget,
+  recordProgress,
 }: {
   chapters: Chapter[];
   at: number;
@@ -107,7 +108,17 @@ export function LessonReader({
   stageDiagram?: FlowDiagram | SequenceDiagram;
   /** The current step's generated widget (O1-25); its static diagram is the fallback. */
   stageWidget?: LessonWidget;
+  /** Saves the chapter the learner is on, so another device can continue from it (O1-26). */
+  recordProgress?: (stepId: string) => Promise<unknown>;
 }) {
+  // A failed save stays silent: losing the position never interrupts the lesson.
+  const shownChapter = chapters[at]?.id;
+  const recorded = useRef<string | null>(null);
+  useEffect(() => {
+    if (!shownChapter || !recordProgress || recorded.current === shownChapter) return;
+    recorded.current = shownChapter;
+    void recordProgress(shownChapter).catch(() => undefined);
+  }, [shownChapter, recordProgress]);
   useEffect(() => {
     // Keep the diagram and practice bookmarks from the original single-page reader.
     const url = new URL(window.location.href);

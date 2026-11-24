@@ -2,6 +2,7 @@ import type { MaterialHint } from '@/lib/personal-materials';
 import { Activity, Waypoints, ChevronDown } from 'lucide-react';
 import Link from 'next/link';
 import { StartLesson } from '@/components/lessons/start-lesson';
+import { ContinueLesson, type LessonResume } from '@/components/lessons/continue-lesson';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { RefreshWhilePending } from '@/components/common/refresh-while-pending';
@@ -60,10 +61,13 @@ export function GeneratedRoute({
   projectId,
   snapshot,
   personalTopics = [],
+  resume = {},
 }: {
   projectId: string;
   snapshot: unknown;
   personalTopics?: MaterialHint[];
+  /** Per skill, the lesson the learner last read and where they are in it (O1-26). */
+  resume?: Record<string, LessonResume>;
 }) {
   const { plan, bank, matching } = snapshotSchema.parse(snapshot);
   const source = bank
@@ -129,10 +133,14 @@ export function GeneratedRoute({
                       </ul>
                     </details>
                     <div className="flex flex-wrap items-center gap-3">
-                      <StartLesson
-                        projectId={projectId}
-                        source={{ kind: 'skill', skillId: t.skillId }}
-                      />
+                      {resume[t.skillId] ? (
+                        <ContinueLesson resume={resume[t.skillId]!} />
+                      ) : (
+                        <StartLesson
+                          projectId={projectId}
+                          source={{ kind: 'skill', skillId: t.skillId }}
+                        />
+                      )}
                       <Link
                         className="text-meta text-primary hover:underline"
                         href={

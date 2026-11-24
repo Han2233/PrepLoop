@@ -48,3 +48,40 @@ it.each([undefined, { model: 'fake', promptRef: 'planner.intake.match@1#fake' }]
     expect(disclosure.slice(0, disclosure.indexOf('>'))).not.toContain('open');
   },
 );
+
+it('offers to continue a lesson from the saved step instead of starting another', () => {
+  const html = renderToStaticMarkup(
+    <GeneratedRoute
+      projectId="project"
+      snapshot={{
+        plan: {
+          title: '访谈',
+          roleName: '用户研究员',
+          summary: '先尝试再核对。',
+          bank: null,
+          resumeExcerpt: null,
+          jdExcerpt: null,
+          areas: [
+            { title: '开始', topics: [topic] },
+            { title: '进阶', topics: [{ ...topic, title: '另一项行动' }] },
+          ],
+        },
+        bank: null,
+        model: 'fake',
+        promptRef: 'planner.intake@1#fake',
+      }}
+      resume={{
+        'open.practice1.topic1': {
+          projectId: 'project',
+          lessonId: 'lesson',
+          position: { stepId: 'step-2', step: 2, total: 4, finished: false },
+        },
+      }}
+    />,
+  );
+  expect(html).toContain('href="/projects/project/lessons/lesson?step=step-2"');
+  expect(html).toContain('继续短课');
+  expect(html).toContain('第 2 / 4 步');
+  // Only the topic with a saved position offers to continue.
+  expect(html.match(/继续短课/g)).toHaveLength(1);
+});

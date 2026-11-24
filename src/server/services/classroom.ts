@@ -12,9 +12,11 @@ import {
 } from '../../lib/classroom';
 import { courseSources, practiceFeedback, tutorReply } from '../agents/tutor/classroom';
 import { projectScope } from '../db/repositories/projects';
+import { lessonPosition, storedStepIds, type LessonPosition } from '../../lib/lesson-progress';
 import {
   lessonStepAnswers,
   lessonMessages,
+  lessonProgress,
   lessons,
   practiceAttempts,
   projects,
@@ -23,6 +25,7 @@ import {
 import { AppError } from '../errors';
 import type { ServiceContext } from './context';
 import { requireAccountModelAccess } from './deepseek-keys';
+import { lessonStepIds } from './lesson-progress';
 import { readLesson } from './lessons';
 
 async function requireCourse(ctx: ServiceContext, target: CourseTarget) {
@@ -99,11 +102,16 @@ export async function classroomRecords(
   };
 }
 
+/** The project's lessons, newest first, with where the learner is in each (O1-26). */
 export async function projectLessons(ctx: ServiceContext, projectId: string) {
-  return ctx.db
+  const rows = await ctx.db
     .select({
       id: lessons.id,
+      skillId: lessons.skillId,
       title: sql<string>`${lessons.content}->>'title'`,
+      stepIds: lessonStepIds,
+      progressStep: lessonProgress.stepId,
+      progressAt: lessonProgress.updatedAt,
       questions: ctx.db.$count(
         lessonMessages,
         and(
@@ -126,8 +134,35 @@ export async function projectLessons(ctx: ServiceContext, projectId: string) {
       projects,
       and(eq(projects.id, lessons.projectId), eq(projects.ownerId, lessons.ownerId)),
     )
+    .leftJoin(
+      lessonProgress,
+      and(eq(lessonProgress.ownerId, lessons.ownerId), eq(lessonProgress.lessonId, lessons.id)),
+    )
     .where(projectScope(ctx.ownerId, projectId))
     .orderBy(desc(lessons.createdAt), lessons.id);
+  return rows.map(({ stepIds, progressStep, ...row }) => ({
+    ...row,
+    position: lessonPosition(storedStepIds.parse(stepIds), progressStep),
+  }));
+}
+
+/**
+ * For each skill, the lesson the learner last read and where they are in it: what "继续短课"
+ * opens on the project page.
+ */
+export function continueBySkill(courses: Awaited<ReturnType<typeof projectLessons>>) {
+  const latest = new Map<string, { lessonId: string; position: LessonPosition; at: Date }>();
+  for (const course of courses) {
+    if (!course.position || !course.progressAt) continue;
+    const seen = latest.get(course.skillId);
+    if (!seen || course.progressAt > seen.at)
+      latest.set(course.skillId, {
+        lessonId: course.id,
+        position: course.position,
+        at: course.progressAt,
+      });
+  }
+  return latest;
 }
 
 export async function completeLesson(ctx: ServiceContext, target: CourseTarget) {

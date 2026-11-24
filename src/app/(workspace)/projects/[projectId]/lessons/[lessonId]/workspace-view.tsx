@@ -22,7 +22,7 @@ import { stageSentences } from '@/lib/narration-sentences';
 import type { StageStep } from '@/lib/classroom-player';
 import { lessonFailureCopy, lessonFailureKind } from '@/lib/lesson-failure';
 import type { lessonWorkspace } from '@/server/services/lesson-workspace';
-import { completeAction, practiceAction, submitLessonAnswer } from './actions';
+import { completeAction, practiceAction, progressAction, submitLessonAnswer } from './actions';
 
 type Workspace = NonNullable<Awaited<ReturnType<typeof lessonWorkspace>>>;
 type ViewProps = { projectId: string; lessonId: string };
@@ -391,6 +391,7 @@ export async function LessonContent({
         practiceEnabled={practiceEnabled}
         stageDiagram={stageDiagram}
         stageWidget={step?.widget && !predicting ? step.widget : undefined}
+        recordProgress={progressAction.bind(null, courseTarget)}
         visual={
           step?.diagram && !predicting && !stageDiagram ? (
             <LessonVisual diagram={step.diagram} />

@@ -4,13 +4,16 @@ import { expect, it, vi } from 'vitest';
 import { StepQuestion } from '@/components/lessons/step-question';
 import { CoursePractice } from '@/components/lessons/course-practice';
 import { ClassroomChat } from '@/components/lessons/classroom-chat';
+import { LessonReader } from '@/components/lessons/lesson-reader';
 import type { ClassroomMessage } from '@/lib/classroom';
 import type { Lesson } from '@/lib/lesson';
+import { progressAction } from './actions';
 import { LessonContent, LessonGenerationStatus } from './workspace-view';
 
 vi.mock('@/components/lessons/step-question', { spy: true });
 vi.mock('@/components/lessons/course-practice', { spy: true });
 vi.mock('@/components/lessons/classroom-chat', { spy: true });
+vi.mock('@/components/lessons/lesson-reader', { spy: true });
 vi.mock('next/navigation', async (original) => ({
   ...(await original<typeof navigation>()),
   useRouter: () => ({ refresh: vi.fn() }),
@@ -20,6 +23,7 @@ vi.mock('./actions', () => ({
   submitLessonAnswer: vi.fn(),
   completeAction: vi.fn(),
   practiceAction: vi.fn(),
+  progressAction: vi.fn(),
 }));
 
 const question = {
@@ -159,6 +163,17 @@ it('shows the learner’s message without repeating the chapter title in the cha
   expect(history).toContain('>你好</p>');
   expect(history).toContain('课堂助教');
   expect(history).not.toContain(step.title);
+});
+
+it('lets the classroom save the chapter the learner is on for this lesson', async () => {
+  vi.mocked(LessonReader).mockClear();
+  await readPage({ selected: 'step-2' });
+  const { recordProgress } = vi.mocked(LessonReader).mock.calls.at(-1)![0];
+  await recordProgress?.('step-2');
+  expect(progressAction).toHaveBeenCalledWith(
+    { projectId: course.projectId, lessonId: course.id },
+    'step-2',
+  );
 });
 
 it('opens a lesson in reading mode with its diagram, narration and explanation up front', async () => {

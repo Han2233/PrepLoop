@@ -190,6 +190,13 @@
       "when": 1795448528614,
       "tag": "0026_llm_call_error_type",
       "breakpoints": true
+    },
+    {
+      "idx": 27,
+      "version": "7",
+      "when": 1795544782890,
+      "tag": "0027_lesson_progress",
+      "breakpoints": true
     }
   ]
 }

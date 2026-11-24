@@ -68,6 +68,29 @@ export const lessonStepAnswers = pgTable(
   ],
 );
 
+/**
+ * Where the learner currently is in one lesson (O1-26). A position the learner overwrites as they
+ * read, never evidence of learning: it does not change skill status or retest requirements.
+ */
+export const lessonProgress = pgTable(
+  'lesson_progress',
+  {
+    ownerId: ownerIdColumn(),
+    lessonId: uuid().notNull(),
+    /** A step id of the lesson, or `practice` for the closing practice page. */
+    stepId: text().notNull(),
+    updatedAt: timestamp({ withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.ownerId, t.lessonId] }),
+    foreignKey({
+      name: 'lesson_progress_lesson_fk',
+      columns: [t.ownerId, t.lessonId],
+      foreignColumns: [lessons.ownerId, lessons.id],
+    }),
+  ],
+);
+
 export const lessonMessages = pgTable(
   'lesson_messages',
   {

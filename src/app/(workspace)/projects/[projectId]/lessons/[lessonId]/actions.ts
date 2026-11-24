@@ -19,6 +19,8 @@ import {
 import { publicError } from '@/server/errors';
 import { requireOwner } from '@/server/next/auth';
 import { saveStepAnswer } from '@/server/services/lesson-workspace';
+import { recordLessonProgress } from '@/server/services/lesson-progress';
+import { lessonProgressStep } from '@/lib/lesson-progress';
 
 export async function submitLessonAnswer(
   target: LessonStepTarget,
@@ -68,6 +70,23 @@ export async function completeAction(target: CourseTarget) {
     await completeLesson(ctx, ids.data);
     revalidatePath(lessonPath(ids.data.projectId, ids.data.lessonId));
     revalidatePath('/projects/' + ids.data.projectId);
+    return { saved: true };
+  } catch (error) {
+    return { error: publicError(error).message };
+  }
+}
+
+/**
+ * Remembers the step the learner is on (O1-26). Fire and forget: a failed save never interrupts
+ * the lesson, and nothing is revalidated because no page shows the change until it is reopened.
+ */
+export async function progressAction(target: CourseTarget, stepId: string) {
+  const ctx = await requireOwner();
+  const ids = courseTarget.safeParse(target);
+  const step = lessonProgressStep.safeParse(stepId);
+  if (!ids.success || !step.success) return { error: '课程不存在。' };
+  try {
+    await recordLessonProgress(ctx, ids.data, step.data);
     return { saved: true };
   } catch (error) {
     return { error: publicError(error).message };

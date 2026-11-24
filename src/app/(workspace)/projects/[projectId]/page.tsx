@@ -3,7 +3,9 @@ import { randomUUID } from 'node:crypto';
 import { begin } from '@/app/(workspace)/interviews/actions';
 import { SubmitButton } from '@/components/common/submit-button';
 import { lessonPath } from '@/lib/lesson';
-import { projectLessons } from '@/server/services/classroom';
+import { continueBySkill, projectLessons } from '@/server/services/classroom';
+import { positionLabel, positionPath } from '@/lib/lesson-progress';
+import { ContinueLesson, type LessonResume } from '@/components/lessons/continue-lesson';
 import { reviewPath } from '@/lib/review-detail';
 import { recordingPath } from '@/lib/recordings';
 import { interviewPath } from '@/lib/interviews';
@@ -61,6 +63,12 @@ export default async function ProjectPage({ params }: PageProps<'/projects/[proj
     ),
     intakeDocuments(ctx, project),
   ]);
+  const resume: Record<string, LessonResume> = Object.fromEntries(
+    [...continueBySkill(courses)].map(([skillId, { lessonId, position }]) => [
+      skillId,
+      { projectId: project.id, lessonId, position },
+    ]),
+  );
   const recording = sessions.find((row) => row.source === 'upload');
   const latestReview = sessions.find((s) => s.source !== 'retake' && s.reviewId)?.reviewId;
   const active = sessions.find(
@@ -99,6 +107,7 @@ export default async function ProjectPage({ params }: PageProps<'/projects/[proj
               projectId={project.id}
               snapshot={project.intakeSnapshot}
               personalTopics={project.materialTopics}
+              resume={resume}
             />
           )}
           {!route && project.materialTopics.length > 0 && (
@@ -107,10 +116,14 @@ export default async function ProjectPage({ params }: PageProps<'/projects/[proj
               {personalTopicArea(project.roleId, project.materialTopics).topics.map((t) => (
                 <div key={t.skillId}>
                   <p>{t.title}</p>
-                  <StartLesson
-                    projectId={project.id}
-                    source={{ kind: 'skill', skillId: t.skillId }}
-                  />
+                  {resume[t.skillId] ? (
+                    <ContinueLesson resume={resume[t.skillId]!} />
+                  ) : (
+                    <StartLesson
+                      projectId={project.id}
+                      source={{ kind: 'skill', skillId: t.skillId }}
+                    />
+                  )}
                 </div>
               ))}
             </Card>
@@ -315,7 +328,12 @@ export default async function ProjectPage({ params }: PageProps<'/projects/[proj
                   >
                     {course.title}
                   </Link>
-                  <div className="text-meta text-primary-soft-foreground flex gap-3">
+                  <div className="text-meta text-primary-soft-foreground flex flex-wrap gap-3">
+                    {course.position && (
+                      <Link href={positionPath(project.id, course.id, course.position)}>
+                        {positionLabel(course.position)}
+                      </Link>
+                    )}
                     <Link href={path + '#classroom'}>问答（{course.questions}）</Link>
                     <Link href={path + '?step=practice#practice'}>练习（{course.attempts}）</Link>
                   </div>
