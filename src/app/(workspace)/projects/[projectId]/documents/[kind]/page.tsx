@@ -12,11 +12,13 @@ import { documentKindSchema, documentLabels, projectIdSchema } from '@/lib/proje
 import { cn } from '@/lib/utils';
 import { requireOwner } from '@/server/next/auth';
 import { projectDocumentWorkspace } from '@/server/services/project-documents';
+import { goalDocumentDraft } from '@/server/services/project-intake';
 import { saveDocument } from '../../../actions';
 
 const offset = z.string().regex(/^\d+$/).transform(Number).pipe(z.int().nonnegative());
 const querySchema = z.object({
   edit: z.literal('1').optional(),
+  from: z.literal('goal').optional(),
   version: projectIdSchema.optional(),
   start: offset.optional(),
   end: offset.optional(),
@@ -31,7 +33,12 @@ export default async function DocumentPage({
     .object({ projectId: projectIdSchema, kind: documentKindSchema })
     .safeParse(await params);
   const query = querySchema.safeParse(await searchParams);
-  if (!route.success || !query.success || (query.data.edit && query.data.version)) notFound();
+  if (
+    !route.success ||
+    !query.success ||
+    ((query.data.edit || query.data.from) && query.data.version)
+  )
+    notFound();
   const { projectId, kind } = route.data;
   const workspace = await projectDocumentWorkspace(ctx, projectId, kind, query.data.version);
   if (!workspace) notFound();
@@ -48,7 +55,9 @@ export default async function DocumentPage({
   )
     notFound();
   const label = documentLabels[kind];
-  const editing = !!query.data.edit || !selected;
+  // Start from the goal the learner typed when the planner missed or shortened a pasted document.
+  const goalDraft = query.data.from === 'goal' ? goalDocumentDraft(project, kind) : null;
+  const editing = !!query.data.edit || !selected || goalDraft !== null;
   const path = '/projects/' + projectId + '/documents/' + kind;
   return (
     <>
@@ -73,18 +82,24 @@ export default async function DocumentPage({
               <h2 className="text-title font-semibold">
                 {currentId ? '更新' + label : '添加' + label}
               </h2>
-              {selected && (
+              {goalDraft !== null ? (
                 <p className="text-meta text-muted-foreground">
-                  已载入 V{selected.versionNo}。保存后可在历史版本中查看原文。
+                  已载入你在目标里写的原文。删去与{label}无关的内容后保存，会成为新的版本。
                 </p>
+              ) : (
+                selected && (
+                  <p className="text-meta text-muted-foreground">
+                    已载入 V{selected.versionNo}。保存后可在历史版本中查看原文。
+                  </p>
+                )
               )}
             </div>
             <DocumentForm
-              key={currentId}
+              key={(currentId ?? '') + (goalDraft !== null ? '-goal' : '')}
               action={saveDocument.bind(null, projectId, kind, randomUUID())}
               label={label}
-              initialText={selected?.text ?? ''}
-              cancelPath={currentId ? path : '/projects/' + projectId}
+              initialText={goalDraft ?? selected?.text ?? ''}
+              cancelPath={currentId && goalDraft === null ? path : '/projects/' + projectId}
             />
           </Card>
         ) : (

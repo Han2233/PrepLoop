@@ -29,6 +29,7 @@ import { findMediaAsset } from '../db/repositories/media-assets';
 import { getEnv } from '../env';
 import { LocalFileStorage } from '../storage/local-file-storage';
 import type { ServiceContext } from './context';
+import { goalRemainder, intakeDocumentStatus } from '../domain/intake-documents';
 
 export const intakeJobType = 'project.intake';
 const attachment = documentInputSchema.options[1].shape.file;
@@ -124,6 +125,34 @@ export async function beginIntake(
 }
 export const intakeStatus = (ctx: ServiceContext, id: string) =>
   findJobByKey(ctx, intakeJobType, id);
+
+type IntakeProject = Pick<
+  NonNullable<Awaited<ReturnType<typeof readProject>>>,
+  'id' | 'intakeGoal' | 'intakeSnapshot' | 'currentResumeId' | 'currentJdId'
+>;
+
+/** What the planner saved from the goal, so the learner can confirm or add it before practising. */
+export async function intakeDocuments(ctx: ServiceContext, project: IntakeProject) {
+  if (project.intakeGoal === null || !project.intakeSnapshot) return null;
+  const { plan } = snapshotSchema.parse(project.intakeSnapshot);
+  const [resume, jd] = await Promise.all([
+    project.currentResumeId && readDocument(ctx, project.id, 'resume', project.currentResumeId),
+    project.currentJdId && readDocument(ctx, project.id, 'job_description', project.currentJdId),
+  ]);
+  return intakeDocumentStatus({
+    goal: project.intakeGoal,
+    excerpts: { resume: plan.resumeExcerpt, job_description: plan.jdExcerpt },
+    current: { resume: resume || null, job_description: jd || null },
+  });
+}
+
+/** The goal text to start a document from, without the excerpt saved as the other document. */
+export function goalDocumentDraft(project: IntakeProject, kind: DocumentKind) {
+  if (!project.intakeGoal) return null;
+  const plan = project.intakeSnapshot ? snapshotSchema.parse(project.intakeSnapshot).plan : null;
+  const other = kind === 'resume' ? plan?.jdExcerpt : plan?.resumeExcerpt;
+  return goalRemainder(project.intakeGoal, [other ?? null]) || null;
+}
 export async function retryIntake(ctx: ServiceContext, id: string) {
   const job = await intakeStatus(ctx, projectIdSchema.parse(id));
   if (!job) throw new AppError('not_found');

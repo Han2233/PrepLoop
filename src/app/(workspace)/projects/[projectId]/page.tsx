@@ -22,7 +22,8 @@ import { personalTopicArea, snapshotSchema } from '@/server/services/project-rol
 import { materialSuggestions } from '@/server/services/personal-materials';
 import { addToPractice } from '../../account/materials/actions';
 import { GeneratedRoute, Planning } from './intake-route';
-import { intakeStatus } from '@/server/services/project-intake';
+import { intakeDocuments, intakeStatus } from '@/server/services/project-intake';
+import { documentPath, IntakeDocumentsReview } from '@/components/projects/intake-documents-review';
 import { PrepChecklistPanel } from './prep-checklist';
 
 export default async function ProjectPage({ params }: PageProps<'/projects/[projectId]'>) {
@@ -44,7 +45,7 @@ export default async function ProjectPage({ params }: PageProps<'/projects/[proj
     ? { version: project.roleConfigVersion, name: project.roleLabel }
     : roles.find((entry) => entry.id === project.roleId);
   const route = project.intakeSnapshot ? snapshotSchema.parse(project.intakeSnapshot).plan : null;
-  const [preparation, sessions, courses, suggestions] = await Promise.all([
+  const [preparation, sessions, courses, suggestions, intake] = await Promise.all([
     preparationView(ctx, project, role?.version),
     listInterviews(ctx, project.id),
     projectLessons(ctx, project.id),
@@ -57,6 +58,7 @@ export default async function ProjectPage({ params }: PageProps<'/projects/[proj
         ...project.materialTopics.map((t) => t.focus),
       ],
     ),
+    intakeDocuments(ctx, project),
   ]);
   const recording = sessions.find((row) => row.source === 'upload');
   const latestReview = sessions.find((s) => s.source !== 'retake' && s.reviewId)?.reviewId;
@@ -82,6 +84,14 @@ export default async function ProjectPage({ params }: PageProps<'/projects/[proj
       </header>
       <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,3fr)_minmax(17rem,2fr)]">
         <div className="grid min-w-0 gap-4">
+          {intake?.needsReview && sessions.length === 0 && (
+            <IntakeDocumentsReview
+              projectId={project.id}
+              states={intake.states}
+              goalMayContain={intake.goalMayContain}
+              documents={documents}
+            />
+          )}
           {!!project.intakeSnapshot && (
             <GeneratedRoute
               projectId={project.id}
@@ -221,7 +231,9 @@ export default async function ProjectPage({ params }: PageProps<'/projects/[proj
                 const document = documents.find((d) => d.kind === kind);
                 const label = documentLabels[kind];
                 const Icon = kind === 'resume' ? FileText : BriefcaseBusiness;
-                const path = '/projects/' + project.id + '/documents/' + kind;
+                const path = documentPath(project.id, kind);
+                const fromGoal = intake?.states[kind] === 'from_goal';
+                const unrecognized = !document && intake?.goalMayContain;
                 return (
                   <Card key={kind} className="flex min-w-0 flex-col gap-4">
                     <div className="flex items-center gap-3">
@@ -233,9 +245,11 @@ export default async function ProjectPage({ params }: PageProps<'/projects/[proj
                         <p className="text-caption text-subtle-foreground">
                           {document ? (
                             <>
-                              当前版本 V{document.versionNo} ·{' '}
+                              {fromGoal && '摘自目标 · '}当前版本 V{document.versionNo} ·{' '}
                               <ProjectDate date={document.createdAt} />
                             </>
+                          ) : unrecognized ? (
+                            '目标中未识别'
                           ) : (
                             '尚未添加'
                           )}
@@ -245,12 +259,23 @@ export default async function ProjectPage({ params }: PageProps<'/projects/[proj
                     <p className="text-body text-muted-foreground line-clamp-3 wrap-anywhere whitespace-pre-line">
                       {document
                         ? document.preview
-                        : kind === 'resume'
-                          ? '添加用于这个岗位的简历，可随时保存新的版本。'
-                          : '保存目标职位的职责与要求，方便准备时对照。'}
+                        : unrecognized
+                          ? '目标里如果粘贴过' + label + '，可以从原文补存。'
+                          : kind === 'resume'
+                            ? '添加用于这个岗位的简历，可随时保存新的版本。'
+                            : '保存目标职位的职责与要求，方便准备时对照。'}
                     </p>
                     <div className="mt-auto flex flex-wrap gap-2">
-                      <Button asChild variant={document ? 'secondary' : 'soft'} size="sm">
+                      {unrecognized && (
+                        <Button asChild variant="soft" size="sm">
+                          <Link href={path + '?from=goal'}>从目标原文补存</Link>
+                        </Button>
+                      )}
+                      <Button
+                        asChild
+                        variant={document ? 'secondary' : unrecognized ? 'ghost' : 'soft'}
+                        size="sm"
+                      >
                         <Link href={path}>
                           {!document && <Plus aria-hidden />}
                           {(document ? '查看' : '添加') + label}

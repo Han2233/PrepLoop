@@ -11,7 +11,15 @@ import { createModelAdapter } from '../ai/model';
 import { registerJobHandlers, runNextJob } from '../jobs/worker';
 import { readProject } from '../db/repositories/projects';
 import { readInterview, latestReportId } from '../db/repositories/interviews';
-import { beginIntake, createIntakeHandler, intakeJobType, intakeStatus } from './project-intake';
+import {
+  beginIntake,
+  createIntakeHandler,
+  goalDocumentDraft,
+  intakeDocuments,
+  intakeJobType,
+  intakeStatus,
+} from './project-intake';
+import { saveProjectDocument } from './project-documents';
 import { readProjectRole, snapshotSchema } from './project-role';
 import {
   startInterview,
@@ -184,5 +192,87 @@ databaseTest(
       'planner.match',
       'planner.match',
     ]);
+  },
+);
+
+databaseTest(
+  'shows goal excerpts to confirm and flags an empty extraction the learner can fill from the goal',
+  async ({ db }) => {
+    const [owner, outsider] = await db
+      .insert(users)
+      .values(['paste', 'other'].map((n) => ({ displayName: n, email: n + '@example.test' })))
+      .returning();
+    const ctx = { db, ownerId: owner!.id };
+    const resume =
+      '练习用简历：李同学，计算机专业硕士。熟练使用 Python 与 SQL，参与过校园外卖平台的订单分析，' +
+      '负责搭建复购率指标，用窗口函数统计用户首单与复购间隔，并向运营汇报活动效果。';
+    const jd =
+      '岗位描述：数据分析实习生。职责是维护业务指标体系、完成活动效果评估；要求熟悉 SQL 窗口函数、' +
+      '了解 A/B 实验与因果推断的基本概念，能把分析结论讲给业务同事。';
+    const goal = '帮我准备数据分析实习面试。\n' + resume + '\n' + jd;
+    const draft = (resumeExcerpt: string | null, jdExcerpt: string | null) => ({
+      content: JSON.stringify({
+        title: '数据分析实习',
+        roleName: '数据分析实习生',
+        summary: '先练指标口径，再练活动评估。',
+        resumeExcerpt,
+        jdExcerpt,
+        areas: ['指标', '实验'].map((title) => ({
+          title,
+          topics: [
+            {
+              title: title + '的基本问题',
+              exercise: '说明这个概念指什么，并举一个能区分它的例子。',
+              criteria: ['说清概念', '举出能区分的例子'],
+            },
+          ],
+        })),
+      }),
+    });
+    const plan = async (id: string, reply: ReturnType<typeof draft>) => {
+      await beginIntake(ctx, id, { goal });
+      const generate = createModelAdapter(
+        new FakeLLM({ 'planner.intake': [reply] }),
+        'offline',
+      ).generateStructured;
+      await runNextJob(
+        db,
+        'paste',
+        registerJobHandlers([[intakeJobType, createIntakeHandler(generate)]]),
+      );
+      return (await readProject(ctx, id))!;
+    };
+
+    // The planner returned no excerpt although the goal holds both documents.
+    const emptyId = randomUUID();
+    const empty = await plan(emptyId, draft(null, null));
+    expect([empty.currentResumeId, empty.currentJdId]).toEqual([null, null]);
+    expect(await intakeDocuments(ctx, empty)).toEqual({
+      states: { resume: 'missing', job_description: 'missing' },
+      goalMayContain: true,
+      needsReview: true,
+    });
+    expect(goalDocumentDraft(empty, 'resume')).toBe(goal);
+    await saveProjectDocument(ctx, emptyId, 'resume', randomUUID(), { mode: 'text', text: resume });
+    const filled = (await readProject(ctx, emptyId))!;
+    expect((await intakeDocuments(ctx, filled))?.states).toEqual({
+      resume: 'provided',
+      job_description: 'missing',
+    });
+    expect(await readProject({ db, ownerId: outsider!.id }, emptyId)).toBeUndefined();
+
+    // Excerpts are saved as versions the learner is asked to check for completeness.
+    const savedId = randomUUID();
+    const saved = await plan(savedId, draft(resume, jd));
+    expect(await readDocument(ctx, savedId, 'resume', saved.currentResumeId!)).toMatchObject({
+      text: resume,
+      versionNo: 1,
+    });
+    expect(await intakeDocuments(ctx, saved)).toEqual({
+      states: { resume: 'from_goal', job_description: 'from_goal' },
+      goalMayContain: false,
+      needsReview: true,
+    });
+    expect(goalDocumentDraft(saved, 'resume')).toBe('帮我准备数据分析实习面试。\n' + resume);
   },
 );
