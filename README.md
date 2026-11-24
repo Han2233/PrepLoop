@@ -58,6 +58,10 @@ pnpm dev
 
 运行 `pnpm test` 时，每个数据库测试会创建独立的内存 PostgreSQL、应用仓库中的迁移，并在结束后关闭。仅运行测试可跳过本地数据库配置。
 
+## 服务器部署
+
+单机 Docker Compose 部署（网站、worker、PostgreSQL）、首次开通成员和备份恢复见[部署说明](docs/deployment.md)。
+
 ## 常用命令
 
 | 命令 | 作用 |

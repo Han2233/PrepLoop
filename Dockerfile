@@ -1,0 +1,35 @@
+FROM node:22-bookworm-slim AS dependencies
+WORKDIR /app
+RUN npm install --global pnpm@10.33.0
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+RUN pnpm install --frozen-lockfile
+
+FROM dependencies AS build
+ENV NEXT_TELEMETRY_DISABLED=1
+COPY tsconfig.json next.config.ts ./
+COPY src ./src
+COPY scripts/worker.ts scripts/migrate.ts ./scripts/
+COPY content/roles ./content/roles
+COPY content/knowledge-cards ./content/knowledge-cards
+COPY drizzle ./drizzle
+RUN mkdir -p public && pnpm build
+# The worker shares the full production dependency tree with the standalone server.
+RUN rm -rf .next/standalone/node_modules && CI=true pnpm install --frozen-lockfile --prod --offline
+
+FROM node:22-bookworm-slim
+RUN apt-get -o Acquire::Retries=4 update && apt-get -o Acquire::Retries=4 install -y --no-install-recommends ffmpeg ca-certificates && rm -rf /var/lib/apt/lists/*
+WORKDIR /app
+ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 HOSTNAME=0.0.0.0 PORT=3000
+COPY --from=build /app/node_modules ./node_modules
+COPY --from=build /app/.next/standalone ./
+COPY --from=build /app/.next/static ./.next/static
+COPY --from=build /app/public ./public
+COPY --from=build /app/content ./content
+COPY --from=build /app/drizzle ./drizzle
+COPY --from=build /app/src ./src
+COPY --from=build /app/scripts ./scripts
+COPY --from=build /app/tsconfig.json ./tsconfig.json
+RUN mkdir -p .next/cache /data && chown -R node:node .next/cache /data
+USER node
+EXPOSE 3000
+CMD ["node", "server.js"]

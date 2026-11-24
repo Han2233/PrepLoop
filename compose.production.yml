@@ -1,0 +1,75 @@
+name: preploop
+x-runtime: &runtime
+  image: ${PREPLOOP_IMAGE:?Set PREPLOOP_IMAGE to the release image tag}
+  init: true
+  restart: unless-stopped
+  environment:
+    DATABASE_URL: postgres://preploop:${POSTGRES_PASSWORD:?Set a hex database password}@postgres:5432/preploop
+    BETTER_AUTH_URL: ${BETTER_AUTH_URL:?Set the public HTTPS origin}
+    BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:?Set the persistent account secret}
+    AI_PROVIDER: deepseek
+    AUTH_ALLOW_SIGNUP: ${AUTH_ALLOW_SIGNUP:-false}
+    SPEECH_PROVIDER: ${SPEECH_PROVIDER:-fake}
+    DASHSCOPE_API_KEY:
+    DASHSCOPE_WORKSPACE_ID:
+    STORAGE_DIR: /data
+  volumes:
+    - media:/data
+  depends_on:
+    migrate:
+      condition: service_completed_successfully
+  logging:
+    driver: json-file
+    options:
+      max-size: 10m
+      max-file: '3'
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: preploop
+      POSTGRES_USER: preploop
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set a hex database password}
+    command: ['postgres', '-c', 'shared_buffers=32MB', '-c', 'max_connections=45']
+    volumes:
+      - db:/var/lib/postgresql/data
+    mem_limit: 256m
+    healthcheck:
+      test: ['CMD', 'pg_isready', '-U', 'preploop', '-d', 'preploop']
+      interval: 5s
+      timeout: 3s
+      retries: 20
+  migrate:
+    image: ${PREPLOOP_IMAGE:?Set PREPLOOP_IMAGE}
+    environment:
+      DATABASE_URL: postgres://preploop:${POSTGRES_PASSWORD:?Set a hex database password}@postgres:5432/preploop
+    command: ['node', '--import', 'tsx', 'scripts/migrate.ts']
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: 'no'
+  web:
+    <<: *runtime
+    ports:
+      - '127.0.0.1:${PREPLOOP_PORT:-3210}:3000'
+    mem_limit: 576m
+    healthcheck:
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          "fetch('http://127.0.0.1:3000/login').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+      interval: 30s
+      timeout: 6s
+      start_period: 20s
+  worker:
+    <<: *runtime
+    command: ['node', '--import', 'tsx', 'scripts/worker.ts']
+    mem_limit: 640m
+volumes:
+  db:
+  media:

@@ -12,6 +12,7 @@ const documentAssets = [
 ];
 
 const nextConfig: NextConfig = {
+  output: 'standalone',
   devIndicators: false,
   serverExternalPackages: ['pdfjs-dist'],
   outputFileTracingIncludes: {
