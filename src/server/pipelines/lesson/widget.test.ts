@@ -220,4 +220,21 @@ it('leaves the widget out when a revision moves its plan to another step', async
     ]),
   );
   expect(retitled.outcome.content.steps[1]!.widget?.html).toBe(sampleWidgetHtml);
+
+  // A reworded plan on the same step keeps the widget and sends it to the re-review.
+  const reworded = await run(
+    draft([
+      first,
+      {
+        ...second,
+        narration: sampleWidgetNarration,
+        widgetPlan: { ...plan, goal: plan.goal + '再看最后一批不满时的情况。' },
+      },
+    ]),
+  );
+  const rereview = reworded.requests.filter((r) => r.purpose === 'lesson.audit')[1]!;
+  expect(JSON.parse(rereview.messages.at(-1)!.content as string).widgets).toHaveProperty(
+    'step-2.widget',
+  );
+  expect(reworded.outcome.content.steps[1]!.widget?.html).toBe(sampleWidgetHtml);
 });

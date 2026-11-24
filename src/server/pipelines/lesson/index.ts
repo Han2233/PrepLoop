@@ -1,4 +1,3 @@
-import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
 import { lessonSchema } from '../../../lib/lesson';
 import { auditLesson, generateLesson, type LessonMaterials } from '../../agents/tutor';
@@ -303,14 +302,12 @@ export async function runLesson(
     (pass.audit?.output.edits ?? []).filter((edit) => !widgetOnly(pass.draft.output, edit.quote));
   let widgetDropped = false;
   // The widget was written for one step. A revision that moves the plan to another step (new
-  // position and new title) or changes what it should show leaves the widget out.
+  // position and new title) leaves it out; one that rewords the plan on the same step keeps it for
+  // the re-review, which reads the widget's configuration and drops it if it no longer fits.
   const widgetIndex = (draft: typeof initial.output) => {
     const index = draft.steps.findIndex((step) => step.widgetPlan);
     const step = draft.steps[index];
-    const same =
-      step !== undefined &&
-      isDeepStrictEqual(step.widgetPlan, widgetStep?.widgetPlan) &&
-      (index === plannedAt || step.title === widgetStep?.title);
+    const same = step !== undefined && (index === plannedAt || step.title === widgetStep?.title);
     return generated && !widgetDropped && same ? index : -1;
   };
   const reviewedWidget = (draft: typeof initial.output) => {
