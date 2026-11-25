@@ -107,6 +107,18 @@ export function projectCurriculum(
   return { role, areas };
 }
 type Project = NonNullable<Awaited<ReturnType<typeof readProject>>>;
+/**
+ * The project's generated route as areas of skill ids in route order, including the topics the
+ * learner added; null for projects planned before goal-first intake (O1-30).
+ */
+export function projectRoute(project: Pick<Project, 'id' | 'intakeSnapshot' | 'materialTopics'>) {
+  if (!project.intakeSnapshot) return null;
+  const { plan, bank } = snapshotSchema.parse(project.intakeSnapshot);
+  return projectCurriculum(plan, bank, project.id, project.materialTopics).areas.map((a) => ({
+    title: a.title,
+    skillIds: a.topics.map((t) => t.skillId),
+  }));
+}
 export async function roleForProject(
   project: Project,
   selected: MaterialHint[] = [],

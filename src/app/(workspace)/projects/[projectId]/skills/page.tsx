@@ -1,6 +1,6 @@
 import { PageHeader } from '@/components/common/page-header';
 import { comparisonPath } from '@/lib/answer-comparison';
-import { ArrowLeft, ArrowRight, ChevronRight, Layers3 } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Layers3, Route } from 'lucide-react';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { z } from 'zod';
@@ -8,11 +8,14 @@ import { EmptyState } from '@/components/common/page-state';
 import { StartLesson } from '@/components/lessons/start-lesson';
 import { ProjectDate } from '@/components/projects/document-meta';
 import { AnswerQuote } from '@/components/skills/answer-quote';
+import { RouteProgressRing } from '@/components/skills/route-progress';
+import { SkillArea } from '@/components/skills/skill-area';
 import { SkillStatusBadge } from '@/components/skills/skill-status-badge';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { projectIdSchema } from '@/lib/project-documents';
-import { skillStatusSchema, type SkillStatus } from '@/lib/review-status';
+import { skillStatusSchema } from '@/lib/review-status';
+import { skillMapPath, skillMapSections } from '@/lib/skill-map-view';
 import { cn } from '@/lib/utils';
 import { skillIdSchema } from '@/server/content/role-config';
 import { requireOwner } from '@/server/next/auth';
@@ -20,18 +23,6 @@ import { projectSkillMap } from '@/server/services/skill-map';
 
 const filters = z.object({ status: skillStatusSchema.optional(), skill: skillIdSchema.optional() });
 type MapView = NonNullable<Awaited<ReturnType<typeof projectSkillMap>>>;
-function mapUrl(projectId: string, status?: SkillStatus, skill?: string) {
-  const params = new URLSearchParams();
-  if (status) params.set('status', status);
-  if (skill) params.set('skill', skill);
-  return (
-    '/projects/' +
-    projectId +
-    '/skills' +
-    (params.size ? '?' + params : '') +
-    (skill ? '#skill-record' : '')
-  );
-}
 
 function RecordCard({
   projectId,
@@ -121,9 +112,11 @@ export default async function SkillMapPage({
   if (!view) notFound();
   const status = query.data.status && (view.selected?.status ?? query.data.status);
   const topics = view.areas.flatMap((a) => a.topics);
-  const visible = view.areas
-    .map((a) => ({ ...a, topics: a.topics.filter((t) => !status || t.status === status) }))
-    .filter((a) => a.topics.length);
+  const sections = skillMapSections(view.areas, view.route, { status, skill });
+  const routeTopics = sections.route?.flatMap((s) => s.all) ?? [];
+  const routeShown = sections.route?.filter((s) => s.shown.length) ?? [];
+  const restShown = sections.rest.filter((s) => s.shown.length);
+  const restCount = sections.rest.reduce((sum, s) => sum + s.all.length, 0);
   return (
     <>
       <PageHeader
@@ -141,84 +134,136 @@ export default async function SkillMapPage({
           view.roleName + ' · ' + view.areas.length + ' 个领域 · ' + topics.length + ' 项技能'
         }
       />
-      <nav
-        aria-label="按技能状态筛选"
-        className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6"
-      >
-        {[undefined, ...skillStatusSchema.options].map((filter) => {
-          const active = status === filter;
-          const count = filter ? topics.filter((t) => t.status === filter).length : topics.length;
-          return (
-            <Link
-              key={filter ?? 'all'}
-              href={mapUrl(id.data, filter)}
-              aria-current={active ? 'page' : undefined}
-              className={cn(
-                'bg-card rounded-item grid justify-items-start gap-2 border px-4 py-3',
-                active
-                  ? 'border-primary ring-selection-ring ring-2'
-                  : 'border-border hover:border-primary',
-              )}
-            >
-              {filter ? (
-                <SkillStatusBadge status={filter} />
-              ) : (
-                <span className="text-meta flex items-center gap-2 font-medium">
-                  <Layers3 aria-hidden className="size-4" />
-                  全部技能
-                </span>
-              )}
-              <span className="text-heading font-semibold tabular-nums">{count}</span>
-            </Link>
-          );
-        })}
-      </nav>
-      <p className="text-meta text-muted-foreground">
-        完成短课会留下学习记录，学习效果需要通过新的面试回答复测确认。
-      </p>
-      {view.selected && <RecordCard projectId={id.data} topic={view.selected} />}
-      {visible.map((area) => (
-        <Card key={area.id} className="grid min-w-0 gap-3">
-          <div className="flex items-baseline gap-2">
-            <h2 className="text-title font-semibold">{area.title}</h2>
-            <span className="text-caption text-muted-foreground">{area.topics.length} 项</span>
+      {sections.route && routeTopics.length > 0 && (
+        <Card
+          variant="raised"
+          aria-labelledby="route-summary-title"
+          className="grid gap-5 p-5 sm:p-6 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)] lg:items-center lg:gap-8"
+        >
+          <div className="grid min-w-0 content-start gap-2">
+            <p className="text-meta text-primary-soft-foreground inline-flex items-center gap-1.5 font-semibold">
+              <Route aria-hidden className="size-4" />
+              本项目路线
+            </p>
+            <h2 id="route-summary-title" className="text-heading font-bold tabular-nums">
+              {sections.route.length} 个方向 · {routeTopics.length} 项技能
+            </h2>
+            <p className="text-meta text-muted-foreground max-w-prose">
+              {restCount
+                ? '路线里的技能排在最前面。其余 ' +
+                  restCount +
+                  ' 项岗位技能收在下方，面试中也可能问到。'
+                : '这个岗位的技能都在本项目路线里。'}
+            </p>
           </div>
-          <ul className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,240px),1fr))] gap-2">
-            {area.topics.map((t) => (
-              <li key={t.id}>
-                <Link
-                  href={mapUrl(id.data, status, t.id)}
-                  prefetch={false}
-                  aria-current={t.id === skill ? 'true' : undefined}
-                  className={cn(
-                    'rounded-item hover:border-primary grid h-full gap-3 border p-3',
-                    t.id === skill
-                      ? 'border-primary bg-primary-soft'
-                      : 'border-border bg-background',
-                  )}
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <h3 className="text-body font-semibold wrap-anywhere">{t.title}</h3>
-                    <ChevronRight aria-hidden className="text-muted-foreground size-4 shrink-0" />
-                  </div>
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <SkillStatusBadge status={t.status} />
-                    <span className="text-caption text-muted-foreground">{t.source}</span>
-                  </div>
-                </Link>
-              </li>
-            ))}
-          </ul>
+          <div className="w-full max-w-md min-w-0 lg:justify-self-end">
+            <RouteProgressRing statuses={routeTopics.map((t) => t.status)} />
+          </div>
         </Card>
-      ))}
-      {!visible.length && (
+      )}
+      <nav aria-label="按技能状态筛选" className="grid gap-2">
+        <p className="text-caption text-subtle-foreground">
+          按状态筛选岗位全部 {topics.length} 项技能
+        </p>
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
+          {[undefined, ...skillStatusSchema.options].map((filter) => {
+            const active = status === filter;
+            const count = filter ? topics.filter((t) => t.status === filter).length : topics.length;
+            return (
+              <Link
+                key={filter ?? 'all'}
+                href={skillMapPath(id.data, filter)}
+                aria-current={active ? 'page' : undefined}
+                className={cn(
+                  'bg-card rounded-item shadow-card grid justify-items-start gap-2 border px-4 py-3',
+                  active
+                    ? 'border-primary ring-selection-ring ring-3'
+                    : 'border-card-border hover:border-primary',
+                )}
+              >
+                {filter ? (
+                  <SkillStatusBadge status={filter} />
+                ) : (
+                  <span className="text-meta flex items-center gap-2 font-medium">
+                    <Layers3 aria-hidden className="size-4" />
+                    全部技能
+                  </span>
+                )}
+                <span className="text-heading font-semibold tabular-nums">{count}</span>
+              </Link>
+            );
+          })}
+        </div>
+      </nav>
+      {!sections.route && (
+        <p className="text-meta text-muted-foreground">
+          完成短课会留下学习记录，学习效果需要通过新的面试回答复测确认。
+        </p>
+      )}
+      {view.selected && <RecordCard projectId={id.data} topic={view.selected} />}
+      {routeShown.length > 0 && (
+        <section aria-labelledby="route-skills-title" className="grid min-w-0 gap-3">
+          <h2 id="route-skills-title" className="text-title flex items-center gap-2 font-semibold">
+            <Route aria-hidden className="text-primary-soft-foreground size-5" />
+            路线中的技能
+          </h2>
+          <ol className="grid gap-3">
+            {sections.route!.map(
+              (section, i) =>
+                section.shown.length > 0 && (
+                  <li key={section.id} className="min-w-0">
+                    <SkillArea
+                      section={section}
+                      index={i + 1}
+                      projectId={id.data}
+                      status={status}
+                      selected={skill}
+                    />
+                  </li>
+                ),
+            )}
+          </ol>
+        </section>
+      )}
+      {restShown.length > 0 && (
+        <section
+          aria-labelledby={sections.route ? 'rest-skills-title' : undefined}
+          aria-label={sections.route ? undefined : '岗位技能'}
+          className="grid min-w-0 gap-3"
+        >
+          {sections.route && (
+            <div className="grid gap-0.5">
+              <h2
+                id="rest-skills-title"
+                className="text-title flex items-center gap-2 font-semibold"
+              >
+                <Layers3 aria-hidden className="text-muted-foreground size-5" />
+                其余岗位技能
+              </h2>
+              <p className="text-caption text-subtle-foreground">
+                {restCount} 项 · 不在本项目路线里，点开领域查看
+              </p>
+            </div>
+          )}
+          {restShown.map((section) => (
+            <SkillArea
+              key={section.id}
+              section={section}
+              projectId={id.data}
+              status={status}
+              selected={skill}
+            />
+          ))}
+        </section>
+      )}
+      {!routeShown.length && !restShown.length && (
         <Card>
           <EmptyState
             title="该状态下暂无技能"
             description="可以切换状态，或查看这个岗位的全部技能。"
             action={
               <Button asChild size="sm" variant="secondary">
-                <Link href={mapUrl(id.data)}>查看全部技能</Link>
+                <Link href={skillMapPath(id.data)}>查看全部技能</Link>
               </Button>
             }
           />

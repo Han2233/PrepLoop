@@ -1,9 +1,11 @@
 import { randomUUID } from 'node:crypto';
+import { eq } from 'drizzle-orm';
 import { expect } from 'vitest';
 import { loadRoleConfig } from '../content/load-role-config';
-import { skillObservations, users } from '../db/schema';
+import { projects, skillObservations, users } from '../db/schema';
 import { databaseTest } from '../db/testing/database-test';
 import { createProject } from './projects';
+import { bankSnapshot } from './project-role';
 import { saveProjectDocument } from './project-documents';
 import { projectSkillMap, skillStates } from './skill-map';
 
@@ -122,4 +124,77 @@ databaseTest("reports each route skill status from the owner's own records", asy
   });
   expect(states.get(untouched)).toEqual({ status: 'unverified', source: null });
   expect((await skillStates(other, projectId, [studied])).get(studied)?.status).toBe('unverified');
+});
+
+databaseTest('returns the generated route in order beside the role catalog', async ({ db }) => {
+  const [owner] = await db
+    .insert(users)
+    .values({ displayName: 'route map', email: 'route-map@example.test' })
+    .returning({ ownerId: users.id });
+  const ctx = { db, ...owner! };
+  const { id: projectId } = await createProject(ctx, randomUUID(), {
+    title: '路线地图',
+    roleId: 'backend',
+  });
+  const bank = await loadRoleConfig('backend');
+  const task = (title: string, catalogSkill: string | null) => ({
+    title,
+    exercise: '说明删除缓存失败后读请求会读到什么，以及怎样补偿。',
+    criteria: ['说明旧值会保留到什么时候。', '给出一种补偿方式。'],
+    catalogSkill,
+  });
+  await db
+    .update(projects)
+    .set({
+      intakeGoal: '准备后端实习面试',
+      intakeSnapshot: {
+        plan: {
+          title: '后端实习',
+          roleName: '后端开发',
+          summary: '先补缓存一致性，再练排查。',
+          bank: 'backend',
+          resumeExcerpt: null,
+          jdExcerpt: null,
+          areas: [
+            { title: '缓存一致性', topics: [task('删除失败的补偿', 'backend.cache.invalidation')] },
+            { title: '线上排查', topics: [task('慢接口排查', null)] },
+          ],
+        },
+        bank: bankSnapshot(bank),
+        promptRef: 'planner.intake@sample',
+        model: 'fake',
+      },
+    })
+    .where(eq(projects.id, projectId));
+  await db.insert(skillObservations).values({
+    ownerId: ctx.ownerId,
+    projectId,
+    skillId: 'backend.cache.invalidation',
+    kind: 'lesson_completed',
+    sourceType: 'lesson',
+    sourceId: randomUUID(),
+    summary: '完成短课《删除失败的补偿》。',
+  });
+  const map = await projectSkillMap(ctx, projectId);
+  expect(map?.route).toEqual([
+    { title: '缓存一致性', skillIds: ['backend.cache.invalidation'] },
+    { title: '线上排查', skillIds: ['backend.practice2.topic1'] },
+  ]);
+  const topics = map!.areas.flatMap((a) => a.topics);
+  // The catalog stays complete, so the page can list the skills outside the route.
+  expect(topics.length).toBeGreaterThan(2);
+  expect(topics.find((t) => t.id === 'backend.cache.invalidation')).toMatchObject({
+    source: '短课完成记录',
+    at: expect.any(Date),
+  });
+  expect(topics.find((t) => t.id === 'backend.practice2.topic1')).toMatchObject({
+    title: '慢接口排查',
+    at: null,
+  });
+  // Projects planned before goal-first intake have no route.
+  const { id: legacy } = await createProject(ctx, randomUUID(), {
+    title: '旧项目',
+    roleId: 'backend',
+  });
+  expect((await projectSkillMap(ctx, legacy))?.route).toBeNull();
 });

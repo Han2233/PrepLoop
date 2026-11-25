@@ -4,7 +4,7 @@ import { lessonPath } from '../../lib/lesson';
 import { documentLabels } from '../../lib/project-documents';
 import { reviewPath } from '../../lib/review-detail';
 import type { AnswerEvidence, SkillObservationKind } from '../../lib/review-status';
-import { roleForProject } from './project-role';
+import { projectRoute, roleForProject } from './project-role';
 import { readDocument } from '../db/repositories/project-documents';
 import { readProject } from '../db/repositories/projects';
 import { readSkillObservations } from '../db/repositories/skill-observations';
@@ -199,9 +199,16 @@ export async function projectSkillMap(ctx: ServiceContext, projectId: string, sk
     projectTitle: project.title,
     roleName: role.name,
     selected,
+    route: projectRoute(project),
     areas: areas.map((a) => ({
       ...a,
-      topics: a.topics.map(({ id, title, status, source }) => ({ id, title, status, source })),
+      topics: a.topics.map(({ id, title, status, source, basis }) => ({
+        id,
+        title,
+        status,
+        source,
+        at: basis?.createdAt ?? null,
+      })),
     })),
   };
 }
