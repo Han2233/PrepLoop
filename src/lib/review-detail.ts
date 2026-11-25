@@ -46,11 +46,48 @@ export const actionLabels = {
   supply_facts: '补充我的经历',
   clarify: '补充或澄清',
 };
-export function feedbackGroup(f: ReportFinding) {
+/** Verb phrases naming each follow-up action in the review overview (O1-29). */
+export const actionButtonLabels = {
+  learn: '开始短课',
+  re_answer: '重新回答',
+  supply_facts: '补充我的经历',
+  clarify: '补充或澄清',
+};
+export type FeedbackGroup = 'withdrawn' | 'clarify' | 'demonstrated' | 'practice';
+/** The groups a review counts, most pressing first; withdrawn drafts are never counted. */
+export const shownGroups = ['practice', 'clarify', 'demonstrated'] as const;
+export type ShownGroup = (typeof shownGroups)[number];
+export function feedbackGroup(f: Pick<ReportFinding, 'verdict' | 'issueType'>): FeedbackGroup {
   if (f.verdict === 'withdraw') return 'withdrawn';
   if (f.verdict === 'insufficient_evidence' || f.issueType === 'insufficient_context')
     return 'clarify';
   return f.issueType === null ? 'demonstrated' : 'practice';
+}
+/** How many kept findings of one question fall in each group, most pressing first (O1-29). */
+export function questionGroups(question: Pick<ReportQuestion, 'findings'>) {
+  return shownGroups
+    .map((group) => ({
+      group,
+      count: question.findings.filter((f) => feedbackGroup(f) === group).length,
+    }))
+    .filter(({ count }) => count > 0);
+}
+/** The first finding of a group in question order, which the overview's count tiles open. */
+export function firstFindingOf(questions: ReportQuestion[], group: ShownGroup) {
+  return questions.flatMap((q) => q.findings).find((f) => feedbackGroup(f) === group);
+}
+/**
+ * The review's follow-up actions in question order: every kept finding with a next action.
+ * Withdrawn drafts and inconclusive findings carry no action, so they never appear.
+ */
+export function reviewActions(questions: ReportQuestion[]) {
+  return questions.flatMap((question) =>
+    question.findings.flatMap((finding) =>
+      finding.action && finding.verdict !== 'withdraw'
+        ? [{ question, finding, action: finding.action }]
+        : [],
+    ),
+  );
 }
 export const questionName = (q: ReportQuestion) =>
   '主问题 ' + q.main + (q.followUp ? ' · 追问 ' + q.followUp : '');

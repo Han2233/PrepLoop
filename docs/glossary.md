@@ -78,6 +78,7 @@
 | 用例推演 | demonstration | `finding.demonstration` | 特定题设下可以逐步核对的反例或计算。核验员独立复算，报告在评价依据中展示。 |
 | 问题类型 | issue type | `IssueType` | `knowledge_gap`、`unclear_expression`、`missing_project_detail`、`insufficient_context` |
 | 后续行动 | next action | `NextActionType` | `learn`、`re_answer`、`supply_facts`、`clarify` |
+| 反馈分组 | feedback group | `feedbackGroup` | 复盘页按核验结果统计反馈：`demonstrated`（已展现，保留且无问题类型）、`practice`（待练习）、`clarify`（待澄清，信息不足或上下文不足）、`withdrawn`（已撤回，不计数） |
 | 学习任务 | learning task | `learning_tasks` | `origin`：`checklist`、`finding`。复盘生成的任务初始状态为 `pending`（待处理） |
 | 课堂练习偏好 | classroom practice preference | `lessonPracticeEnabled` | 账户级开关，默认关闭。关闭时直接阅读，可以不作答完成课程。 |
 | 课程图示 | lesson diagram | `LessonDiagram` | 课程存档中的可渲染图示，包括流程图、时序图、数值图、版式对照和互动课件。旧课的 Mermaid 源码在读取时转换成流程图或时序图。 |

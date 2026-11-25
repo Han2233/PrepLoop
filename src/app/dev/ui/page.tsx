@@ -6,6 +6,7 @@ import {
   Moon,
   PanelsTopLeft,
   Presentation,
+  ScanText,
   SlidersHorizontal,
   Sun,
   TextQuote,
@@ -19,6 +20,7 @@ import { ControlsPreview } from '@/components/dev/controls-preview';
 import { DiagramPreview } from '@/components/dev/diagram-preview';
 import { StagePreview } from '@/components/dev/stage-preview';
 import { ReviewPreview } from '@/components/dev/review-preview';
+import { ReviewPagePreview } from '@/components/dev/review-page-preview';
 import { StatePreview } from '@/components/dev/state-preview';
 import { SurfacePreview } from '@/components/dev/surface-preview';
 import { PageHeader } from '@/components/common/page-header';
@@ -40,6 +42,14 @@ const sections = [
     content: <SkillEvidencePreview />,
   },
   { id: 'feedback', title: '复盘反馈', icon: TextQuote, content: <ReviewPreview /> },
+  // One full-width copy with a theme switch: two copies would share the URL hash and element ids.
+  {
+    id: 'review-page',
+    title: '复盘页',
+    icon: ScanText,
+    content: <ReviewPagePreview />,
+    single: true,
+  },
   { id: 'diagrams', title: '课程图示', icon: Workflow, content: <DiagramPreview /> },
   { id: 'stage', title: '课堂舞台', icon: Presentation, content: <StagePreview /> },
   { id: 'controls', title: '基础控件', icon: SlidersHorizontal, content: <ControlsPreview /> },
@@ -110,10 +120,14 @@ export default function UiGalleryPage() {
             ))}
           </nav>
         </div>
-        {sections.map(({ id, title, content }) => (
-          <section key={id} id={id} className="grid scroll-mt-4 gap-3">
-            <h2 className="text-title font-semibold">{title}</h2>
-            <ThemePair title={title}>{content}</ThemePair>
+        {sections.map((section) => (
+          <section key={section.id} id={section.id} className="grid scroll-mt-4 gap-3">
+            <h2 className="text-title font-semibold">{section.title}</h2>
+            {'single' in section ? (
+              section.content
+            ) : (
+              <ThemePair title={section.title}>{section.content}</ThemePair>
+            )}
           </section>
         ))}
       </main>

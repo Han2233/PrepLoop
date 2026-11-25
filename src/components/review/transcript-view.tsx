@@ -1,5 +1,10 @@
 import { CornerDownLeft, MessageSquareText, MessagesSquare, TextQuote } from 'lucide-react';
-import type { ReportFinding, ReportQuestion, ReportSpeech } from '@/lib/review-detail';
+import {
+  feedbackGroup,
+  type ReportFinding,
+  type ReportQuestion,
+  type ReportSpeech,
+} from '@/lib/review-detail';
 import type { AnswerEvidence } from '@/lib/review-status';
 import { rangeLabel, type SpeechRange } from '@/lib/review-audio';
 import { cn } from '@/lib/utils';
@@ -52,12 +57,15 @@ export function TranscriptView({
   const extra = span && !ids.includes(span.utteranceId) ? span.utteranceId : null;
   const rows = speech.filter((s) => ids.includes(s.id) || s.id === extra);
   return (
-    <Card aria-labelledby="transcript-title" className="grid min-w-0 content-start gap-4">
-      <header className="flex items-center justify-between gap-2">
-        <h3 id="transcript-title" className="text-title flex items-center gap-2 font-semibold">
-          <MessagesSquare aria-hidden className="text-muted-foreground size-5" />
+    <Card
+      aria-labelledby="transcript-title"
+      className="grid min-w-0 content-start gap-4 lg:sticky lg:top-4 lg:flex lg:max-h-[calc(100dvh-2rem)] lg:flex-col"
+    >
+      <header className="flex shrink-0 items-center justify-between gap-2">
+        <h2 id="transcript-title" className="text-title flex items-center gap-2 font-semibold">
+          <MessagesSquare aria-hidden className="text-primary-soft-foreground size-5" />
           问答原文
-        </h3>
+        </h2>
         {span && (
           <Button
             variant="ghost"
@@ -65,11 +73,14 @@ export function TranscriptView({
             onClick={() => document.getElementById('feedback-' + finding?.id)?.focus()}
           >
             <CornerDownLeft aria-hidden />
-            返回评价
+            返回反馈
           </Button>
         )}
       </header>
-      <div className="grid gap-3">
+      <div
+        id="review-transcript"
+        className="grid gap-3 lg:-m-1 lg:min-h-0 lg:overflow-y-auto lg:overscroll-contain lg:p-1"
+      >
         {rows.map((u) => {
           const candidate = u.role === 'candidate';
           const atPlayhead = current.some((row) => row.id === u.id);
@@ -85,7 +96,7 @@ export function TranscriptView({
                 atPlayhead && 'ring-primary ring-2',
               )}
             >
-              <h4
+              <h3
                 className={cn(
                   'text-caption flex items-center gap-1.5 font-semibold',
                   candidate ? 'text-primary-soft-foreground' : 'text-muted-foreground',
@@ -109,7 +120,7 @@ export function TranscriptView({
                   </span>
                 )}
                 {active && <span className="text-muted-foreground font-normal">· 已定位原话</span>}
-              </h4>
+              </h3>
               {onSeek &&
                 (range ? (
                   <button
@@ -132,7 +143,7 @@ export function TranscriptView({
                 <MarkedAnswer
                   text={u.text}
                   span={active ? span : undefined}
-                  neutral={finding?.issueType === 'insufficient_context'}
+                  neutral={!!finding && feedbackGroup(finding) === 'clarify'}
                 />
               </p>
               {u.audioId && (

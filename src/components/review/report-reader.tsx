@@ -1,13 +1,6 @@
 'use client';
 
-import {
-  ChevronDown,
-  CircleDashed,
-  CornerDownRight,
-  ListTree,
-  MessageSquareText,
-  Tag,
-} from 'lucide-react';
+import { ChevronDown, MessageSquareText } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import Link from 'next/link';
 import { supplementLabels } from '@/lib/fact-supplement';
@@ -17,13 +10,13 @@ import {
   type ReportQuestion,
   type ReportSpeech,
 } from '@/lib/review-detail';
-import { cn } from '@/lib/utils';
 import { Card } from '../ui/card';
 import { evidenceAudioLabel, questionRange, speechAt, type SpeechRange } from '@/lib/review-audio';
 import { AudioTimeline } from './audio-timeline';
 import { ReportOverview } from './report-overview';
 import { StartLesson } from '../lessons/start-lesson';
 import { FindingCard } from './finding-card';
+import { QuestionNav } from './question-nav';
 import { TranscriptView } from './transcript-view';
 
 function subscribe(notify: () => void) {
@@ -37,6 +30,20 @@ function locateMark() {
   mark?.focus({ preventScroll: true });
   mark?.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
 }
+/** Brings a feedback card into view and keeps its quote visible in the transcript's own scroll. */
+function revealCard(findingId: string) {
+  const card = document.getElementById('feedback-' + findingId);
+  card?.focus({ preventScroll: true });
+  card?.scrollIntoView({ block: 'start', behavior: 'instant' });
+  const box = document.getElementById('review-transcript');
+  const mark = document.getElementById('review-quote');
+  // On narrow screens the transcript does not scroll by itself; leave the page on the card.
+  if (!box || !mark || box.scrollHeight <= box.clientHeight) return;
+  const outer = box.getBoundingClientRect(),
+    inner = mark.getBoundingClientRect();
+  if (inner.top < outer.top || inner.bottom > outer.bottom)
+    box.scrollTop += inner.top - outer.top - 16;
+}
 
 export function ReportReader({
   projectId,
@@ -45,6 +52,7 @@ export function ReportReader({
   speech,
   supplementControls,
   retakeControls,
+  comparisonControls,
   recordingId,
 }: {
   projectId: string;
@@ -52,7 +60,9 @@ export function ReportReader({
   questions: ReportQuestion[];
   speech: ReportSpeech[];
   supplementControls?: Record<string, React.ReactNode>;
+  /** The retake form of each answered question, shown on its re-answer feedback or below. */
   retakeControls?: Record<string, React.ReactNode>;
+  comparisonControls?: Record<string, React.ReactNode>;
   recordingId?: string | null;
 }) {
   const location = useSyncExternalStore(subscribe, hash, initialHash);
@@ -78,6 +88,8 @@ export function ReportReader({
   const [position, setPosition] = useState<number | null>(null);
   const audioRef = useRef<HTMLAudioElement>(null);
   const pendingSeek = useRef<SpeechRange | null>(null);
+  // Set when the overview opens a finding: show its card instead of jumping to the transcript.
+  const revealing = useRef(false);
   const question =
     (followed?.location === location && questions.find((q) => q.id === followed.id)) || anchor;
   const finding = question === anchor ? anchoredFinding : undefined;
@@ -110,7 +122,10 @@ export function ReportReader({
       note?.scrollIntoView({ block: 'start' });
       return;
     }
-    if (anchoredFinding) {
+    if (anchoredFinding && revealing.current) {
+      revealing.current = false;
+      revealCard(anchoredFinding.id);
+    } else if (anchoredFinding) {
       if (evidence) {
         locateMark();
         const clip = document.getElementById(
@@ -146,11 +161,18 @@ export function ReportReader({
       requestAnimationFrame(locateAnchor);
     } else window.location.hash = fragment;
   }
+  function openFinding(id: string) {
+    revealing.current = true;
+    select('f-' + id);
+  }
   const visible = question.findings.filter((f) => f.verdict !== 'withdraw');
   const withdrawn = question.findings.filter((f) => f.verdict === 'withdraw');
-  const skills = [...new Set(question.findings.map((f) => f.skill).filter(Boolean))];
+  const retakeOnCard = visible.some((f) => f.action?.type === 're_answer');
+  const retake = retakeControls?.[question.id];
+  const comparisons = comparisonControls?.[question.id];
   return (
     <>
+      <ReportOverview questions={questions} onSelect={openFinding} />
       {recordingId && (
         <AudioTimeline
           recordingId={recordingId}
@@ -168,155 +190,117 @@ export function ReportReader({
           }}
         />
       )}
-      <ReportOverview questions={questions} onSelect={(id) => select('f-' + id)} />
-      <section className="grid min-w-0 gap-4" aria-label="逐题复盘">
-        <div className="grid gap-3">
-          <h2 className="text-title flex items-center gap-2 font-semibold">
-            <ListTree aria-hidden className="text-primary size-5" />
-            逐题复盘
-          </h2>
-          <nav aria-label="选择主问题或追问" className="flex flex-wrap gap-2">
-            {questions
-              .filter((q) => !q.followUp)
-              .map((main) => (
-                <div
-                  key={main.id}
-                  className="rounded-item border-border bg-card flex max-w-full flex-wrap items-center gap-0.5 border p-1"
-                >
-                  {questions
-                    .filter((q) => q.main === main.main)
-                    .map((q) => (
-                      <button
-                        key={q.id}
-                        title={q.focus ?? undefined}
-                        type="button"
-                        aria-label={questionName(q) + (q.answered ? '' : '，未作答')}
-                        aria-pressed={q.id === question.id}
-                        onClick={() => select('q-' + q.id)}
-                        className={cn(
-                          'text-meta inline-flex min-h-8 items-center gap-1 rounded-full px-3 font-medium',
-                          q.id === question.id
-                            ? 'bg-primary text-primary-foreground'
-                            : 'text-muted-foreground hover:bg-muted',
-                        )}
-                      >
-                        {q.followUp > 0 && <CornerDownRight aria-hidden className="size-3.5" />}
-                        {q.followUp ? '追问 ' + q.followUp : '主问题 ' + q.main}
-                        {!q.answered && <CircleDashed aria-hidden className="size-3.5" />}
-                      </button>
-                    ))}
-                </div>
-              ))}
-          </nav>
-        </div>
-        <div className="grid min-w-0 items-start gap-4 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]">
-          <div className="grid min-w-0 gap-3">
-            <TranscriptView
-              question={question}
-              speech={speech}
-              span={span}
-              finding={finding}
-              current={current}
-              onSeek={recordingId ? seek : undefined}
-            />
-            {retakeControls?.[question.id]}
-            {!!question.supplements?.length && (
-              <details className="rounded-item border-border bg-card border p-3">
-                <summary className="text-meta cursor-pointer font-medium">
-                  本次复盘参考的事后补充（{question.supplements.length}）
+      <QuestionNav
+        questions={questions}
+        current={question.id}
+        onSelect={(id) => select('q-' + id)}
+      />
+      <div className="grid min-w-0 items-start gap-4 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
+        <section aria-labelledby="question-feedback-title" className="grid min-w-0 gap-3">
+          <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+            <h2
+              id="question-feedback-title"
+              className="text-title flex items-center gap-2 font-semibold"
+            >
+              <MessageSquareText aria-hidden className="text-primary-soft-foreground size-5" />
+              本题反馈
+            </h2>
+            <span className="text-caption text-subtle-foreground wrap-anywhere">
+              {questionName(question)}
+              {question.focus ? ' · ' + question.focus : ''}
+            </span>
+          </div>
+          <div key={question.id} className="grid min-w-0 gap-3">
+            {visible.map((f) => (
+              <FindingCard
+                key={f.id}
+                entry={f}
+                supplementEntry={supplementControls?.[f.id]}
+                actionEntry={
+                  f.action?.type === 'learn' ? (
+                    <StartLesson
+                      projectId={projectId}
+                      source={{ kind: 'finding', reviewId, findingId: f.id }}
+                    />
+                  ) : f.action?.type === 're_answer' ? (
+                    retake
+                  ) : undefined
+                }
+                audioLabels={f.evidence.map((e) =>
+                  evidenceAudioLabel(byId.get(e.utteranceId), Boolean(recordingId)),
+                )}
+                selected={f.id === finding?.id}
+                index={index}
+                onLocate={(i) => select('f-' + f.id + (i ? '/' + i : ''))}
+              />
+            ))}
+            {!visible.length && (
+              <Card variant="inset" className="text-meta text-muted-foreground">
+                {question.answered ? '本题没有保留的反馈。' : '这道题未作答，复盘跳过了评价。'}
+              </Card>
+            )}
+            {withdrawn.length > 0 && (
+              <details className="group">
+                <summary className="text-meta text-muted-foreground hover:text-foreground flex min-h-8 w-fit cursor-pointer list-none items-center gap-2 px-1">
+                  查看已撤回的草稿（{withdrawn.length}）
+                  <ChevronDown aria-hidden className="size-4 group-open:rotate-180" />
                 </summary>
-                <ul className="mt-3 grid gap-3">
-                  {question.supplements.map((note) => (
-                    <li key={note.id} className="grid gap-1">
-                      <Link
-                        href={
-                          reviewPath(projectId, note.reviewId) +
-                          '#s-' +
-                          note.findingId +
-                          '/' +
-                          note.id
-                        }
-                        className="text-caption text-primary w-fit underline"
-                      >
-                        来自原复盘 · {supplementLabels[note.kind]}
-                      </Link>
-                      <p className="text-meta wrap-anywhere whitespace-pre-wrap">{note.text}</p>
-                    </li>
+                <div className="mt-2 grid gap-2">
+                  {withdrawn.map((f) => (
+                    <FindingCard
+                      key={f.id}
+                      entry={f}
+                      selected={false}
+                      index={0}
+                      onLocate={() => {}}
+                    />
                   ))}
-                </ul>
+                </div>
               </details>
             )}
-            {skills.length > 0 && (
-              <p className="text-caption text-muted-foreground flex flex-wrap items-center gap-2 px-2">
-                <Tag aria-hidden className="size-3.5" />
-                相关技能
-                {skills.map((s) => (
-                  <span key={s} className="bg-muted rounded-full px-2 py-0.5">
-                    {s}
-                  </span>
-                ))}
-              </p>
-            )}
           </div>
-          <Card aria-label="本题评价" className="grid min-w-0 gap-4">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <h3 className="text-title flex items-center gap-2 font-semibold">
-                <MessageSquareText aria-hidden className="text-muted-foreground size-5" />
-                本题评价
-              </h3>
-              <span className="text-caption text-muted-foreground">{questionName(question)}</span>
+          {question.answered && (
+            <div id="practice-again" className="flex scroll-mt-4 flex-wrap items-center gap-2">
+              {!retakeOnCard && retake}
+              {comparisons}
             </div>
-            <div key={question.id} className="grid gap-3">
-              {visible.map((f) => (
-                <FindingCard
-                  key={f.id}
-                  entry={f}
-                  supplementEntry={supplementControls?.[f.id]}
-                  lessonEntry={
-                    f.action?.type === 'learn' && (
-                      <StartLesson
-                        projectId={projectId}
-                        source={{ kind: 'finding', reviewId, findingId: f.id }}
-                      />
-                    )
-                  }
-                  audioLabel={evidenceAudioLabel(
-                    byId.get(f.evidence[f.id === finding?.id ? index : 0]?.utteranceId ?? ''),
-                    Boolean(recordingId),
-                  )}
-                  selected={f.id === finding?.id}
-                  index={index}
-                  onLocate={(i) => select('f-' + f.id + (i ? '/' + i : ''))}
-                />
-              ))}
-              {!visible.length && (
-                <p className="text-meta text-muted-foreground">
-                  {question.answered ? '本题没有保留的评价。' : '这道题未作答，复盘跳过了评价。'}
-                </p>
-              )}
-              {withdrawn.length > 0 && (
-                <details className="group">
-                  <summary className="text-meta text-muted-foreground flex cursor-pointer list-none items-center gap-2">
-                    查看已撤回的草稿（{withdrawn.length}）
-                    <ChevronDown aria-hidden className="size-4 group-open:rotate-180" />
-                  </summary>
-                  <div className="mt-2 grid gap-2">
-                    {withdrawn.map((f) => (
-                      <FindingCard
-                        key={f.id}
-                        entry={f}
-                        selected={false}
-                        index={0}
-                        onLocate={() => {}}
-                      />
-                    ))}
-                  </div>
-                </details>
-              )}
-            </div>
-          </Card>
-        </div>
-      </section>
+          )}
+          {!!question.supplements?.length && (
+            <details className="rounded-item bg-card shadow-card border-card-border border p-3">
+              <summary className="text-meta cursor-pointer font-medium">
+                本次复盘参考的事后补充（{question.supplements.length}）
+              </summary>
+              <ul className="mt-3 grid gap-3">
+                {question.supplements.map((note) => (
+                  <li key={note.id} className="grid gap-1">
+                    <Link
+                      href={
+                        reviewPath(projectId, note.reviewId) +
+                        '#s-' +
+                        note.findingId +
+                        '/' +
+                        note.id
+                      }
+                      className="text-caption text-primary w-fit underline"
+                    >
+                      来自原复盘 · {supplementLabels[note.kind]}
+                    </Link>
+                    <p className="text-meta wrap-anywhere whitespace-pre-wrap">{note.text}</p>
+                  </li>
+                ))}
+              </ul>
+            </details>
+          )}
+        </section>
+        <TranscriptView
+          question={question}
+          speech={speech}
+          span={span}
+          finding={finding}
+          current={current}
+          onSeek={recordingId ? seek : undefined}
+        />
+      </div>
     </>
   );
 }

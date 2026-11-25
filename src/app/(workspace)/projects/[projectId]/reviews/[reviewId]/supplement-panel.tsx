@@ -28,7 +28,7 @@ export function SupplementPanel({
   return (
     <section
       aria-label={supplementLabels[kind]}
-      className="border-border-subtle grid gap-4 border-t p-4"
+      className="border-border-subtle grid gap-4 border-t pt-3"
     >
       {notes.map((note) => (
         <article
@@ -38,7 +38,7 @@ export function SupplementPanel({
           className="grid scroll-mt-4 gap-2"
         >
           <header className="text-caption text-muted-foreground flex flex-wrap items-center justify-between gap-2">
-            <h5 className="font-medium">用户事后补充 · {supplementLabels[note.kind]}</h5>
+            <h3 className="font-medium">用户事后补充 · {supplementLabels[note.kind]}</h3>
             <ProjectDate date={note.createdAt} />
           </header>
           <blockquote className="bg-muted rounded-item text-body p-3 wrap-anywhere whitespace-pre-wrap">
@@ -46,7 +46,7 @@ export function SupplementPanel({
           </blockquote>
           {note.analysis ? (
             <div className="grid gap-2">
-              <h5 className="text-meta font-semibold">结合补充后的分析</h5>
+              <h3 className="text-meta font-semibold">结合补充后的分析</h3>
               <p className="text-body wrap-anywhere">{note.analysis.output.interpretation}</p>
               {note.analysis.output.nextStep && (
                 <p className="text-meta text-muted-foreground wrap-anywhere">

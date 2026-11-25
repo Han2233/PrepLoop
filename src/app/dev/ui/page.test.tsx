@@ -33,6 +33,9 @@ it('renders the gallery groups in both themes and labels the fictional first ans
     expect(html).toContain('aria-label="' + group + ' · 深色"');
   }
   expect(html.match(/虚构示例 · 首次回答/g)).toHaveLength(2);
+  // The review page preview is one full-width copy with a theme switch.
+  expect(html).toContain('aria-label="复盘页 · 浅色"');
+  expect(html).toContain('本场后续行动');
   expect(html).toContain('我把预约记录和名额更新放在同一个事务里');
   for (const name of ['技能状态', '问题类型', '练习备注', '选择页面状态'])
     expect(html).toContain(name);

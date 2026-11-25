@@ -122,37 +122,37 @@ export default async function ReportPage({
             .filter((q) => q.answered)
             .map((q) => [
               q.id,
-              <div
+              <form
                 key={q.id}
-                id="practice-again"
-                className="flex scroll-mt-4 flex-wrap items-center gap-2"
+                action={beginRetake.bind(
+                  null,
+                  projectId,
+                  q.original?.reviewId ?? reviewId,
+                  q.original?.qaItemId ?? q.id,
+                  randomUUID(),
+                )}
               >
-                <form
-                  action={beginRetake.bind(
-                    null,
-                    projectId,
-                    q.original?.reviewId ?? reviewId,
-                    q.original?.qaItemId ?? q.id,
-                    randomUUID(),
-                  )}
-                >
-                  <SubmitButton size="sm" variant="secondary" pendingLabel="正在打开原题…">
-                    <RotateCcw aria-hidden />
-                    重新回答
-                  </SubmitButton>
-                </form>
-                {pairs
-                  .filter((pair) => pair.qaItemId === q.id || pair.originalQaId === q.id)
-                  .map((pair, i) => (
-                    <Button key={pair.reviewId} asChild size="sm" variant="soft">
-                      <Link href={comparisonPath(projectId, pair.qaItemId, pair.reviewId)}>
-                        <Columns2 aria-hidden />
-                        {i ? '较早的回答对比' : '查看回答对比'}
-                      </Link>
-                    </Button>
-                  ))}
-              </div>,
+                <SubmitButton size="sm" variant="secondary" pendingLabel="正在打开原题…">
+                  <RotateCcw aria-hidden />
+                  重新回答
+                </SubmitButton>
+              </form>,
             ]),
+        )}
+        comparisonControls={Object.fromEntries(
+          report.questions.map((q) => [
+            q.id,
+            pairs
+              .filter((pair) => pair.qaItemId === q.id || pair.originalQaId === q.id)
+              .map((pair, i) => (
+                <Button key={pair.reviewId} asChild size="sm" variant="soft">
+                  <Link href={comparisonPath(projectId, pair.qaItemId, pair.reviewId)}>
+                    <Columns2 aria-hidden />
+                    {i ? '较早的回答对比' : '查看回答对比'}
+                  </Link>
+                </Button>
+              )),
+          ]),
         )}
         recordingId={report.recordingId}
         key={reviewId}
