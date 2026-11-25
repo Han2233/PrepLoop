@@ -361,3 +361,71 @@ it('passes the widget description and the learner-visible widget state as data, 
     message.widgetState,
   );
 });
+
+it('answers a greeting without checking a relation or bringing up the exercise', async () => {
+  const exercise = '写请求先删缓存再更新数据库，说出旧价会在哪一步回到缓存。';
+  const step = {
+    id: 'step-1',
+    title: '删缓存后的读请求',
+    body: '正文',
+    narration: '先看读请求。',
+    sourcePassageIds: [],
+    check: question,
+  };
+  const lesson = {
+    content: {
+      title: '缓存旧值',
+      target: { exercise, criteria: ['标出先后'] },
+      objectives: ['标出先后'],
+      skillId: 'backend.cache.invalidation',
+      sourcePassageIds: [],
+      practice: [],
+      steps: [step],
+    },
+    retrieval: { ...retrievalDefaults, roleId: 'backend', query: '', skillIds: [], hits: [] },
+  };
+  const llm = new FakeLLM({ 'tutor.ground': [{ content: JSON.stringify({ relation: null }) }] });
+  const ground = vi.spyOn(llm, 'complete');
+  const stream = vi.fn(
+    (_request: Parameters<typeof streamChat>[0]) => new ReadableStream<string>(),
+  );
+  const generate = createModelAdapter(llm, 'fake').generateStructured;
+  const turnId = '7a1d2c3b-4e5f-4a6b-8c7d-9e0f1a2b3c4d';
+
+  await tutorReply(
+    ctx,
+    lesson,
+    [],
+    { turnId, stepId: 'step-1', question: '你好' },
+    undefined,
+    stream,
+    generate,
+  );
+  expect(ground).not.toHaveBeenCalled();
+  const greeting = stream.mock.calls[0]![0];
+  expect(greeting.prompt.template).toContain('smallTalk');
+  expect(JSON.parse(greeting.messages.at(-1)!.content as string)).toEqual({
+    stepId: 'step-1',
+    question: '你好',
+    smallTalk: true,
+  });
+  // The lesson itself stays available so the reply can offer where to start.
+  expect(greeting.messages[0]!.content).toContain('删缓存后的读请求');
+
+  const asked = '你好，提交新价以后缓存为什么还是旧价？';
+  await tutorReply(
+    ctx,
+    lesson,
+    [],
+    { turnId, stepId: 'step-1', question: asked },
+    undefined,
+    stream,
+    generate,
+  );
+  expect(ground).toHaveBeenCalledTimes(1);
+  expect(JSON.parse(stream.mock.calls[1]![0].messages.at(-1)!.content as string)).toMatchObject({
+    question: asked,
+    exercise,
+    stepQuestion: question.prompt,
+  });
+});
