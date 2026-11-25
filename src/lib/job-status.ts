@@ -10,3 +10,41 @@ export const jobStatuses = [
 ] as const;
 export const jobStatusSchema = z.enum(jobStatuses);
 export type JobStatus = z.infer<typeof jobStatusSchema>;
+
+/** Where one of the viewer's queued jobs stands in its worker lane (O1-19). */
+export type QueueWait = {
+  lane: 'interactive' | 'background';
+  slots: number;
+  running: number;
+  ahead: number;
+  retryInSeconds: number;
+  /** How long the job has been due. */
+  waitedSeconds: number;
+};
+
+/** One sentence telling the learner what a queued job is waiting for. */
+export function queueWaitText({
+  lane,
+  slots,
+  running,
+  ahead,
+  retryInSeconds,
+  waitedSeconds,
+}: QueueWait) {
+  if (retryInSeconds > 0) return '上一次没有成功，约 ' + retryInSeconds + ' 秒后自动重试。';
+  if (ahead === 0 && running < slots)
+    return waitedSeconds > 30
+      ? '处理位空闲却还没开始，后台服务可能暂时没有运行。可以先离开，稍后回来查看。'
+      : '处理位空闲，通常几秒内开始。';
+  const work =
+    lane === 'interactive'
+      ? '面试出题共用 ' + slots + ' 个处理位'
+      : '短课生成、复盘、转写等后台任务共用 ' + slots + ' 个处理位';
+  return (
+    (ahead ? '前面还有 ' + ahead + ' 个任务排队，' : '') +
+    running +
+    ' 个正在处理（' +
+    work +
+    '），轮到后自动开始。'
+  );
+}

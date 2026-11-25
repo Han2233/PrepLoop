@@ -1,0 +1,84 @@
+import { ArrowRight, ChevronRight, FolderOpen } from 'lucide-react';
+import Link from 'next/link';
+import { ProjectDate } from '@/components/projects/document-meta';
+import { formatDate } from '@/lib/date-format';
+import { positionLabel } from '@/lib/lesson-progress';
+import type { NextStep } from '@/server/domain/next-step';
+import type { ProjectListContext } from '@/server/services/project-next-step';
+
+/** The project's next step in one line, chosen by the same rule as the project page (O1-19). */
+export function nextStepText(step: NextStep) {
+  switch (step.kind) {
+    case 'continue_interview':
+      return step.retake ? '继续原题复测' : '继续进行中的面试';
+    case 'continue_lesson':
+      return '继续短课「' + step.title + '」· ' + positionLabel(step.position);
+    case 'view_review':
+      return '查看 ' + formatDate(step.interviewAt) + '面试的复盘';
+    case 'start_interview':
+      return '开始一场模拟面试';
+  }
+}
+
+const latestLabels = {
+  reviewed: '已复盘',
+  reviewing: '等待复盘',
+  ended: '已结束',
+  active: '进行中',
+} as const;
+
+/** One project in the list: where it stands and what to do next. */
+export function ProjectRow({
+  project,
+  role,
+  context,
+}: {
+  project: { id: string; title: string; updatedAt: Date; planning?: boolean };
+  role: string;
+  context?: ProjectListContext;
+}) {
+  const latest = context?.latest;
+  return (
+    <Link
+      href={'/projects/' + project.id}
+      className="group hover:bg-muted focus-visible:ring-ring rounded-item flex min-w-0 items-center gap-4 px-5 py-4 focus-visible:ring-2"
+    >
+      <span className="bg-muted text-muted-foreground flex size-10 shrink-0 items-center justify-center rounded-full">
+        <FolderOpen aria-hidden className="size-5" />
+      </span>
+      <div className="grid min-w-0 flex-1 gap-1">
+        <span className="text-title font-semibold wrap-anywhere group-hover:underline">
+          {project.title}
+        </span>
+        <span className="text-meta text-muted-foreground">{role}</span>
+        {project.planning && (
+          <span className="text-meta text-muted-foreground">
+            正在规划练习路线，完成后可以开始准备
+          </span>
+        )}
+        {context && (
+          <span className="text-meta text-primary-soft-foreground flex items-start gap-1.5 font-medium wrap-anywhere">
+            <ArrowRight aria-hidden className="mt-0.5 size-4 shrink-0" />
+            下一步：{nextStepText(context.step)}
+          </span>
+        )}
+        <span className="text-caption text-subtle-foreground flex flex-wrap gap-x-3 gap-y-0.5">
+          {context &&
+            (latest ? (
+              <span>
+                最近{latest.retake ? '复测' : '面试'} {formatDate(latest.startedAt)} ·{' '}
+                {latestLabels[latest.state]}
+              </span>
+            ) : (
+              <span>还没有面试</span>
+            ))}
+          {!!context?.pending && <span>待完成 {context.pending} 项</span>}
+          <span>
+            更新于 <ProjectDate date={project.updatedAt} />
+          </span>
+        </span>
+      </div>
+      <ChevronRight aria-hidden className="text-subtle-foreground size-4 shrink-0" />
+    </Link>
+  );
+}

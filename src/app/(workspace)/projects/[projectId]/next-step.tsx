@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { ArrowRight, BookOpen, Mic, Play, ScanText, Settings2 } from 'lucide-react';
+import { ArrowRight, BookOpen, Mic, Play, ScanText } from 'lucide-react';
 import Link from 'next/link';
 import type { ReactNode } from 'react';
 import { begin } from '@/app/(workspace)/interviews/actions';
@@ -35,15 +35,6 @@ function StartInterview({
   );
 }
 
-const settings = (
-  <Button asChild size="lg" variant="ghost">
-    <Link href="/account#interview-settings">
-      <Settings2 aria-hidden />
-      面试设置
-    </Link>
-  </Button>
-);
-
 /**
  * The page's one raised block (O1-22): the next step chosen by `chooseNextStep`, and the route's
  * skills by status. Every count comes from saved records.
@@ -53,8 +44,11 @@ export function NextStepCard({
   step,
   statuses,
   reviewCounts,
+  settings,
 }: {
   projectId: string;
+  /** Interview settings opened in place (O1-19). */
+  settings?: ReactNode;
   step: NextStep;
   /** The route's skills, for the ring; empty when the project has no route. */
   statuses: SkillStatus[];

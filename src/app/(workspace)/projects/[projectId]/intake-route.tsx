@@ -10,6 +10,7 @@ import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { RefreshWhilePending } from '@/components/common/refresh-while-pending';
 import { JobProgress } from '@/components/common/job-progress';
+import { QueueNote } from '@/app/(workspace)/queue-note';
 import type { intakeStatus } from '@/server/services/project-intake';
 import { projectCurriculum, snapshotSchema } from '@/server/services/project-role';
 import { retryPreparationIntake } from '../intake-actions';
@@ -52,6 +53,7 @@ export function Planning({
             step={
               job.status === 'queued' ? '等待规划任务开始' : '正在梳理岗位方向、练习顺序和评价要点'
             }
+            waiting={<QueueNote jobId={job.id} />}
           />
           <RefreshWhilePending />
         </>

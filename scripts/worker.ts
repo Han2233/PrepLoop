@@ -13,6 +13,7 @@ import { interviewJobType } from '../src/server/services/interviews';
 import { prepJobType } from '../src/server/services/prep-checklists';
 import { createPrepHandler } from '../src/server/services/prepare-checklist-job';
 import { createReviewHandler } from '../src/server/services/review-job';
+import { workerLanes } from '../src/server/services/job-lanes';
 import { actionPlanJobType, createActionPlanHandler } from '../src/server/services/action-plans';
 import { reviewJobType } from '../src/server/services/reviews';
 
@@ -43,10 +44,7 @@ const handlers = registerJobHandlers([
 ]);
 
 // Interview steps wait on a person in the page, so lesson generation and reviews never delay them.
-const lanes: WorkerLane[] = [
-  { name: 'interactive', types: [interviewJobType], slots: 2 },
-  { name: 'background', slots: 2 },
-];
+const lanes: WorkerLane[] = workerLanes;
 
 async function main() {
   loadEnvConfig(process.cwd());

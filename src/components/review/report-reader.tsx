@@ -144,7 +144,14 @@ export function ReportReader({
     }
     if (fragment && (anchoredFinding || fragment === 'q-' + anchor?.id)) seek(target);
   }, [anchor, anchoredFinding, evidence, fragment, number, seek, target]);
-  useEffect(locateAnchor, [location, locateAnchor]);
+  // Refreshing while an analysis or ranking is pending hands in new props every few seconds; only
+  // a new address moves the page, so the reader stays on the question and position they chose.
+  const located = useRef<string | null>(null);
+  useEffect(() => {
+    if (located.current === location) return;
+    located.current = location;
+    locateAnchor();
+  }, [location, locateAnchor]);
 
   function onClock(audio: HTMLAudioElement, navigate: boolean) {
     const ms = Math.round(audio.currentTime * 1000);

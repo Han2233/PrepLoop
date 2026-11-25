@@ -9,15 +9,7 @@ import { ContinueLesson, type LessonResume } from '@/components/lessons/continue
 import { recordingPath } from '@/lib/recordings';
 import { interviewPath } from '@/lib/interviews';
 import { listInterviews } from '@/server/services/interviews';
-import {
-  BriefcaseBusiness,
-  FileText,
-  Plus,
-  Settings2,
-  Map as MapIcon,
-  ChevronDown,
-  Mic,
-} from 'lucide-react';
+import { BriefcaseBusiness, FileText, Plus, Map as MapIcon, ChevronDown, Mic } from 'lucide-react';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { ProjectDate } from '@/components/projects/document-meta';
@@ -35,9 +27,13 @@ import {
 } from '@/server/services/project-role';
 import { skillStates } from '@/server/services/skill-map';
 import { reviewGroupCounts } from '@/server/services/review-detail';
-import { chooseNextStep } from '@/server/domain/next-step';
+import { activeInterview, projectNextStep } from '@/server/services/project-next-step';
 import { formatDate } from '@/lib/date-format';
 import { NextStepCard } from './next-step';
+import { SettingsDialog } from '@/components/common/settings-dialog';
+import { InterviewSettingsForm } from '@/components/interviews/settings-form';
+import { updateInterviewSettings } from '@/app/(workspace)/account/actions';
+import { getInterviewSettings } from '@/server/services/account';
 import { RecentSessions } from './recent-sessions';
 import { materialSuggestions } from '@/server/services/personal-materials';
 import { addToPractice } from '../../account/materials/actions';
@@ -74,21 +70,23 @@ export default async function ProjectPage({ params }: PageProps<'/projects/[proj
         project.materialTopics,
       ).areas.flatMap((a) => a.topics)
     : [];
-  const [preparation, sessions, courses, suggestions, intake] = await Promise.all([
-    preparationView(ctx, project, role?.version),
-    listInterviews(ctx, project.id),
-    projectLessons(ctx, project.id),
-    materialSuggestions(
-      ctx,
-      project.id,
-      [project.roleLabel, project.title, route?.summary].filter(Boolean).join(' '),
-      [
-        ...(route?.areas.flatMap((a) => a.topics.map((t) => t.exercise)) ?? []),
-        ...project.materialTopics.map((t) => t.focus),
-      ],
-    ),
-    intakeDocuments(ctx, project),
-  ]);
+  const [preparation, sessions, courses, suggestions, intake, interviewSettings] =
+    await Promise.all([
+      preparationView(ctx, project, role?.version),
+      listInterviews(ctx, project.id),
+      projectLessons(ctx, project.id),
+      materialSuggestions(
+        ctx,
+        project.id,
+        [project.roleLabel, project.title, route?.summary].filter(Boolean).join(' '),
+        [
+          ...(route?.areas.flatMap((a) => a.topics.map((t) => t.exercise)) ?? []),
+          ...project.materialTopics.map((t) => t.focus),
+        ],
+      ),
+      intakeDocuments(ctx, project),
+      getInterviewSettings(ctx),
+    ]);
   const states = await skillStates(
     ctx,
     project.id,
@@ -101,27 +99,8 @@ export default async function ProjectPage({ params }: PageProps<'/projects/[proj
     ]),
   );
   const recording = sessions.find((row) => row.source === 'upload');
-  const reviewed = sessions.find((s) => s.source !== 'retake' && s.reviewId);
-  const active = sessions.find(
-    (row) => row.source !== 'upload' && row.status !== 'completed' && row.status !== 'abandoned',
-  );
-  const lastRead = [...continueBySkill(courses).values()].sort((a, b) => +b.at - +a.at)[0];
-  const step = chooseNextStep({
-    ...(active && {
-      activeInterview: { id: active.id, source: active.source === 'retake' ? 'retake' : 'mock' },
-    }),
-    ...(lastRead && {
-      lastLesson: {
-        lessonId: lastRead.lessonId,
-        title: courses.find((c) => c.id === lastRead.lessonId)?.title ?? '短课',
-        position: lastRead.position,
-        readAt: lastRead.at,
-      },
-    }),
-    ...(reviewed?.reviewId && {
-      latestReview: { reviewId: reviewed.reviewId, interviewAt: reviewed.startedAt },
-    }),
-  });
+  const active = activeInterview(sessions);
+  const step = projectNextStep(sessions, courses);
   // Review counts for the next step and the three most recent sessions, from kept findings.
   const recent = sessions.slice(0, 3);
   const counts = new Map(
@@ -150,6 +129,17 @@ export default async function ProjectPage({ params }: PageProps<'/projects/[proj
       return [t.skillId, { status: state?.status ?? 'unverified', note }] as const;
     }),
   );
+  // Interview settings open over the page, so the learner stays in the project (O1-19).
+  const settingsDialog = (size: 'sm' | 'lg') => (
+    <SettingsDialog
+      label="面试设置"
+      title="面试设置"
+      description="下一场面试开始时生效。"
+      size={size}
+    >
+      <InterviewSettingsForm initial={interviewSettings} action={updateInterviewSettings} />
+    </SettingsDialog>
+  );
   return (
     <>
       <PageHeader
@@ -173,6 +163,7 @@ export default async function ProjectPage({ params }: PageProps<'/projects/[proj
         step={step}
         statuses={routeTopics.map((t) => routeStates[t.skillId]!.status)}
         reviewCounts={nextCounts ?? undefined}
+        settings={settingsDialog('lg')}
       />
       <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,3fr)_minmax(17rem,2fr)]">
         <div className="grid min-w-0 gap-4">
@@ -259,12 +250,7 @@ export default async function ProjectPage({ params }: PageProps<'/projects/[proj
                 <Mic aria-hidden className="text-primary-soft-foreground size-5" />
                 模拟面试
               </h2>
-              <Button asChild variant="ghost" size="sm">
-                <Link href="/account#interview-settings">
-                  <Settings2 aria-hidden />
-                  面试设置
-                </Link>
-              </Button>
+              {settingsDialog('sm')}
             </div>
             <p className="text-meta text-muted-foreground">
               {active?.source === 'retake'

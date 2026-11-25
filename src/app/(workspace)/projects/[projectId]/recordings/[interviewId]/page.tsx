@@ -14,6 +14,7 @@ import { revalidatePath } from 'next/cache';
 import { Card } from '@/components/ui/card';
 import { SubmitButton } from '@/components/common/submit-button';
 import { JobProgress } from '@/components/common/job-progress';
+import { QueueNote } from '@/app/(workspace)/queue-note';
 import { RefreshWhilePending } from '@/components/common/refresh-while-pending';
 import { recordingIds, recordingPath } from '@/lib/recordings';
 import { requireOwner } from '@/server/next/auth';
@@ -121,6 +122,7 @@ export default async function RecordingPage({
           <JobProgress
             status={job.step === 'transcribe' && status === 'queued' ? 'running' : status}
             step={steps[job.step] ?? '处理录音'}
+            waiting={<QueueNote jobId={job.id} />}
           />
         )}
         {(status === 'running' || status === 'queued') && <RefreshWhilePending />}

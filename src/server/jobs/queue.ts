@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { and, asc, eq, gt, inArray, lte, or, sql } from 'drizzle-orm';
+import { and, asc, count, eq, gt, inArray, lt, lte, ne, notInArray, or, sql } from 'drizzle-orm';
 import type { PgUpdateSetSource } from 'drizzle-orm/pg-core';
 import type { AppDatabase } from '../db/client';
 import { jobs } from '../db/schema';
@@ -26,6 +26,51 @@ const workFields = {
   attempts: jobs.attempts,
   maxAttempts: jobs.maxAttempts,
 };
+
+/**
+ * Where a queued job stands in its lane (O1-19): how many jobs of the lane are running and how many
+ * queued ones the scheduler will claim first, plus seconds until a retry may start. The caller must
+ * have checked that the job belongs to the viewer; only these numbers cross owners.
+ */
+export async function queuePosition(
+  db: AppDatabase,
+  job: { id: string; runAfter: Date },
+  lane: { types: readonly string[] } | { excludeTypes: readonly string[] },
+) {
+  const inLane =
+    'types' in lane
+      ? inArray(jobs.type, [...lane.types])
+      : notInArray(jobs.type, [...lane.excludeTypes]);
+  const [row] = await db
+    .select({
+      running: count(sql`case when ${jobs.status} = 'running' then 1 end`),
+      ahead: count(
+        sql`case when ${jobs.status} = 'queued' and (${jobs.runAfter}, ${jobs.id}) < (${job.runAfter}::timestamptz, ${job.id}::uuid) then 1 end`,
+      ),
+      wait: sql<number>`greatest(0, ceil(extract(epoch from (${job.runAfter}::timestamptz - ${now}))))::int`,
+      waited: sql<number>`greatest(0, floor(extract(epoch from (${now} - ${job.runAfter}::timestamptz))))::int`,
+    })
+    .from(jobs)
+    .where(
+      and(
+        inLane,
+        ne(jobs.id, job.id),
+        or(
+          eq(jobs.status, 'running'),
+          and(
+            eq(jobs.status, 'queued'),
+            lt(jobs.runAfter, sql`${job.runAfter}::timestamptz + interval '1 millisecond'`),
+          ),
+        ),
+      ),
+    );
+  return {
+    running: row?.running ?? 0,
+    ahead: row?.ahead ?? 0,
+    retryInSeconds: row?.wait ?? 0,
+    waitedSeconds: row?.waited ?? 0,
+  };
+}
 
 export async function claimNextJob(db: AppDatabase, workerId: string, types: readonly string[]) {
   if (!types.length) return null;

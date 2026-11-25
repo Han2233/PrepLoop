@@ -5,6 +5,7 @@ import { lessonWorkspace } from '@/server/services/lesson-workspace';
 import { getLessonPracticePreference, getNarrationSettings } from '@/server/services/account';
 import { narrationRates } from '@/lib/narration';
 import { LessonContent, LessonGenerationStatus } from './workspace-view';
+import { QueueNote } from '@/app/(workspace)/queue-note';
 
 export default async function LessonPage({
   params,
@@ -22,7 +23,11 @@ export default async function LessonPage({
   if (!view) notFound();
   const query = await searchParams;
   return view.kind === 'job' ? (
-    <LessonGenerationStatus projectId={projectId} view={view} />
+    <LessonGenerationStatus
+      projectId={projectId}
+      view={view}
+      waiting={<QueueNote jobId={lessonId} />}
+    />
   ) : (
     <LessonContent
       projectId={projectId}

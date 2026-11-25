@@ -1,4 +1,4 @@
-import { and, desc, eq, isNull } from 'drizzle-orm';
+import { and, desc, eq, isNull, sql } from 'drizzle-orm';
 import type { ServiceContext } from '../../services/context';
 import { projects } from '../schema';
 
@@ -14,7 +14,11 @@ const listFields = {
 
 export function findOwnerProjects({ db, ownerId }: ServiceContext) {
   return db
-    .select(listFields)
+    .select({
+      ...listFields,
+      // A goal-first project whose route is still being planned (O1-19).
+      planning: sql<boolean>`${projects.intakeGoal} is not null and ${projects.intakeSnapshot} is null`,
+    })
     .from(projects)
     .where(and(eq(projects.ownerId, ownerId), isNull(projects.archivedAt)))
     .orderBy(desc(projects.updatedAt), projects.id);

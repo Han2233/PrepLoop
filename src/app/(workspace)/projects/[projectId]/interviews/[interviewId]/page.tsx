@@ -6,6 +6,8 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { answer, end, retry, retryInterviewReview } from '@/app/(workspace)/interviews/actions';
 import { JobProgress } from '@/components/common/job-progress';
+import { QueueNote } from '@/app/(workspace)/queue-note';
+import { updateNarrationSettings } from '@/app/(workspace)/account/actions';
 import { personalKeyErrorMessage } from '@/lib/deepseek-key';
 import { RefreshWhilePending } from '@/components/common/refresh-while-pending';
 import { SubmitButton } from '@/components/common/submit-button';
@@ -72,6 +74,9 @@ export default async function InterviewPage({
                 </Link>
               </Button>
             )}
+            {!view.reviewId && view.reviewJob?.status === 'queued' && (
+              <QueueNote jobId={view.reviewJob.id} />
+            )}
             {!view.reviewId &&
               (view.reviewJob?.status === 'queued' || view.reviewJob?.status === 'running') && (
                 <RefreshWhilePending />
@@ -135,6 +140,7 @@ export default async function InterviewPage({
               question={current.question}
               earlier={exchanges(thread.filter((t) => t.seq < current.seq))}
               settings={await getNarrationSettings(ctx)}
+              settingsAction={updateNarrationSettings}
               answer={answer.bind(null, projectId, id, current.seq)}
               context={
                 view.retake?.context.length ? (
@@ -185,6 +191,7 @@ export default async function InterviewPage({
                     <JobProgress
                       status={view.jobStatus === 'running' ? 'running' : 'queued'}
                       step={count ? '回答已保存，面试官正在准备下一题' : '面试官正在准备问题'}
+                      waiting={<QueueNote jobId={view.jobId} />}
                     />
                     <RefreshWhilePending />
                   </>

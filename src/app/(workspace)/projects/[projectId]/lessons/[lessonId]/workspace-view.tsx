@@ -46,9 +46,12 @@ function Origin({ projectId, source }: { projectId: string; source: LessonSource
 export function LessonGenerationStatus({
   projectId,
   view,
+  waiting,
 }: {
   projectId: string;
   view: Extract<Workspace, { kind: 'job' }>;
+  /** For a queued generation, what it is waiting for (O1-19). */
+  waiting?: React.ReactNode;
 }) {
   const failure = lessonFailureCopy[lessonFailureKind(view.error)];
   const retry = (label: string) => (
@@ -77,6 +80,7 @@ export function LessonGenerationStatus({
         <JobProgress status="cancelled" step="短课生成已取消" action={retry('继续生成')} />
       ) : (
         <>
+          {view.status === 'queued' && waiting}
           <p className="text-caption text-muted-foreground">
             可以先离开本页，生成会在后台继续；完成后本页会直接打开这节课。
           </p>

@@ -37,6 +37,7 @@ databaseTest(
         currentResumeId: null,
         currentJdId: null,
         updatedAt: expect.any(Date),
+        planning: false,
       },
     ]);
   },

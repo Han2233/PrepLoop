@@ -38,9 +38,12 @@ function Feedback({ entries, reportUrl }: { entries: ReportFinding[]; reportUrl:
 export function AnswerComparison({
   projectId,
   view,
+  lessons,
 }: {
   projectId: string;
   view: ReturnType<typeof alignAnswers> & { projectTitle: string };
+  /** The lessons for the original answer's study suggestions (O1-19). */
+  lessons?: React.ReactNode;
 }) {
   const sides = [view.before, view.after];
   const titles = ['原回答', '本次复测'];
@@ -52,6 +55,7 @@ export function AnswerComparison({
       <PageHeader
         eyebrow={view.projectTitle}
         title="回答对比"
+        actions={lessons}
         meta={
           <div className="text-meta text-muted-foreground flex items-start gap-2">
             {changed ? (

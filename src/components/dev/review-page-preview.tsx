@@ -1,7 +1,7 @@
 'use client';
 
-import { Moon, Sun } from 'lucide-react';
-import { useState } from 'react';
+import { Moon, RefreshCw, Sun } from 'lucide-react';
+import { useEffect, useState } from 'react';
 import type {
   ReportFinding,
   ReportQuestion,
@@ -245,6 +245,14 @@ const sampleProject = '00000000-0000-4000-8000-000000000000';
 
 export function ReviewPagePreview() {
   const [theme, setTheme] = useState<'light' | 'dark'>('light');
+  // Like the page's refresh while an analysis is pending: fresh copies of the same report.
+  const [refreshing, setRefreshing] = useState(false);
+  const [report, setReport] = useState({ questions, speech });
+  useEffect(() => {
+    if (!refreshing) return;
+    const timer = window.setInterval(() => setReport(structuredClone({ questions, speech })), 2500);
+    return () => window.clearInterval(timer);
+  }, [refreshing]);
   return (
     <div className="grid min-w-0 gap-3">
       <div role="group" aria-label="预览主题" className="flex flex-wrap gap-2">
@@ -260,6 +268,15 @@ export function ReviewPagePreview() {
             {value === 'light' ? '浅色' : '深色'}
           </Button>
         ))}
+        <Button
+          size="sm"
+          variant={refreshing ? 'soft' : 'secondary'}
+          aria-pressed={refreshing}
+          onClick={() => setRefreshing(!refreshing)}
+        >
+          <RefreshCw aria-hidden />
+          模拟排队时的自动刷新
+        </Button>
       </div>
       <section
         aria-label={'复盘页 · ' + (theme === 'light' ? '浅色' : '深色')}
@@ -270,8 +287,8 @@ export function ReviewPagePreview() {
         <ReportReader
           projectId={sampleProject}
           reviewId={sampleProject}
-          questions={questions}
-          speech={speech}
+          questions={report.questions}
+          speech={report.speech}
           actions={actions}
           ranking="planned"
           retakeControls={Object.fromEntries(

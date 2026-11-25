@@ -3,6 +3,7 @@ import { BookOpen, ChevronRight, ListChecks } from 'lucide-react';
 import Link from 'next/link';
 import { RefreshWhilePending } from '@/components/common/refresh-while-pending';
 import { JobProgress } from '@/components/common/job-progress';
+import { QueueNote } from '@/app/(workspace)/queue-note';
 import { ChecklistEvidence } from '@/components/projects/checklist-evidence';
 import { EvidenceDisclosure } from '@/components/projects/evidence-disclosure';
 import { AnswerQuote } from '@/components/skills/answer-quote';
@@ -188,6 +189,7 @@ export function PrepChecklistPanel({
           <JobProgress
             status={active}
             step={active === 'queued' ? '等待生成准备清单' : '正在提取技能并核对引文'}
+            waiting={<QueueNote jobId={job?.id} />}
           />
           <RefreshWhilePending />
         </>

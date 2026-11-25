@@ -1,9 +1,10 @@
 'use client';
-import Link from 'next/link';
-import { Settings2, Square, Volume2 } from 'lucide-react';
+import { Square, Volume2 } from 'lucide-react';
+import { SettingsDialog } from '../common/settings-dialog';
+import { NarrationSettingsForm } from './narration-settings';
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import type { ClipTarget } from '@/lib/answer-clips';
-import { narrationUrl, type NarrationSettings } from '@/lib/narration';
+import { narrationUrl, type NarrationResult, type NarrationSettings } from '@/lib/narration';
 import { stageButton } from '../common/stage-avatar';
 import { Card } from '../ui/card';
 import { AnswerForm } from './answer-form';
@@ -17,6 +18,7 @@ export function SpokenQuestion({
   answer,
   earlier = [],
   context,
+  settingsAction,
 }: {
   target: Omit<ClipTarget, 'clipId'>;
   question: string;
@@ -26,6 +28,8 @@ export function SpokenQuestion({
   earlier?: StageExchange[];
   /** Extra material above the answer box, such as a retake's original context. */
   context?: ReactNode;
+  /** Saves narration settings from the stage without leaving the question (O1-19). */
+  settingsAction: (previous: NarrationResult, form: FormData) => Promise<NarrationResult>;
 }) {
   const { playback, play, stop } = useNarrationPlayer();
   const [capturing, setCapturing] = useState(false);
@@ -98,14 +102,14 @@ export function SpokenQuestion({
               {active ? <Square aria-hidden /> : <Volume2 aria-hidden />}
               {playback?.phase === 'loading' ? '准备朗读…' : active ? '停止朗读' : '朗读题目'}
             </button>
-            <Link
-              href="/account#voice-settings"
-              aria-label="朗读设置"
+            <SettingsDialog
+              label="朗读设置"
               title="朗读设置"
-              className={stageButton + ' w-9 justify-center px-0'}
+              description="保存后，下一次朗读题目就会使用新的音色和语速。"
+              appearance="stage"
             >
-              <Settings2 aria-hidden />
-            </Link>
+              <NarrationSettingsForm initial={settings} action={settingsAction} />
+            </SettingsDialog>
           </>
         }
       />

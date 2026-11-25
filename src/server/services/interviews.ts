@@ -209,6 +209,7 @@ export async function interviewView(ctx: ServiceContext, projectId: string, id: 
     status: row.status,
     ended: !!row.endedAt,
     version: row.version,
+    jobId: job?.id,
     jobStatus: job?.status,
     jobError: job?.lastError,
     failed: job?.status === 'failed' || job?.status === 'cancelled',
