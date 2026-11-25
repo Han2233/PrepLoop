@@ -2,7 +2,12 @@
 
 import { Moon, Sun } from 'lucide-react';
 import { useState } from 'react';
-import type { ReportFinding, ReportQuestion, ReportSpeech } from '@/lib/review-detail';
+import type {
+  ReportFinding,
+  ReportQuestion,
+  ReportSpeech,
+  ReviewActionItem,
+} from '@/lib/review-detail';
 import { ReportReader } from '../review/report-reader';
 import { Button } from '../ui/button';
 
@@ -115,7 +120,7 @@ const questions: ReportQuestion[] = [
     findings: [
       finding('f3', {
         issueType: 'knowledge_gap',
-        skill: '删除失败的补偿',
+        skill: '缓存与数据库一致性',
         claim: '回答把第二次删除失败的处理交给过期时间，没有说明过期前读到旧值的影响和补偿方式。',
         evidence: [quote('u4', '那就等过期，我们过期时间设的是十分钟')],
         demonstration: {
@@ -207,6 +212,35 @@ const questions: ReportQuestion[] = [
   },
 ];
 
+// The learning planner's order with its reasons (O1-17): both study suggestions on the cache
+// skill are merged into one lesson.
+const actions: ReviewActionItem[] = [
+  {
+    key: 'learn:cache',
+    activity: 'learn',
+    findingIds: ['f2', 'f3'],
+    questionIds: ['q1', 'q2'],
+    reason: '缓存一致性是准备路线第 1 个方向，两处缺口都落在这项技能上，先学这一节短课。',
+    state: 'pending',
+  },
+  {
+    key: 're_answer:f8',
+    activity: 're_answer',
+    findingIds: ['f8'],
+    questionIds: ['q5'],
+    reason: '批大小的两种说法并存，整理后重新回答这道追问。',
+    state: 'pending',
+  },
+  {
+    key: 'supply_facts:f7',
+    activity: 'supply_facts',
+    findingIds: ['f7'],
+    questionIds: ['q4'],
+    reason: '本人负责的部分只需补充几句，可以随时完成。',
+    state: 'pending',
+  },
+];
+
 const sampleProject = '00000000-0000-4000-8000-000000000000';
 
 export function ReviewPagePreview() {
@@ -238,6 +272,8 @@ export function ReviewPagePreview() {
           reviewId={sampleProject}
           questions={questions}
           speech={speech}
+          actions={actions}
+          ranking="planned"
           retakeControls={Object.fromEntries(
             questions
               .filter((q) => q.answered)

@@ -116,7 +116,7 @@ export function projectRoute(project: Pick<Project, 'id' | 'intakeSnapshot' | 'm
   const { plan, bank } = snapshotSchema.parse(project.intakeSnapshot);
   return projectCurriculum(plan, bank, project.id, project.materialTopics).areas.map((a) => ({
     title: a.title,
-    skillIds: a.topics.map((t) => t.skillId),
+    skills: a.topics.map((t) => ({ skillId: t.skillId, title: t.title })),
   }));
 }
 export async function roleForProject(

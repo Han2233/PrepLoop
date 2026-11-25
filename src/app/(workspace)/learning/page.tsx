@@ -1,6 +1,7 @@
 import { PageHeader } from '@/components/common/page-header';
 import { StartLesson } from '@/components/lessons/start-lesson';
-import { BookOpen, ChevronRight, CircleHelp, Mic, NotebookPen } from 'lucide-react';
+import { actionIcons } from '@/components/review/feedback-groups';
+import { BookOpen, ChevronRight, ListOrdered } from 'lucide-react';
 import Link from 'next/link';
 import { EmptyState } from '@/components/common/page-state';
 import { Button } from '@/components/ui/button';
@@ -8,68 +9,102 @@ import { Card } from '@/components/ui/card';
 import { formatDateTime } from '@/lib/date-format';
 import { actionLabels, reviewPath } from '@/lib/review-detail';
 import { requireOwner } from '@/server/next/auth';
-import { listPendingReviewActions } from '@/server/services/reviews';
-
-const icons = { learn: BookOpen, re_answer: Mic, supply_facts: NotebookPen, clarify: CircleHelp };
-const activities = Object.keys(actionLabels) as (keyof typeof actionLabels)[];
+import { pendingActionsByReview } from '@/server/services/action-plans';
 
 export default async function LearningPage() {
-  const tasks = await listPendingReviewActions(await requireOwner());
+  const reviews = await pendingActionsByReview(await requireOwner());
   return (
     <div className="grid gap-5">
-      <PageHeader title="学习空间" description="按每场面试的最新复盘整理待处理的行动建议。" />
-      {tasks.length ? (
-        activities.map((type) => {
-          const group = tasks.filter((task) => task.activity === type);
-          if (!group.length) return null;
-          const Icon = icons[type];
-          const label = actionLabels[type];
-          return (
-            <Card key={type} aria-label={label}>
-              <h2 className="text-title mb-2 flex items-center gap-2 font-semibold">
-                <Icon className="text-primary size-5" aria-hidden />
-                {label}
-              </h2>
-              <ul className="divide-border-subtle divide-y">
-                {group.map((task) => (
-                  <li key={task.findingId} className="grid gap-1.5 py-3">
-                    <p className="text-caption text-muted-foreground flex flex-wrap gap-x-3">
-                      <span>{task.projectTitle}</span>
-                      <time dateTime={task.interviewedAt.toISOString()}>
-                        {formatDateTime(task.interviewedAt)}
-                      </time>
-                    </p>
-                    <p className="text-body leading-relaxed wrap-anywhere">{task.instruction}</p>
-                    <div className="flex flex-wrap items-center gap-2">
-                      {type === 'learn' && (
-                        <StartLesson
-                          projectId={task.projectId}
-                          source={{
-                            kind: 'finding',
-                            reviewId: task.reviewId,
-                            findingId: task.findingId,
-                          }}
-                        />
+      <PageHeader
+        title="学习空间"
+        description="按每场面试的最新复盘列出还要做的行动，排在前面的先练。复测补上的缺口会自动移出。"
+      />
+      {reviews.length ? (
+        reviews.map((review) => (
+          <Card
+            key={review.reviewId}
+            aria-label={review.projectTitle + ' · ' + formatDateTime(review.interviewedAt)}
+            className="grid gap-2"
+          >
+            <header className="flex flex-wrap items-start justify-between gap-2">
+              <div className="grid min-w-0 gap-0.5">
+                <h2 className="text-title font-semibold wrap-anywhere">{review.projectTitle}</h2>
+                <p className="text-caption text-muted-foreground">
+                  <time dateTime={review.interviewedAt.toISOString()}>
+                    {formatDateTime(review.interviewedAt)}
+                  </time>{' '}
+                  的面试 · {review.items.length} 项待做
+                  {review.ranking === 'planned' && ' · 已按准备路线排序'}
+                </p>
+              </div>
+              <Button asChild size="sm" variant="secondary">
+                <Link href={reviewPath(review.projectId, review.reviewId)}>查看复盘</Link>
+              </Button>
+            </header>
+            <ol className="divide-border-subtle divide-y">
+              {review.items.map((item, i) => {
+                const Icon = actionIcons[item.activity];
+                const lead = item.findingIds[0]!;
+                return (
+                  <li
+                    key={item.key}
+                    className="grid grid-cols-[auto_minmax(0,1fr)] items-start gap-x-3 py-3"
+                  >
+                    <span className="bg-primary-soft text-primary-soft-foreground text-caption mt-0.5 grid size-7 place-items-center rounded-full font-bold tabular-nums">
+                      {i + 1}
+                    </span>
+                    <div className="grid min-w-0 gap-1.5">
+                      <h3 className="text-meta flex flex-wrap items-center gap-1.5 font-semibold">
+                        <Icon aria-hidden className="text-primary-soft-foreground size-4" />
+                        {actionLabels[item.activity]}
+                        {item.findingIds.length > 1 && (
+                          <span className="text-caption text-muted-foreground font-normal">
+                            · 合并了 {item.findingIds.length} 条建议
+                          </span>
+                        )}
+                      </h3>
+                      {item.reason && (
+                        <p className="text-meta text-muted-foreground flex items-start gap-1.5 wrap-anywhere">
+                          <ListOrdered aria-hidden className="mt-0.5 size-4 shrink-0" />
+                          {item.reason}
+                        </p>
                       )}
-                      <Button
-                        asChild
-                        size="sm"
-                        variant="ghost"
-                        className="text-primary-soft-foreground justify-self-start"
-                      >
-                        <Link
-                          href={reviewPath(task.projectId, task.reviewId) + '#f-' + task.findingId}
+                      {item.instructions.length > 1 ? (
+                        <ul className="text-body grid list-disc gap-1 ps-5 leading-relaxed wrap-anywhere">
+                          {item.instructions.map((text, n) => (
+                            <li key={n}>{text}</li>
+                          ))}
+                        </ul>
+                      ) : (
+                        <p className="text-body leading-relaxed wrap-anywhere">
+                          {item.instructions[0]}
+                        </p>
+                      )}
+                      <div className="flex flex-wrap items-center gap-2">
+                        {item.activity === 'learn' && (
+                          <StartLesson
+                            projectId={review.projectId}
+                            source={{ kind: 'finding', reviewId: review.reviewId, findingId: lead }}
+                          />
+                        )}
+                        <Button
+                          asChild
+                          size="sm"
+                          variant="ghost"
+                          className="text-primary-soft-foreground justify-self-start"
                         >
-                          查看回答原话 <ChevronRight aria-hidden />
-                        </Link>
-                      </Button>
+                          <Link href={reviewPath(review.projectId, review.reviewId) + '#f-' + lead}>
+                            查看回答原话 <ChevronRight aria-hidden />
+                          </Link>
+                        </Button>
+                      </div>
                     </div>
                   </li>
-                ))}
-              </ul>
-            </Card>
-          );
-        })
+                );
+              })}
+            </ol>
+          </Card>
+        ))
       ) : (
         <Card>
           <EmptyState

@@ -11,6 +11,7 @@ export interface ReportFinding {
   claim: string;
   issueType: IssueType | null;
   skill: string | null;
+  skillId?: string | null;
   criterion: string | null;
   criterionId?: string | null;
   demonstration?: { premise: string; steps: string; result: string };
@@ -77,17 +78,18 @@ export function firstFindingOf(questions: ReportQuestion[], group: ShownGroup) {
   return questions.flatMap((q) => q.findings).find((f) => feedbackGroup(f) === group);
 }
 /**
- * The review's follow-up actions in question order: every kept finding with a next action.
- * Withdrawn drafts and inconclusive findings carry no action, so they never appear.
+ * One follow-up action of a review as the learner sees it (O1-17): study suggestions for a skill
+ * are merged into one; `reason` is the learning planner's reason for its place in the order.
  */
-export function reviewActions(questions: ReportQuestion[]) {
-  return questions.flatMap((question) =>
-    question.findings.flatMap((finding) =>
-      finding.action && finding.verdict !== 'withdraw'
-        ? [{ question, finding, action: finding.action }]
-        : [],
-    ),
-  );
-}
+export type ReviewActionItem = {
+  key: string;
+  activity: NonNullable<ReportFinding['action']>['type'];
+  findingIds: string[];
+  questionIds: string[];
+  reason: string | null;
+  state: 'pending' | 'resolved' | 'completed';
+};
+/** Whether the follow-up actions are in the planner's order yet. */
+export type ActionRanking = 'planned' | 'pending' | 'unavailable';
 export const questionName = (q: ReportQuestion) =>
   '主问题 ' + q.main + (q.followUp ? ' · 追问 ' + q.followUp : '');

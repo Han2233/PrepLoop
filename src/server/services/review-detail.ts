@@ -59,6 +59,7 @@ export async function reviewDetail(ctx: ServiceContext, projectId: string, revie
           issueType: finding?.issueType ?? null,
           claim: finding?.claim ?? '',
           skill: finding ? (skillNames.get(finding.skillId) ?? null) : null,
+          skillId: finding?.skillId ?? null,
           criterionId: finding?.criterionId ?? null,
           criterion:
             item.criteria.find((c) => c.criterionId === finding?.criterionId)?.description ?? null,

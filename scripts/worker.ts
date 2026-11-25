@@ -13,6 +13,7 @@ import { interviewJobType } from '../src/server/services/interviews';
 import { prepJobType } from '../src/server/services/prep-checklists';
 import { createPrepHandler } from '../src/server/services/prepare-checklist-job';
 import { createReviewHandler } from '../src/server/services/review-job';
+import { actionPlanJobType, createActionPlanHandler } from '../src/server/services/action-plans';
 import { reviewJobType } from '../src/server/services/reviews';
 
 import { createTranscriptionHandler } from '../src/server/services/transcription-job';
@@ -38,6 +39,7 @@ const handlers = registerJobHandlers([
   [interviewJobType, createInterviewHandler()],
   [prepJobType, createPrepHandler()],
   [reviewJobType, createReviewHandler()],
+  [actionPlanJobType, createActionPlanHandler()],
 ]);
 
 // Interview steps wait on a person in the page, so lesson generation and reviews never delay them.

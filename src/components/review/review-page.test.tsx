@@ -1,9 +1,10 @@
 import { renderToStaticMarkup as render } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
-import type { ReportFinding, ReportQuestion } from '@/lib/review-detail';
+import type { ReportFinding, ReportQuestion, ReviewActionItem } from '@/lib/review-detail';
 import { FindingCard } from './finding-card';
 import { QuestionNav, questionStatusText } from './question-nav';
 import { ReportOverview } from './report-overview';
+import { ReportReader } from './report-reader';
 
 const utterance = '00000000-0000-4000-8000-000000000001';
 function finding(id: string, overrides: Partial<ReportFinding> = {}): ReportFinding {
@@ -64,31 +65,71 @@ describe('ReportOverview', () => {
     expect(html).toContain('aria-label="待练习 2 条，定位到第一条"');
     expect(html).toMatch(/disabled="" aria-label="待澄清 0 条"/);
   });
-  it('lists each kept follow-up action with its question and skill, without withdrawn drafts', () => {
-    const html = render(<ReportOverview questions={questions} onSelect={() => {}} />);
+  const item = (
+    key: string,
+    activity: ReviewActionItem['activity'],
+    findingIds: string[],
+    fields: Partial<ReviewActionItem> = {},
+  ): ReviewActionItem => ({
+    key,
+    activity,
+    findingIds,
+    questionIds: [],
+    reason: null,
+    state: 'pending',
+    ...fields,
+  });
+  it('lists the planner’s order with reasons, merged questions and skill', () => {
+    const html = render(
+      <ReportOverview
+        questions={questions}
+        ranking="planned"
+        actions={[
+          item('re_answer:f4', 're_answer', ['f4'], { reason: '先整理批大小的说法。' }),
+          item('learn:cache', 'learn', ['f2', 'f9']),
+        ]}
+        onSelect={() => {}}
+      />,
+    );
     expect(html).toContain('本场后续行动');
-    expect(html).toContain('开始短课');
-    expect(html).toContain('主问题 1 · 缓存一致性');
+    expect(html.indexOf('重新回答')).toBeLessThan(html.indexOf('开始短课'));
     expect(html).toContain('主问题 1 · 追问 1 · 线上问题排查');
-    expect(html.match(/重新回答/g)).toHaveLength(1);
+    expect(html).toContain('先整理批大小的说法。');
+    expect(html).toContain('主问题 1 · 缓存一致性');
     expect(html).not.toContain('显示其余');
+    expect(html).not.toContain('正在按准备路线排序');
+  });
+  it('leaves out done actions, counts them, and says while the planner is still ranking', () => {
+    const html = render(
+      <ReportOverview
+        questions={questions}
+        ranking="pending"
+        actions={[
+          item('learn:cache', 'learn', ['f2']),
+          item('re_answer:f4', 're_answer', ['f4'], { state: 'resolved' }),
+          item('supply_facts:f8', 'supply_facts', ['f8']),
+        ]}
+        onSelect={() => {}}
+      />,
+    );
+    expect(html).not.toContain('重新回答');
+    expect(html).toContain('另有 1 项已完成或经复测补上');
+    expect(html).toContain('学习规划正在按准备路线排序…');
+    const allDone = render(
+      <ReportOverview
+        questions={questions}
+        actions={[item('learn:cache', 'learn', ['f2'], { state: 'resolved' })]}
+        onSelect={() => {}}
+      />,
+    );
+    expect(allDone).toContain('本场的行动都已完成。');
   });
   it('folds a long action list and says when there is nothing to follow up', () => {
-    const many = [
-      question(
-        'q1',
-        1,
-        0,
-        Array.from({ length: 7 }, (_, i) =>
-          finding('m' + i, { issueType: 'knowledge_gap', action: learn }),
-        ),
-      ),
-    ];
-    expect(render(<ReportOverview questions={many} onSelect={() => {}} />)).toContain(
-      '显示其余 2 项',
-    );
-    const none = [question('q1', 1, 0, [finding('a')])];
-    expect(render(<ReportOverview questions={none} onSelect={() => {}} />)).toContain(
+    const many = Array.from({ length: 7 }, (_, i) => item('learn:s' + i, 'learn', ['f2']));
+    expect(
+      render(<ReportOverview questions={questions} actions={many} onSelect={() => {}} />),
+    ).toContain('显示其余 2 项');
+    expect(render(<ReportOverview questions={questions} onSelect={() => {}} />)).toContain(
       '本场没有需要跟进的行动。',
     );
   });
@@ -173,5 +214,45 @@ describe('FindingCard', () => {
     expect(html).toContain('需要补充或澄清');
     expect(html).toContain('bg-muted');
     expect(html).not.toContain('评价依据');
+  });
+});
+
+describe('ReportReader actions on feedback cards', () => {
+  const twoGaps = [
+    question('q1', 1, 0, [
+      finding('g1', { issueType: 'knowledge_gap', skill: '缓存一致性', action: learn }),
+      finding('g2', { issueType: 'knowledge_gap', skill: '缓存一致性', action: learn }),
+    ]),
+  ];
+  const render2 = (state: ReviewActionItem['state']) =>
+    render(
+      <ReportReader
+        projectId="00000000-0000-4000-8000-000000000000"
+        reviewId="00000000-0000-4000-8000-000000000001"
+        questions={twoGaps}
+        speech={[]}
+        actions={[
+          {
+            key: 'learn:cache',
+            activity: 'learn',
+            findingIds: ['g1', 'g2'],
+            questionIds: ['q1'],
+            reason: null,
+            state,
+          },
+        ]}
+      />,
+    );
+  it('offers one lesson per skill and points the merged suggestion to it', () => {
+    const html = render2('pending');
+    // One in the overview list, one on the first card.
+    expect(html.match(/开始短课/g)).toHaveLength(2);
+    expect(html).toContain('与主问题 1 合并为一节短课');
+    expect(html).not.toContain('复测已补上');
+  });
+  it('marks the cards of an action a retake filled', () => {
+    const html = render2('resolved');
+    expect(html.match(/复测已补上/g)).toHaveLength(2);
+    expect(html).toContain('本场的行动都已完成。');
   });
 });

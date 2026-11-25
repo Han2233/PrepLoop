@@ -1,6 +1,6 @@
 'use client';
 
-import { ChevronDown, MessageSquareText } from 'lucide-react';
+import { ChevronDown, CircleCheck, CornerUpLeft, MessageSquareText } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import Link from 'next/link';
 import { supplementLabels } from '@/lib/fact-supplement';
@@ -8,8 +8,11 @@ import {
   reviewPath,
   questionName,
   type ReportQuestion,
+  type ActionRanking,
   type ReportSpeech,
+  type ReviewActionItem,
 } from '@/lib/review-detail';
+import { Button } from '../ui/button';
 import { Card } from '../ui/card';
 import { evidenceAudioLabel, questionRange, speechAt, type SpeechRange } from '@/lib/review-audio';
 import { AudioTimeline } from './audio-timeline';
@@ -53,6 +56,8 @@ export function ReportReader({
   supplementControls,
   retakeControls,
   comparisonControls,
+  actions = [],
+  ranking,
   recordingId,
 }: {
   projectId: string;
@@ -63,6 +68,9 @@ export function ReportReader({
   /** The retake form of each answered question, shown on its re-answer feedback or below. */
   retakeControls?: Record<string, React.ReactNode>;
   comparisonControls?: Record<string, React.ReactNode>;
+  /** Follow-up actions merged per skill for study, in the planner's order (O1-17). */
+  actions?: ReviewActionItem[];
+  ranking?: ActionRanking;
   recordingId?: string | null;
 }) {
   const location = useSyncExternalStore(subscribe, hash, initialHash);
@@ -165,6 +173,11 @@ export function ReportReader({
     revealing.current = true;
     select('f-' + id);
   }
+  const itemOf = new Map(actions.flatMap((item) => item.findingIds.map((id) => [id, item])));
+  const leadName = (findingId: string) => {
+    const owner = questions.find((q) => q.findings.some((f) => f.id === findingId));
+    return owner ? questionName(owner) : '另一题';
+  };
   const visible = question.findings.filter((f) => f.verdict !== 'withdraw');
   const withdrawn = question.findings.filter((f) => f.verdict === 'withdraw');
   const retakeOnCard = visible.some((f) => f.action?.type === 're_answer');
@@ -172,7 +185,12 @@ export function ReportReader({
   const comparisons = comparisonControls?.[question.id];
   return (
     <>
-      <ReportOverview questions={questions} onSelect={openFinding} />
+      <ReportOverview
+        questions={questions}
+        actions={actions}
+        ranking={ranking}
+        onSelect={openFinding}
+      />
       {recordingId && (
         <AudioTimeline
           recordingId={recordingId}
@@ -217,14 +235,20 @@ export function ReportReader({
                 entry={f}
                 supplementEntry={supplementControls?.[f.id]}
                 actionEntry={
-                  f.action?.type === 'learn' ? (
-                    <StartLesson
-                      projectId={projectId}
-                      source={{ kind: 'finding', reviewId, findingId: f.id }}
-                    />
-                  ) : f.action?.type === 're_answer' ? (
-                    retake
-                  ) : undefined
+                  <ActionEntry
+                    activity={f.action?.type}
+                    item={itemOf.get(f.id)}
+                    findingId={f.id}
+                    lesson={
+                      <StartLesson
+                        projectId={projectId}
+                        source={{ kind: 'finding', reviewId, findingId: f.id }}
+                      />
+                    }
+                    retake={retake}
+                    leadName={leadName}
+                    onOpen={openFinding}
+                  />
                 }
                 audioLabels={f.evidence.map((e) =>
                   evidenceAudioLabel(byId.get(e.utteranceId), Boolean(recordingId)),
@@ -302,5 +326,53 @@ export function ReportReader({
         />
       </div>
     </>
+  );
+}
+
+/**
+ * The action at the foot of a feedback card (O1-17): study suggestions merged for one skill offer
+ * a single lesson on their first finding, and the others point to it; an action a retake filled
+ * says so.
+ */
+function ActionEntry({
+  activity,
+  item,
+  findingId,
+  lesson,
+  retake,
+  leadName,
+  onOpen,
+}: {
+  activity?: ReviewActionItem['activity'];
+  item?: ReviewActionItem;
+  findingId: string;
+  lesson: React.ReactNode;
+  retake?: React.ReactNode;
+  leadName: (findingId: string) => string;
+  onOpen: (findingId: string) => void;
+}) {
+  const lead = item?.activity === 'learn' ? item.findingIds[0]! : findingId;
+  const action =
+    activity === 'learn' ? (
+      lead === findingId ? (
+        lesson
+      ) : (
+        <Button variant="ghost" size="sm" onClick={() => onOpen(lead)}>
+          <CornerUpLeft aria-hidden />与{leadName(lead)} 合并为一节短课
+        </Button>
+      )
+    ) : activity === 're_answer' ? (
+      retake
+    ) : null;
+  return item?.state === 'resolved' ? (
+    <span className="flex flex-wrap items-center gap-2">
+      <span className="text-caption text-success inline-flex items-center gap-1 font-medium">
+        <CircleCheck aria-hidden className="size-3.5" />
+        复测已补上
+      </span>
+      {action}
+    </span>
+  ) : (
+    action
   );
 }

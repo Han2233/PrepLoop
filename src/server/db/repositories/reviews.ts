@@ -22,6 +22,8 @@ export function listPendingReviewActions(ctx: ServiceContext) {
     .select({
       findingId: findings.id,
       reviewId: findings.reviewId,
+      qaItemId: findings.qaItemId,
+      skillId: learningTasks.skillId,
       projectId: projects.id,
       projectTitle: projects.title,
       interviewedAt: interviews.startedAt,

@@ -1,4 +1,4 @@
-import { and, eq } from 'drizzle-orm';
+import { and, eq, inArray, ne, or } from 'drizzle-orm';
 import { z } from 'zod';
 import { reviewPromptRefs } from '../agents/reviewer';
 import type { generateStructured } from '../ai';
@@ -12,12 +12,14 @@ import {
   savedReviewItems,
   saveReviewItem,
 } from '../db/repositories/reviews';
-import { findings, learningTasks, reviews, skillObservations } from '../db/schema';
+import { findings, learningTasks, qaItems, reviews, skillObservations } from '../db/schema';
+import { filledSkills } from '../domain/review-actions';
 import { buildDemonstratedObservation, locateAnswerEvidence } from '../domain/skill-status';
 import { JobFailure } from '../jobs/types';
 import type { JobHandler } from '../jobs/worker';
 import { runReview, type ReviewInput } from '../pipelines/review';
 import type { ServiceContext } from './context';
+import { queueActionPlan } from './action-plans';
 import { reviewKey, reviewPayload } from './reviews';
 
 type Archive = NonNullable<Awaited<ReturnType<typeof readReviewArchive>>>;
@@ -140,6 +142,72 @@ async function publishReview({ db, ownerId }: ServiceContext, reviewId: string, 
   if (tasks.length) await db.insert(learningTasks).values(tasks);
   if (observations.length)
     await db.insert(skillObservations).values(observations).onConflictDoNothing();
+  await resolveRetakeTasks({ db, ownerId }, reviewId, archive, verified);
+  if (tasks.length) await queueActionPlan({ db, ownerId }, projectId, reviewId);
+}
+
+/**
+ * A retake that shows a skill again with nothing left to work on closes the open tasks for that
+ * skill on the original question and on earlier retakes of it (O1-17). The tasks keep which
+ * review closed them; the findings and reports themselves never change.
+ */
+async function resolveRetakeTasks(
+  { db, ownerId }: ServiceContext,
+  reviewId: string,
+  archive: Archive,
+  verified: (typeof findings.$inferSelect)[],
+) {
+  for (const qa of archive.items) {
+    const original = qa.retakeOfQaItemId;
+    if (!original) continue;
+    const filled = filledSkills(
+      verified.flatMap((row) =>
+        row.qaItemId === qa.id && row.finding && row.verdict
+          ? [
+              {
+                skillId: row.finding.skillId,
+                verdict: row.verdict,
+                issueType: row.finding.issueType,
+              },
+            ]
+          : [],
+      ),
+    );
+    if (!filled.size) continue;
+    const sameQuestion = db
+      .select({ id: qaItems.id })
+      .from(qaItems)
+      .where(
+        and(
+          eq(qaItems.ownerId, ownerId),
+          or(eq(qaItems.id, original), eq(qaItems.retakeOfQaItemId, original)),
+        ),
+      );
+    const origins = db
+      .select({ id: findings.id })
+      .from(findings)
+      .where(
+        and(
+          eq(findings.ownerId, ownerId),
+          eq(findings.stage, 'verified'),
+          ne(findings.reviewId, reviewId),
+          inArray(findings.qaItemId, sameQuestion),
+        ),
+      );
+    await db
+      .update(learningTasks)
+      .set({ status: 'resolved', resolvedByReviewId: reviewId, resolvedAt: new Date() })
+      .where(
+        and(
+          eq(learningTasks.ownerId, ownerId),
+          eq(learningTasks.projectId, archive.interview.projectId),
+          eq(learningTasks.origin, 'finding'),
+          eq(learningTasks.status, 'pending'),
+          inArray(learningTasks.skillId, [...filled]),
+          inArray(learningTasks.originFindingId, origins),
+        ),
+      );
+  }
 }
 
 export function createReviewHandler(generate?: typeof generateStructured): JobHandler {

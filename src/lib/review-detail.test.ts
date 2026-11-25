@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import {
   firstFindingOf,
   questionGroups,
-  reviewActions,
   type ReportFinding,
   type ReportQuestion,
 } from './review-detail';
@@ -35,7 +34,6 @@ function question(id: string, findings: ReportFinding[], followUp = 0): ReportQu
   };
 }
 const learn = { type: 'learn' as const, instruction: '学习删除缓存失败后的补偿。' };
-const reAnswer = { type: 're_answer' as const, instruction: '整理后重新回答。' };
 
 describe('questionGroups', () => {
   it('counts kept findings per group, most pressing first, and skips withdrawn drafts', () => {
@@ -74,27 +72,5 @@ describe('firstFindingOf', () => {
   it('never opens a withdrawn draft', () => {
     const questions = [question('q1', [finding('a', { verdict: 'withdraw' })])];
     expect(firstFindingOf(questions, 'demonstrated')).toBeUndefined();
-  });
-});
-
-describe('reviewActions', () => {
-  it('lists kept findings with an action in question order with their question', () => {
-    const first = question('q1', [
-      finding('a', { issueType: 'knowledge_gap', action: learn }),
-      finding('b'),
-    ]);
-    const second = question(
-      'q2',
-      [
-        finding('c', { verdict: 'withdraw', issueType: 'unclear_expression', action: reAnswer }),
-        finding('d', { verdict: 'revise', issueType: 'unclear_expression', action: reAnswer }),
-      ],
-      1,
-    );
-    const actions = reviewActions([first, second]);
-    expect(actions.map((a) => [a.question.id, a.finding.id, a.action.type])).toEqual([
-      ['q1', 'a', 'learn'],
-      ['q2', 'd', 're_answer'],
-    ]);
   });
 });

@@ -13,6 +13,7 @@ import {
 } from 'drizzle-orm/pg-core';
 import type { ReviewResult } from '../../pipelines/review';
 import type { ReviewerMaterials, ReviewProposal } from '../../agents/reviewer/schema';
+import type { ActionType, RouteSkillArea } from '../../domain/review-actions';
 import { idColumn } from './columns';
 import { transcriptRevisions, qaItems } from './interviews';
 import { projectDocuments } from './project-documents';
@@ -146,11 +147,23 @@ export const learningTasks = pgTable(
     originFindingId: uuid(),
     activity: text().$type<NonNullable<Verified['nextAction']>['type']>().notNull(),
     instruction: text().notNull(),
-    status: text().notNull().default('pending'),
+    status: text().$type<'pending' | 'completed' | 'resolved'>().notNull().default('pending'),
     createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+    /** The retake review that showed the skill again without a remaining gap (O1-17). */
+    resolvedByReviewId: uuid(),
+    resolvedAt: timestamp({ withTimezone: true }),
   },
   (t) => [
     unique('learning_tasks_owner_project_id').on(t.ownerId, t.projectId, t.id),
+    foreignKey({
+      name: 'learning_tasks_resolved_review_fk',
+      columns: [t.ownerId, t.projectId, t.resolvedByReviewId],
+      foreignColumns: [reviews.ownerId, reviews.projectId, reviews.id],
+    }),
+    check(
+      'learning_tasks_resolution',
+      sql`(${t.status} = 'resolved') = (${t.resolvedByReviewId} is not null and ${t.resolvedAt} is not null)`,
+    ),
     unique('learning_tasks_origin_finding').on(t.ownerId, t.originFindingId),
     foreignKey({
       name: 'learning_tasks_finding_fk',
@@ -162,5 +175,44 @@ export const learningTasks = pgTable(
       columns: [t.ownerId, t.projectId],
       foreignColumns: [projects.ownerId, projects.id],
     }),
+  ],
+);
+
+/**
+ * The learning planner's order of one review's follow-up actions with a reason for each (O1-17).
+ * Append-only; the route the order was based on is kept with it.
+ */
+export const actionPlans = pgTable(
+  'action_plans',
+  {
+    id: idColumn(),
+    ownerId: ownerIdColumn(),
+    projectId: uuid().notNull(),
+    reviewId: uuid().notNull(),
+    routeVersion: text(),
+    route: jsonb().$type<RouteSkillArea[]>(),
+    items: jsonb()
+      .$type<
+        {
+          key: string;
+          activity: ActionType;
+          skillId: string;
+          findingIds: string[];
+          reason: string;
+        }[]
+      >()
+      .notNull(),
+    promptRef: text().notNull(),
+    model: text().notNull(),
+    createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    unique('action_plans_owner_review_prompt').on(t.ownerId, t.reviewId, t.promptRef),
+    foreignKey({
+      name: 'action_plans_review_fk',
+      columns: [t.ownerId, t.projectId, t.reviewId],
+      foreignColumns: [reviews.ownerId, reviews.projectId, reviews.id],
+    }),
+    check('action_plans_route', sql`(${t.routeVersion} is null) = (${t.route} is null)`),
   ],
 );

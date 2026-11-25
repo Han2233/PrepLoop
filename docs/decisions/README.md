@@ -47,3 +47,4 @@
 | [0025](0025-publish-lessons-with-review-notes.md) | 已讲到全部路线要求的短课带审课备注发布 | 已接受 |
 | [0026](0026-model-generated-html-widgets.md) | 短课可以使用模型生成的 HTML 互动组件 | 已接受 |
 | [0027](0027-own-flow-and-sequence-diagrams.md) | 课程关系图改用自研的流程图和时序图 | 已接受 |
+| [0028](0028-ranked-review-actions.md) | 复盘后的行动建议合并、由学习规划排序，并随复测关闭 | 已接受 |

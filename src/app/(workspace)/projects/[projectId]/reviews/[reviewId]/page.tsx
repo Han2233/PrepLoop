@@ -20,6 +20,7 @@ import { recordingPath } from '@/lib/recordings';
 import { interviewPath } from '@/lib/interviews';
 import { requireOwner } from '@/server/next/auth';
 import { reviewDetail } from '@/server/services/review-detail';
+import { reviewActionItems } from '@/server/services/action-plans';
 
 const ids = z.object({ projectId: z.uuid(), reviewId: z.uuid() });
 export default async function ReportPage({
@@ -35,6 +36,12 @@ export default async function ReportPage({
     reportSupplements(ctx, projectId, reviewId),
   ]);
   if (!report) notFound();
+  const { items: actions, ranking } = await reviewActionItems(
+    ctx,
+    projectId,
+    reviewId,
+    report.questions,
+  );
   return (
     <div className="grid min-w-0 gap-6">
       <PageHeader
@@ -81,7 +88,8 @@ export default async function ReportPage({
           </>
         }
       />
-      {notes.some((note) => note.status === 'queued' || note.status === 'running') && (
+      {(ranking === 'pending' ||
+        notes.some((note) => note.status === 'queued' || note.status === 'running')) && (
         <RefreshWhilePending />
       )}
       <ReportReader
@@ -154,6 +162,8 @@ export default async function ReportPage({
               )),
           ]),
         )}
+        actions={actions}
+        ranking={ranking}
         recordingId={report.recordingId}
         key={reviewId}
         questions={report.questions}

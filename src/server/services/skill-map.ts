@@ -199,7 +199,11 @@ export async function projectSkillMap(ctx: ServiceContext, projectId: string, sk
     projectTitle: project.title,
     roleName: role.name,
     selected,
-    route: projectRoute(project),
+    route:
+      projectRoute(project)?.map((a) => ({
+        title: a.title,
+        skillIds: a.skills.map((s) => s.skillId),
+      })) ?? null,
     areas: areas.map((a) => ({
       ...a,
       topics: a.topics.map(({ id, title, status, source, basis }) => ({

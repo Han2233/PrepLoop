@@ -28,6 +28,7 @@ import { retryFailedJob } from '../db/repositories/jobs';
 import { databaseTest } from '../db/testing/database-test';
 import type { AppDatabase } from '../db/client';
 import {
+  actionPlans,
   jobs,
   learningTasks,
   llmCalls,
@@ -49,6 +50,12 @@ import { enqueueJob } from './jobs';
 import { createProject } from './projects';
 import { saveProjectDocument } from './project-documents';
 import { createReviewHandler } from './review-job';
+import {
+  actionPlanJobType,
+  createActionPlanHandler,
+  pendingActionsByReview,
+  reviewActionItems,
+} from './action-plans';
 import {
   listPendingReviewActions,
   queueReview,
@@ -410,6 +417,19 @@ databaseTest(
       completedAt: null,
     });
     expect(await listPendingReviewActions(ctx)).toEqual(tasks);
+    expect(await pendingActionsByReview(ctx)).toMatchObject([
+      {
+        reviewId: reserved!.id,
+        ranking: 'unavailable',
+        items: [
+          { activity: 'learn', instructions: [knowledge.suggestion] },
+          { activity: 're_answer', instructions: [gap.suggestion] },
+          { activity: 'supply_facts', instructions: [details.suggestion] },
+          { activity: 'clarify', instructions: [context.suggestion] },
+        ],
+      },
+    ]);
+    expect(await pendingActionsByReview(other)).toEqual([]);
     await db
       .update(reviews)
       .set({
@@ -545,6 +565,95 @@ databaseTest(
       comparisons: [{ reviewId: pair!.reviewId }],
       link: { href: '/projects/' + projectId + '/reviews/' + pair!.reviewId + '#q-' + copied!.id },
     });
+    // O1-17: publishing queued one planning job for the report with actions; the planner orders
+    // the merged actions and the order stays with this owner.
+    const planJobs = await db.select().from(jobs).where(eq(jobs.type, actionPlanJobType));
+    expect(planJobs.map((j) => j.payload)).toEqual([{ projectId, reviewId: reportId }]);
+    const questions = detail!.questions;
+    expect(await reviewActionItems(ctx, projectId, reportId, questions)).toMatchObject({
+      ranking: 'pending',
+      items: [
+        { activity: 'learn', reason: null },
+        { activity: 're_answer' },
+        { activity: 'supply_facts' },
+        { activity: 'clarify' },
+      ],
+    });
+    const planner = registerJobHandlers([
+      [actionPlanJobType, createActionPlanHandler(offline.generateStructured)],
+    ]);
+    expect(await runNextJob(db, 'plan', planner)).toBe(true);
+    const [plan] = await db.select().from(actionPlans);
+    expect(plan).toMatchObject({
+      reviewId: reportId,
+      routeVersion: null,
+      route: null,
+      promptRef: expect.stringMatching(/^planner\.rank_actions@1#/),
+      model: 'fake',
+    });
+    const planned = await reviewActionItems(ctx, projectId, reportId, questions);
+    expect(planned.ranking).toBe('planned');
+    expect(planned.items.map((i) => [i.key.split(':')[0], i.state])).toEqual([
+      ['learn', 'pending'],
+      ['re_answer', 'pending'],
+      ['supply_facts', 'pending'],
+      ['clarify', 'pending'],
+    ]);
+    expect(planned.items[0]!.reason).toBe('这项不在本次准备路线里，排在路线技能之后。');
+    expect((await reviewActionItems(other, projectId, reportId, questions)).ranking).toBe(
+      'unavailable',
+    );
+    // The retake of the follow-up does not close gaps found on the main question.
+    expect(
+      (await db.select().from(learningTasks)).filter((t) => t.status === 'pending'),
+    ).toHaveLength(4);
+    // A retake of the main question that shows the skill without a remaining issue closes them.
+    const again = randomUUID();
+    await startRetake(ctx, projectId, reportId, first.id, again);
+    const mainAnswer = '我会说明 EXPLAIN ANALYZE 会实际执行查询，再比较两次的实际行数。';
+    await submitInterviewAnswer(ctx, projectId, again, 1, mainAnswer);
+    const [rewritten] = await db.select().from(qaItems).where(eq(qaItems.interviewId, again));
+    const mainQuestion = detail!.speech.find((u) => u.id === first.questionUtteranceIds[0])!.text;
+    await run(
+      createModelAdapter(
+        new FakeLLM({
+          'review.generate': [
+            {
+              content: JSON.stringify({
+                findings: [
+                  {
+                    ...proposal,
+                    claim: '说明了 EXPLAIN ANALYZE 会实际执行查询。',
+                    questionQuote: mainQuestion,
+                    evidence: [
+                      { utteranceId: rewritten!.answerUtteranceIds[0], quote: mainAnswer },
+                    ],
+                  },
+                ],
+              }),
+            },
+          ],
+          'review.verify': [
+            {
+              content: JSON.stringify({
+                decisions: [{ draftId: 1, verdict: 'keep', reason: '原话说明会实际执行。' }],
+              }),
+            },
+          ],
+        }),
+        'test-model',
+      ).generateStructured,
+    );
+    const closer = (await latestReportId(ctx, projectId, again))!;
+    const closed = await db.select().from(learningTasks);
+    expect(closed.map((t) => [t.status, t.resolvedByReviewId])).toEqual(
+      closed.map(() => ['resolved', closer]),
+    );
+    expect(
+      (await reviewActionItems(ctx, projectId, reportId, questions)).items.map((i) => i.state),
+    ).toEqual(['resolved', 'resolved', 'resolved', 'resolved']);
+    // A positive retake creates no tasks, so it queues no planning job.
+    expect(await db.select().from(jobs).where(eq(jobs.type, actionPlanJobType))).toHaveLength(1);
   },
 );
 
