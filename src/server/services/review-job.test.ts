@@ -588,7 +588,7 @@ databaseTest(
       reviewId: reportId,
       routeVersion: null,
       route: null,
-      promptRef: expect.stringMatching(/^planner\.rank_actions@1#/),
+      promptRef: expect.stringMatching(/^planner\.rank_actions@2#/),
       model: 'fake',
     });
     const planned = await reviewActionItems(ctx, projectId, reportId, questions);

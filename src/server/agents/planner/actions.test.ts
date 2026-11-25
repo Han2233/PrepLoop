@@ -59,6 +59,20 @@ describe('action plan schema', () => {
   ])('rejects missing, repeated, unknown or malformed ranks (%#)', (ranked) => {
     expect(schema.safeParse({ order: ranked }).success).toBe(false);
   });
+  it.each(['排在 A1 之后，先理清删除失败的补偿。', '它是a2的前提。', '先学（A4）再回答。'])(
+    'rejects a reason that names another action by its internal key: %s',
+    (reason) => {
+      const result = schema.safeParse({ order: [{ ...order[0]!, reason }, ...order.slice(1)] });
+      expect(result.success).toBe(false);
+      expect(result.error?.issues[0]?.path).toEqual(['order', 0, 'reason']);
+    },
+  );
+  it('keeps reasons whose letters and digits only resemble a key', () => {
+    const reason = '排在删除失败的补偿之后，A10 号接口和 MA1 方案都按路线顺序。';
+    expect(schema.safeParse({ order: [{ ...order[0]!, reason }, ...order.slice(1)] }).success).toBe(
+      true,
+    );
+  });
 });
 
 describe('rankReviewActions', () => {
@@ -75,7 +89,33 @@ describe('rankReviewActions', () => {
       '这项属于准备路线第 1 个方向「事务边界」，按路线顺序排在这里。',
     );
     expect(output.order[3]!.reason).toBe('这项不在本次准备路线里，排在路线技能之后。');
-    expect(promptRef).toMatch(/^planner\.rank_actions@1#/);
+    expect(promptRef).toMatch(/^planner\.rank_actions@2#/);
+  });
+  it('asks again when a reason shows an internal key, and keeps the reworded order', async () => {
+    const leaked = keys.map((key, i) => ({
+      key,
+      reason: i ? '排在 A' + i + ' 之后，按路线顺序。' : '这项在准备路线第 1 个方向。',
+    }));
+    const named = keys.map((key, i) => ({
+      key,
+      reason: i ? '排在上一项技能之后，按路线顺序。' : '这项在准备路线第 1 个方向。',
+    }));
+    const transport = new FakeLLM({
+      'planner.rank_actions': [
+        { content: JSON.stringify({ order: leaked }) },
+        { content: JSON.stringify({ order: named }) },
+      ],
+    });
+    const complete = vi.spyOn(transport, 'complete');
+    const { output } = await rankReviewActions(
+      input,
+      { evalRunId: 'scratch', recordCall: vi.fn() },
+      undefined,
+      createModelAdapter(transport, 'fake').generateStructured,
+    );
+    expect(complete).toHaveBeenCalledTimes(2);
+    expect(output.order.map((o) => o.reason)).toEqual(named.map((o) => o.reason));
+    expect(complete.mock.calls[0]![0].system).toContain('不要写 key');
   });
   it('uses a scripted model order and refuses one that skips an action', async () => {
     const reply = (order: { key: string; reason: string }[]) => ({
