@@ -1,10 +1,12 @@
+import { RefreshWhilePending } from '@/components/common/refresh-while-pending';
 import { randomUUID } from 'node:crypto';
 import { IntakeComposer } from '@/components/projects/intake-composer';
-import { launchPreparation } from './intake-actions';
+import { launchPreparation, setPreparationKey } from './intake-actions';
 import { Suspense } from 'react';
 import { WorkspaceLoading } from '@/components/common/page-state';
 import { Card } from '@/components/ui/card';
 import { requireOwner } from '@/server/next/auth';
+import { accountNeedsDeepSeekKey } from '@/server/services/deepseek-keys';
 import { listProjects, projectRoles } from '@/server/services/projects';
 import { projectListContext } from '@/server/services/project-next-step';
 import { ProjectRow } from './project-row';
@@ -19,7 +21,11 @@ export default function ProjectsPage() {
 
 async function ProjectList() {
   const ctx = await requireOwner();
-  const [projects, roles] = await Promise.all([listProjects(ctx), projectRoles()]);
+  const [projects, roles, needsKey] = await Promise.all([
+    listProjects(ctx),
+    projectRoles(),
+    accountNeedsDeepSeekKey(ctx),
+  ]);
   // Projects still being planned have no interviews or lessons yet.
   const context = await projectListContext(
     ctx,
@@ -27,7 +33,14 @@ async function ProjectList() {
   );
   return (
     <>
-      <IntakeComposer action={launchPreparation.bind(null, randomUUID())} />
+      {[...context.values()].some((c) => c.refreshing) && <RefreshWhilePending />}
+      <IntakeComposer
+        key={ctx.ownerId}
+        accountId={ctx.ownerId}
+        needsKey={needsKey}
+        action={launchPreparation.bind(null, ctx.ownerId, randomUUID())}
+        keyAction={setPreparationKey.bind(null, ctx.ownerId)}
+      />
       {projects.length > 0 && (
         <>
           <h2 className="text-title font-semibold">继续上次的准备</h2>

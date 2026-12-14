@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { intakePlanSchema, type IntakePlan } from '../agents/planner/intake';
 import { roleConfigSchema, type RoleConfig } from '../content/role-config';
 import { loadRoleConfig } from '../content/load-role-config';
+import { activeInterviewMaterialItems } from '../db/repositories/interview-practice';
 import { readProject } from '../db/repositories/projects';
 import { AppError } from '../errors';
 import type { ServiceContext } from './context';
@@ -107,6 +108,38 @@ export function projectCurriculum(
   return { role, areas };
 }
 type Project = NonNullable<Awaited<ReturnType<typeof readProject>>>;
+// Preserve historical links when a material is disabled, reclassified or moved.
+export async function inactivePersonalSkills(
+  ctx: ServiceContext,
+  project: Pick<Project, 'id' | 'roleId' | 'materialTopics'>,
+) {
+  const { id, roleId, materialTopics } = project;
+  if (!materialTopics.length) return new Set<string>();
+  const enabled = await activeInterviewMaterialItems(
+    ctx,
+    id,
+    materialTopics.map((t) => t.itemId),
+  );
+  const active = new Set(enabled.map((t) => t.itemId));
+  return new Set(
+    personalTopicArea(
+      roleId,
+      materialTopics.filter((t) => !active.has(t.itemId)),
+    ).topics.map((t) => t.skillId),
+  );
+}
+
+export async function personalSkillUnavailable(
+  ctx: ServiceContext,
+  projectId: string,
+  skillId: string,
+) {
+  if (!skillId.includes('.personal.')) return false;
+  const project = await readProject(ctx, projectId);
+  if (!project) return true;
+  return (await inactivePersonalSkills(ctx, project)).has(skillId);
+}
+
 /**
  * The project's generated route as areas of skill ids in route order, including the topics the
  * learner added; null for projects planned before goal-first intake (O1-30).

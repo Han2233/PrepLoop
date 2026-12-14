@@ -123,7 +123,7 @@
 | `unverified` | 待验证 | 目前只有资料依据，或回答尚缺可核验的技能证据 |
 | `demonstrated` | 已展现 | 一次回答给出了明确支持该技能的经核验原话，且尚无已核验的缺口。清单同时展示回答引文 |
 | `gap_found` | 发现缺口 | 已核验的 finding 指出该技能的问题 |
-| `studied` | 已学习 | 发现缺口后完成了相关学习（**不代表已掌握**） |
+| `studied` | 补强待复测 | 发现缺口后完成了相关学习（**不代表已掌握**） |
 | `reassessed` | 已复测 | 学习后有新的回答证据并完成复盘 |
 
 首次回答符合「已展现」的条件时即可进入该状态。详见 [ADR-0008](decisions/0008-demonstrated-skill-status.md)。
@@ -157,7 +157,7 @@
 | `SkillObservationKind` | `resume_claim`、`jd_requirement`、`answer_evidence`（经核验的正向回答证据）、`finding`、`lesson_completed`、`retake_reviewed` | `skill_observations.kind` |
 | `MediaAssetKind` | `recording`（外部录音）、`answer_clip`（模拟面试回答音频）、`tts`（合成语音）、`document`（资料原文件） | `media_assets.kind` |
 | 回答录音状态 | `submitting`（正在提交）、`processing`（已取得任务 ID）、`ready`（已完成转写）、`failed`（转写失败） | `answer_clips.status` |
-| 外部录音转写任务 | `recording.transcribe` 保存原始发言后进入 `awaiting_user`，等待校对，首次确认后进入 `succeeded` | `jobs.type` |
+| 外部录音转写任务 | `recording.transcribe` 保存原始发言后进入 `awaiting_user`，等待校对，首次确认后进入 `succeeded`。没有发言时直接以 `raw_empty` 结束 | `jobs.type` |
 | 面试后台任务 | `interview.step` 负责一轮出题或判断；`review.generate` 接收已结束且有回答的转写版本 | `jobs.type` |
 | `JobStatus` | `queued`、`running`、`awaiting_user`、`succeeded`、`failed`、`cancelled` | `jobs.status` |
 | `FindingStage` | `draft`、`verified` | `findings.stage` |
@@ -187,3 +187,12 @@
 **准备路线（intake plan）**：按项目目标生成的分阶段技能、练习任务与评价要点。每个新项目拥有自己的规划快照。
 
 **个人面试资料（personal material）** 来自「补充我的题库」。整理条目的 `kind` 分为 `question`（面试原题）、`concept`（资料知识点）和 `recollection`（作者回答或回忆）。`material.organize` 为后台任务，`planner.organize_material` 和 `planner.match_material` 分别用于整理和选材。
+
+## 练习入口与进度（O2）
+
+| 名称 | 中文 | 含义 |
+| --- | --- | --- |
+| `QuickPractice` | 只练一题 | 属于 `mock`，单场 1 道主问题、无追问，可指定考点。与回到原题的 `retake` 分开 |
+| `TodayPlan` | 今天的练习建议 | 依据本次选择的可用时间和已有记录提供入口，不写账户设置 |
+| `sessionProgress` | 场次处理进度 | 由面试、转写与复盘任务推导的展示状态，非持久化状态机 |
+| `practice` | 主问题出题上下文 | 当次计划的可选信息，包含提问角度、近期问题、可选的路线练习要求和私人考点标识 |

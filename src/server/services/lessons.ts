@@ -28,6 +28,7 @@ import { loadKnowledgeCards } from '../content/load-knowledge-cards';
 import {
   projectCurriculum,
   personalTopicArea,
+  personalSkillUnavailable,
   roleForProject,
   snapshotSchema,
 } from './project-role';
@@ -308,6 +309,8 @@ export async function resolveLesson(
 
 export async function requestLesson(ctx: ServiceContext, projectId: string, source: LessonSource) {
   source = lessonSourceSchema.parse(source);
+  if (source.kind === 'skill' && (await personalSkillUnavailable(ctx, projectId, source.skillId)))
+    throw new AppError('not_found');
   const { basis, sourceHash, previousLessonId, candidates, publicCandidates } = await resolveLesson(
     ctx,
     projectId,

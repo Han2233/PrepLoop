@@ -70,6 +70,7 @@ export async function completeAction(target: CourseTarget) {
     await completeLesson(ctx, ids.data);
     revalidatePath(lessonPath(ids.data.projectId, ids.data.lessonId));
     revalidatePath('/projects/' + ids.data.projectId);
+    revalidatePath('/learning');
     return { saved: true };
   } catch (error) {
     return { error: publicError(error).message };

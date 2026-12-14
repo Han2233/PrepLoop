@@ -1,7 +1,7 @@
 'use client';
 
 import { Check, ChevronDown } from 'lucide-react';
-import { useActionState, useId, useRef, useState } from 'react';
+import { useActionState, useId, useRef, useState, type ReactNode } from 'react';
 import Link from 'next/link';
 import type { PresentedQuestion } from './question-presentation';
 import type { PracticeAttempt, PracticeSubmission } from '@/lib/classroom';
@@ -164,9 +164,11 @@ function AttemptView({ attempt }: { attempt: PracticeAttempt }) {
 export function CompleteCourse({
   completed,
   submit,
+  next,
 }: {
   completed: boolean;
   submit: () => Promise<Result>;
+  next?: ReactNode;
 }) {
   const [state, action, pending] = useActionState(async () => {
     try {
@@ -175,28 +177,40 @@ export function CompleteCourse({
       return { error: '未能确认完成状态，请重试。' };
     }
   }, {} as Result);
+  const finished = completed || state.saved;
   return (
-    <form
-      action={action}
-      className="border-border-subtle grid justify-items-start gap-2 border-t pt-4"
-    >
-      <Button
-        type="submit"
-        variant="secondary"
-        size="sm"
-        disabled={pending || completed || state.saved}
-      >
-        <Check aria-hidden />
-        {completed || state.saved ? '已完成本课' : pending ? '正在保存…' : '完成学习'}
-      </Button>
-      <p className="text-caption text-muted-foreground">
-        完成情况会记入项目。技能复测需要另一次面试回答。
-      </p>
-      {state.error && (
-        <p role="alert" className="text-meta text-error-foreground">
-          {state.error}
-        </p>
+    <div className="border-border-subtle grid justify-items-start gap-3 border-t pt-4">
+      <form action={action} className="grid justify-items-start gap-2">
+        {finished ? (
+          <p role="status" className="text-meta flex items-center gap-1.5 font-medium">
+            <Check aria-hidden className="text-primary size-4" />
+            已完成本课
+          </p>
+        ) : (
+          <Button type="submit" variant="secondary" size="sm" disabled={pending}>
+            <Check aria-hidden />
+            {pending ? '正在保存…' : '完成学习'}
+          </Button>
+        )}
+        {state.error && !finished && (
+          <p role="alert" className="text-meta text-error-foreground">
+            {state.error}
+          </p>
+        )}
+      </form>
+      {finished && (
+        <>
+          <p className="text-caption text-muted-foreground">
+            学习记录已保存。想试试刚学的内容，可以再答一道题。
+          </p>
+          <div className="flex flex-wrap items-center gap-2">
+            {next}
+            <Button asChild variant="ghost" size="sm">
+              <Link href="/learning">回学习空间</Link>
+            </Button>
+          </div>
+        </>
       )}
-    </form>
+    </div>
   );
 }

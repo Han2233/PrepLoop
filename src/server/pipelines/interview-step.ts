@@ -43,6 +43,15 @@ export async function runInterviewStep(
   const materials: InterviewMaterials = {
     roleName: role.name,
     focus: topic.focus,
+    ...(topic.practice &&
+      state.status === 'asking' && {
+        practice: {
+          approach: topic.practice.approach,
+          routeExercise: topic.practice.routeExercise,
+          recentQuestions: topic.practice.recentQuestions,
+          selectedPersonalTopic: !!topic.practice.personalSkillId,
+        },
+      }),
     round: { number: state.mainIndex + 1, total: state.plan.length },
     documents,
     history: state.turns.map(({ mainIndex, followUpIndex, question, answer }) => ({
@@ -54,10 +63,14 @@ export async function runInterviewStep(
     criteria: role.criteria
       .filter((c) => !c.deprecated && topic.skillIds.includes(c.skillId))
       .map(({ criterionId, description }) => ({ criterionId, description })),
-    templates: role.questionTemplates
-      .filter((t) => !t.deprecated && t.skillIds.some((id) => topic.skillIds.includes(id)))
-      .slice(0, 3)
-      .map(({ questionTemplateId, prompt }) => ({ questionTemplateId, prompt })),
+    // A one-off route exercise has a narrower scope than the matched catalog skill.
+    templates:
+      topic.practice?.routeExercise && state.plan.length === 1
+        ? []
+        : role.questionTemplates
+            .filter((t) => !t.deprecated && t.skillIds.some((id) => topic.skillIds.includes(id)))
+            .slice(0, 3)
+            .map(({ questionTemplateId, prompt }) => ({ questionTemplateId, prompt })),
     rules: role.followUpPolicy.rules,
     ...(hints?.length &&
       state.status === 'asking' && { personalAngles: hints.map((h) => h.focus) }),

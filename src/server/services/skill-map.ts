@@ -4,12 +4,17 @@ import { lessonPath } from '../../lib/lesson';
 import { documentLabels } from '../../lib/project-documents';
 import { reviewPath } from '../../lib/review-detail';
 import type { AnswerEvidence, SkillObservationKind } from '../../lib/review-status';
-import { projectRoute, roleForProject } from './project-role';
+import { inactivePersonalSkills, projectRoute, roleForProject } from './project-role';
 import { readDocument } from '../db/repositories/project-documents';
 import { readProject } from '../db/repositories/projects';
 import { readSkillObservations } from '../db/repositories/skill-observations';
 import { findings, reviews } from '../db/schema';
-import { skillStateBasis } from '../domain/skill-status';
+import {
+  skillStateBasis,
+  demonstratedAnswer,
+  isVerifiedGap,
+  reviewedRetakeAnswer,
+} from '../domain/skill-status';
 import type { ServiceContext } from './context';
 import { readLesson } from './lessons';
 import { reviewDetail } from './review-detail';
@@ -138,7 +143,9 @@ export async function skillStates(ctx: ServiceContext, projectId: string, skillI
         id,
         {
           status: progress.status,
-          source: basis ? { name: sourceNames[basis.kind], at: basis.createdAt } : null,
+          source: basis
+            ? { kind: basis.kind, name: sourceNames[basis.kind], at: basis.createdAt }
+            : null,
         },
       ] as const;
     }),
@@ -148,7 +155,10 @@ export async function skillStates(ctx: ServiceContext, projectId: string, skillI
 export async function projectSkillMap(ctx: ServiceContext, projectId: string, skillId?: string) {
   const project = await readProject(ctx, projectId);
   if (!project) return null;
-  const role = await roleForProject(project, project.materialTopics);
+  const [role, inactive] = await Promise.all([
+    roleForProject(project, project.materialTopics),
+    inactivePersonalSkills(ctx, project),
+  ]);
   const observations = await readSkillObservations(
     ctx,
     projectId,
@@ -165,7 +175,7 @@ export async function projectSkillMap(ctx: ServiceContext, projectId: string, sk
         return [
           {
             id: topic.skillId,
-            active: !topic.deprecated,
+            active: !topic.deprecated && !inactive.has(topic.skillId),
             title: topic.title,
             status: progress.status,
             source: basis ? sourceNames[basis.kind] : '岗位知识点',
@@ -178,8 +188,33 @@ export async function projectSkillMap(ctx: ServiceContext, projectId: string, sk
   const topic = areas.flatMap((a) => a.topics).find((t) => t.id === skillId);
   if (skillId && !topic) return null;
   const basis = topic?.basis;
+  // Only show an event when its archived source still resolves in this account.
+  const timeline = topic
+    ? await Promise.all(
+        observations
+          .filter(
+            (o) =>
+              o.skillId === topic.id &&
+              (o.kind === 'lesson_completed' ||
+                isVerifiedGap(o) ||
+                demonstratedAnswer(o) ||
+                reviewedRetakeAnswer(o)),
+          )
+          .slice(-8)
+          .reverse()
+          .map(async (o) => ({
+            id: o.id,
+            at: o.createdAt,
+            name: sourceNames[o.kind],
+            quote: o.answerEvidence?.quote,
+            summary: o.summary,
+            link: await sourceLink(ctx, projectId, o),
+          })),
+      )
+    : [];
   const selected = topic
     ? {
+        timeline: timeline.filter((o) => o.link),
         title: topic.title,
         status: topic.status,
         source: topic.source,
@@ -196,6 +231,11 @@ export async function projectSkillMap(ctx: ServiceContext, projectId: string, sk
       }
     : null;
   return {
+    completedLessons: new Set(
+      observations
+        .filter((o) => o.kind === 'lesson_completed' && o.sourceType === 'lesson')
+        .map((o) => o.sourceId),
+    ).size,
     projectTitle: project.title,
     roleName: role.name,
     selected,

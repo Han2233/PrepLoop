@@ -98,8 +98,9 @@ databaseTest(
     form.set('password', randomUUID());
     expect(await login({}, form)).toMatchObject({ message: '邮箱或密码不正确。' });
     form.set('password', first.password);
+    form.set('prepare', 'abc0123456789defabc0123456789def');
     await expect(login({}, form)).rejects.toMatchObject({
-      digest: expect.stringContaining('/projects'),
+      digest: expect.stringContaining('/projects?prepare=abc0123456789defabc0123456789def'),
     });
     expect((await profile(firstId, cookieFrom(formResponse))).status).toBe(200);
   },

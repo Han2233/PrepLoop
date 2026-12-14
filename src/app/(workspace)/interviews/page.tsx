@@ -5,9 +5,9 @@ import { EmptyState } from '@/components/common/page-state';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { formatDateTime } from '@/lib/date-format';
-import { recordingPath } from '@/lib/recordings';
-import { interviewPath } from '@/lib/interviews';
-import { reviewPath } from '@/lib/review-detail';
+import { sessionPath, sessionProgress } from '@/lib/session-progress';
+import { uploadRecordingPath } from '@/lib/recordings';
+import { RefreshWhilePending } from '@/components/common/refresh-while-pending';
 import { requireOwner } from '@/server/next/auth';
 import { listInterviews } from '@/server/services/interviews';
 
@@ -15,6 +15,7 @@ export default async function InterviewsPage() {
   const rows = await listInterviews(await requireOwner());
   return (
     <>
+      {rows.some((row) => sessionProgress(row).pending) && <RefreshWhilePending />}
       <PageHeader title="面试记录" />
       <Card>
         {!rows.length ? (
@@ -32,18 +33,12 @@ export default async function InterviewsPage() {
           <ul className="divide-border-subtle divide-y">
             {rows.map((row) => {
               const uploaded = row.source === 'upload';
-              const ended = row.status === 'completed' || row.status === 'abandoned';
+              const { state, label } = sessionProgress(row);
               return (
-                <li key={row.id}>
+                <li key={row.id} className="flex flex-wrap items-center gap-x-2">
                   <Link
-                    className="hover:bg-muted flex flex-wrap items-center justify-between gap-3 rounded-lg px-2 py-3"
-                    href={
-                      row.reviewId
-                        ? reviewPath(row.projectId, row.reviewId)
-                        : uploaded
-                          ? recordingPath(row.projectId, row.id)
-                          : interviewPath(row.projectId, row.id)
-                    }
+                    className="hover:bg-muted flex min-w-0 flex-1 flex-wrap items-center justify-between gap-3 rounded-lg px-2 py-3 wrap-anywhere"
+                    href={sessionPath(row)}
                   >
                     <span className="grid gap-1">
                       <span className="text-body font-semibold">{row.projectTitle}</span>
@@ -56,16 +51,15 @@ export default async function InterviewsPage() {
                       </time>
                     </span>
                     <span className="text-meta text-primary-soft-foreground flex items-center gap-1">
-                      {row.reviewId
-                        ? '查看复盘'
-                        : uploaded
-                          ? '查看转写'
-                          : ended
-                            ? '查看问答'
-                            : '继续面试'}
+                      {state === 'reviewed' ? '查看复盘' : state === 'active' ? '继续面试' : label}
                       <ChevronRight aria-hidden className="size-4" />
                     </span>
                   </Link>
+                  {state === 'transcription_empty' && (
+                    <Button asChild size="sm" variant="soft">
+                      <Link href={uploadRecordingPath(row.projectId)}>重新上传录音</Link>
+                    </Button>
+                  )}
                 </li>
               );
             })}

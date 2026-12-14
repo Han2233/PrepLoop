@@ -12,6 +12,7 @@ import { createProject } from './projects';
 import {
   activeMaterialFamilies,
   addMaterialTopic,
+  prepareFromMaterial,
   createMaterialHandler,
   importMaterial,
   listMaterials,
@@ -86,7 +87,20 @@ databaseTest(
     expect(await activeMaterialFamilies(other)).toEqual([]);
     expect(await materialDetail(other, source)).toBeNull();
     expect(await materialCandidates(ctx, projectId, q)).toHaveLength(1);
+    const fromMaterial = randomUUID();
+    const chosen = detail!.items[0]!.id;
+    await expect(prepareFromMaterial(other, fromMaterial, chosen)).rejects.toThrow('not_found');
+    await expect(prepareFromMaterial(ctx, fromMaterial, detail!.items[2]!.id)).rejects.toThrow(
+      'not_found',
+    );
+    await prepareFromMaterial(ctx, fromMaterial, chosen);
+    await prepareFromMaterial(ctx, fromMaterial, chosen);
+    const prepared = await readProject(ctx, fromMaterial);
+    expect(prepared?.intakeGoal).toContain(q);
+    expect(prepared?.intakeGoal).not.toContain(claim);
+    expect(prepared?.materialTopics).toEqual([{ itemId: chosen, materialId: source, focus: q }]);
     await updateMaterial(ctx, source, true, projectId);
+    await expect(prepareFromMaterial(ctx, randomUUID(), chosen)).rejects.toThrow('not_found');
     expect(await materialCandidates(ctx, second, q)).toEqual([]);
     await expect(updateMaterial(other, source, false, null)).rejects.toThrow('not_found');
     await expect(updateMaterial(ctx, source, true, foreign)).rejects.toThrow('not_found');

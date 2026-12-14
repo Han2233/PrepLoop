@@ -155,6 +155,8 @@ agents/reviewer/
 
 ### 9.1 模拟面试（程序控制的状态机）
 
+[ADR-0029](decisions/0029-practice-continuity.md) 在开场时由 `services/interview-practice.ts` 读取本项目的准备清单、路线、技能证据和最近 24 场结束的模拟。仅统计已答主问题。由 `domain/interview-plan.ts` 安排不同方向和提问角度，面试官只为已选主题生成题目。用户指定的私人考点另查当前归属和可用性。完整面试和只练一题复用同一流程，原题复测仍走 9.6。
+
 状态定义在 `src/server/domain/interview-state.ts`：
 
 ```
@@ -184,7 +186,8 @@ not_started ─► asking ─► awaiting_answer ─► deciding ─┬─► as
   → 提交异步转写：先查 transcripts 是否已有 providerTaskId，有则跳过提交
   → 保存 providerTaskId（提交后立即持久化）
   → 轮询（退避）→ 保存原始结果 + 生成 raw 版本的 utterances
-  → 任务进入 awaiting_user：用户确认候选人说话人、修正术语、调整发言拆分和问答边界
+  → 无发言时保留原始版本，任务结束于 raw_empty，提示重新上传
+  → 有发言时进入 awaiting_user：用户确认候选人说话人、修正术语、调整发言拆分和问答边界
   → 保存 corrected 版本（新 revision，原版本不变）
   → 用户确认可分析内容 → 创建复盘任务（引用该 revision）
 ```
@@ -260,6 +263,8 @@ pnpm smoke:speech asr-short answer-demo
 - 若需要向量检索，在 ADR 中说明理由后再加 pgvector（数据库镜像已包含该扩展）。
 
 ### 9.5 学习空间与短课（`src/server/pipelines/lesson/`）
+
+项目和学习空间从同一份短课记录选出最近未完成的课。阅读位置负责打开步骤，完成记录负责区分继续与回看，技能证据决定是否需要复测。项目主页按实际记录推荐本次可以练的内容，不改动已经保存的路线。
 
 新建准备路线由 `planner.intake` 按目标和资料独立规划，`planner.match` 再匹配可选岗位与等价技能，项目保存两次调用的来源。综合准备时，路线根据简历自述的相关技能安排概念、机制和应用，沿同一个技能串起来。声明的熟练度只用于选择深度；用户明确指定的专项优先。目标里粘贴的简历和岗位描述由 `planner.intake` 逐字摘录后保存为第一个版本。首场面试前，项目页列出这些摘录请用户核对是否完整。目标足够长却没有摘出内容时，项目页和资料区明确提示未识别。用户可以载入目标原文，删去无关部分后保存为新版本。
 

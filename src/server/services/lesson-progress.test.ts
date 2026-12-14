@@ -1,9 +1,17 @@
 import { randomUUID } from 'node:crypto';
 import { expect } from 'vitest';
-import { lessonProgress, lessons, skillObservations, users } from '../db/schema';
+import { eq } from 'drizzle-orm';
+import { jobs, lessonProgress, lessons, projects, skillObservations, users } from '../db/schema';
 import { databaseTest } from '../db/testing/database-test';
 import type { ServiceContext } from './context';
-import { continueBySkill, projectLessons } from './classroom';
+import {
+  completeLesson,
+  continueBySkill,
+  latestUnfinishedLesson,
+  learningSpaceLessons,
+  lessonGenerationList,
+  projectLessons,
+} from './classroom';
 import { recordLessonProgress } from './lesson-progress';
 import { resolveLesson } from './lessons';
 import { createProject } from './projects';
@@ -107,3 +115,101 @@ databaseTest('accepts only steps of the lesson and keeps accounts apart', async 
   expect((await projectLessons(visitor, theirs)).map((c) => c.position?.stepId)).toEqual(['first']);
   expect(await projectLessons(visitor, mine)).toEqual([]);
 });
+
+databaseTest(
+  'shows completed courses separately, even after reopening an earlier step',
+  async ({ db }) => {
+    const { learner, mine, visitor, theirs } = await accounts(db);
+    const completed = await lessonFor(learner, mine, '已完成的课');
+    const reading = await lessonFor(learner, mine, '正在学的课');
+    const unopened = await lessonFor(learner, mine, '待开始的课');
+    const other = await lessonFor(visitor, theirs, '别人的课');
+
+    await recordLessonProgress(learner, reading, 'practice');
+    await completeLesson(learner, completed);
+    // A later reread changes the saved position, not whether the learner finished the course.
+    await recordLessonProgress(learner, completed, 'first');
+    await recordLessonProgress(visitor, other, 'third');
+
+    const { inProgress, finished, ready } = await learningSpaceLessons(learner);
+    expect(inProgress).toMatchObject([
+      { id: reading.lessonId, position: { stepId: 'practice' }, completedAt: null },
+    ]);
+    expect(finished).toMatchObject([
+      { id: completed.lessonId, position: { stepId: 'first' }, completedAt: expect.any(Date) },
+    ]);
+    expect(ready).toMatchObject([{ id: unopened.lessonId }]);
+    expect(latestUnfinishedLesson(await projectLessons(learner, mine))?.lessonId).toBe(
+      reading.lessonId,
+    );
+
+    await completeLesson(learner, reading);
+    expect(latestUnfinishedLesson(await projectLessons(learner, mine))).toBeUndefined();
+    await db.update(projects).set({ archivedAt: new Date() }).where(eq(projects.id, mine));
+    expect(await learningSpaceLessons(learner)).toEqual({
+      inProgress: [],
+      finished: [],
+      ready: [],
+    });
+  },
+);
+
+databaseTest(
+  'opens a completed lesson at its first step if no position was saved',
+  async ({ db }) => {
+    const { learner, mine } = await accounts(db);
+    const completed = await lessonFor(learner, mine, '已完成的课');
+
+    await completeLesson(learner, completed);
+
+    const courses = await projectLessons(learner, mine);
+    expect(courses).toMatchObject([
+      { id: completed.lessonId, position: null, progressAt: null, completedAt: expect.any(Date) },
+    ]);
+    expect(continueBySkill(courses).get(source.skillId)).toMatchObject({
+      lessonId: completed.lessonId,
+      completedAt: expect.any(Date),
+      position: { stepId: 'first', step: 1, total: 3, finished: false },
+    });
+    expect(latestUnfinishedLesson(courses)).toBeUndefined();
+    expect(await db.$count(lessonProgress)).toBe(0);
+    expect(await db.$count(skillObservations)).toBe(1);
+  },
+);
+
+databaseTest(
+  'only lists the current lesson generation for a source in an active, owned project',
+  async ({ db }) => {
+    const { learner, mine, visitor, theirs } = await accounts(db);
+    const add = async (
+      target: ServiceContext,
+      projectId: string,
+      status: 'queued' | 'failed' | 'succeeded',
+      createdAt: Date,
+    ) =>
+      (
+        await db
+          .insert(jobs)
+          .values({
+            ownerId: target.ownerId,
+            type: 'lesson.generate',
+            payload: { projectId, source },
+            status,
+            idempotencyKey: randomUUID(),
+            createdAt,
+          })
+          .returning({ id: jobs.id })
+      )[0];
+    await add(learner, mine, 'failed', new Date('2020-01-01'));
+    const waiting = await add(learner, mine, 'queued', new Date('2020-01-02'));
+    await add(visitor, theirs, 'failed', new Date('2020-01-03'));
+    expect(await lessonGenerationList(learner)).toMatchObject([
+      { id: waiting?.id, status: 'queued', source, projectId: mine },
+    ]);
+    expect(await lessonGenerationList(learner, theirs)).toEqual([]);
+    await add(learner, mine, 'succeeded', new Date('2020-01-04'));
+    expect(await lessonGenerationList(learner, mine)).toEqual([]);
+    await db.update(projects).set({ archivedAt: new Date() }).where(eq(projects.id, theirs));
+    expect(await lessonGenerationList(visitor, theirs)).toEqual([]);
+  },
+);

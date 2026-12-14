@@ -1,5 +1,7 @@
 'use server';
 
+import { interviewPath } from '@/lib/interviews';
+import { startInterview } from '@/server/services/interviews';
 import { revalidatePath } from 'next/cache';
 import { notFound, redirect } from 'next/navigation';
 import { z } from 'zod';
@@ -9,6 +11,7 @@ import { AppError, publicError } from '@/server/errors';
 import { requireOwner } from '@/server/next/auth';
 import {
   addMaterialTopic,
+  prepareFromMaterial,
   importMaterial,
   retryMaterial,
   updateMaterial,
@@ -108,15 +111,36 @@ export async function saveItem(
 export async function addToPractice(itemId: string, form: FormData) {
   const ctx = await requireOwner();
   const input = z
-    .object({ itemId: z.uuid(), projectId: z.uuid() })
-    .safeParse({ itemId, projectId: form.get('projectId') });
+    .object({ itemId: z.uuid(), projectId: z.uuid(), attempt: z.uuid().nullable() })
+    .safeParse({ itemId, projectId: form.get('projectId'), attempt: form.get('attempt') });
   if (!input.success) notFound();
   try {
-    await addMaterialTopic(ctx, input.data.projectId, itemId);
+    const skillId = await addMaterialTopic(ctx, input.data.projectId, itemId);
+    if (input.data.attempt)
+      await startInterview(ctx, input.data.projectId, input.data.attempt, { skillId });
   } catch (error) {
     if (error instanceof AppError && error.code === 'not_found') notFound();
     throw error;
   }
   revalidatePath('/projects/' + input.data.projectId);
+  if (input.data.attempt) {
+    revalidatePath('/interviews');
+    redirect(interviewPath(input.data.projectId, input.data.attempt));
+  }
   redirect('/projects/' + input.data.projectId + '#personal-topics');
+}
+
+export async function prepareAroundItem(projectId: string, itemId: string) {
+  const ctx = await requireOwner();
+  if (!z.tuple([z.uuid(), z.uuid()]).safeParse([projectId, itemId]).success) notFound();
+  try {
+    await prepareFromMaterial(ctx, projectId, itemId);
+  } catch (error) {
+    if (error instanceof AppError && error.code === 'not_found') notFound();
+    if (error instanceof AppError && error.code === 'deepseek_key_required')
+      redirect('/account#deepseek-key');
+    throw error;
+  }
+  revalidatePath('/projects');
+  redirect('/projects/' + projectId + '?practice=' + itemId);
 }

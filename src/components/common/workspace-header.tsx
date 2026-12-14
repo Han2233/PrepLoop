@@ -20,6 +20,7 @@ export function WorkspaceHeader({ keyNotice }: { keyNotice?: 'demo' | 'missing' 
   );
   const account = path === '/account';
   const [, , projectId, resource, kind] = path.split('/');
+  const studio = resource === 'lessons' || resource === 'interviews';
   const documentKind = documentKindSchema.safeParse(kind);
   const crumbs = [
     { label: '工作区', href: '/projects' },
@@ -45,11 +46,19 @@ export function WorkspaceHeader({ keyNotice }: { keyNotice?: 'demo' | 'missing' 
   }
   return (
     <header className="border-border bg-card border-b">
-      <div className="mx-auto flex max-w-[1240px] flex-wrap items-center justify-between gap-x-4 gap-y-2 px-6 py-3">
+      <div
+        className={cn(
+          'mx-auto flex max-w-[1240px] flex-wrap items-center justify-between gap-x-4 gap-y-2 px-6 py-3',
+          studio && 'max-sm:gap-x-1 max-sm:px-4 max-sm:py-2',
+        )}
+      >
         <Brand />
         <nav
           aria-label="主导航"
-          className="order-3 flex w-full flex-wrap gap-1 sm:order-none sm:w-auto"
+          className={cn(
+            'order-3 flex w-full flex-wrap gap-1 sm:order-none sm:w-auto',
+            studio && 'max-sm:order-none max-sm:w-auto',
+          )}
         >
           {destinations.map(({ href, label, icon: Icon }) => (
             <Link
@@ -59,10 +68,11 @@ export function WorkspaceHeader({ keyNotice }: { keyNotice?: 'demo' | 'missing' 
               className={cn(
                 'text-meta text-muted-foreground hover:bg-muted inline-flex min-h-9 items-center gap-1.5 rounded-full px-3 font-medium',
                 section?.href === href && 'bg-muted text-foreground',
+                studio && 'max-sm:px-2.5',
               )}
             >
               <Icon aria-hidden className="size-4" />
-              {label}
+              <span className={studio ? 'max-sm:sr-only' : undefined}>{label}</span>
             </Link>
           ))}
         </nav>
@@ -72,13 +82,17 @@ export function WorkspaceHeader({ keyNotice }: { keyNotice?: 'demo' | 'missing' 
           className={cn(
             'text-meta hover:bg-muted inline-flex min-h-9 items-center gap-2 rounded-full px-3',
             account && 'bg-muted',
+            studio && 'max-sm:px-2.5',
           )}
         >
           <UserRound aria-hidden className="size-4" />
-          我的账户
+          <span className={studio ? 'max-sm:sr-only' : undefined}>我的账户</span>
         </Link>
       </div>
-      <nav aria-label="面包屑" className="border-border-subtle border-t">
+      <nav
+        aria-label="面包屑"
+        className={cn('border-border-subtle border-t', studio && 'max-sm:hidden')}
+      >
         <ol className="text-caption mx-auto flex max-w-[1240px] flex-wrap items-center gap-2 px-6 py-1.5">
           {crumbs.map((crumb, index) => (
             <li key={crumb.label} className="flex items-center gap-2">
@@ -100,7 +114,12 @@ export function WorkspaceHeader({ keyNotice }: { keyNotice?: 'demo' | 'missing' 
         </ol>
       </nav>
       {keyNotice && !account && (
-        <p className="text-meta border-border-subtle mx-auto flex max-w-[1240px] flex-wrap items-baseline gap-x-2 border-t px-6 py-2">
+        <p
+          className={cn(
+            'text-meta border-border-subtle mx-auto flex max-w-[1240px] flex-wrap items-baseline gap-x-2 border-t px-6 py-2',
+            studio && 'max-sm:text-caption max-sm:px-4 max-sm:py-1',
+          )}
+        >
           {keyNotice === 'missing'
             ? '使用 AI 功能前，请先添加你自己的 DeepSeek Key。'
             : '当前使用离线演示。添加个人 Key 即可使用 DeepSeek。'}

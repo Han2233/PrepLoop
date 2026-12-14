@@ -41,6 +41,38 @@ function harness(scripts: FakeScripts = {}) {
     runInterviewStep(state, role, documents, ctx, undefined, generate);
   return { step, calls, ctx, generate };
 }
+it.each(['backend', 'ai_app'] as const)(
+  'preserves a targeted route exercise over a broader %s catalog template',
+  async (roleId) => {
+    const config = await loadRoleConfig(roleId);
+    const template = config.questionTemplates[0]!;
+    const { ctx, generate, calls } = harness();
+    const routeExercise = '说明条件改变时，为什么原来的结论不再适用。';
+    const state = advanceInterview(
+      createInterviewState(
+        config,
+        [
+          {
+            focus: '会改变结论的条件',
+            skillIds: template.skillIds,
+            practice: { approach: 'apply', recentQuestions: [], routeExercise },
+          },
+        ],
+        0,
+      ),
+      { type: 'start' },
+    );
+    const asking = await runInterviewStep(state, config, documents, ctx, undefined, generate);
+    expect(JSON.parse(calls.mock.calls[0]![0].messages[0]!.content)).toMatchObject({
+      focus: '会改变结论的条件',
+      practice: { routeExercise },
+      templates: [],
+    });
+    expect(asking.turns[0]?.questionTemplateId).toBeNull();
+    expect(asking.turns[0]?.question).toContain('会改变结论的条件');
+  },
+);
+
 it('runs a novel question outside the resume, two grounded follow-ups, a forced switch and a final answer', async () => {
   const { step, calls } = harness({
     'interview.question': [reply(main), reply(second)],

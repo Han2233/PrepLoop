@@ -1,3 +1,4 @@
+import { QuickPractice } from '@/components/interviews/quick-practice';
 import type { MaterialHint } from '@/lib/personal-materials';
 import { Activity, Waypoints, ChevronDown } from 'lucide-react';
 import Link from 'next/link';
@@ -67,6 +68,7 @@ export function GeneratedRoute({
   snapshot,
   personalTopics = [],
   resume = {},
+  recommendedSkill,
   states,
 }: {
   projectId: string;
@@ -75,7 +77,8 @@ export function GeneratedRoute({
   /** Per skill, the lesson the learner last read and where they are in it (O1-26). */
   resume?: Record<string, LessonResume>;
   /** Per skill, its verified status and the record behind it (O1-22). */
-  states?: Record<string, { status: SkillStatus; note: string }>;
+  recommendedSkill?: string;
+  states?: Record<string, { status: SkillStatus; note: string; unavailable?: boolean }>;
 }) {
   const { plan, bank, matching } = snapshotSchema.parse(snapshot);
   const source = bank
@@ -140,11 +143,19 @@ export function GeneratedRoute({
               {a.topics.map((t, j) => (
                 <details
                   key={t.skillId}
-                  open={i === 0 && j === 0}
+                  open={
+                    (recommendedSkill ? t.skillId === recommendedSkill : i === 0 && j === 0) ||
+                    (a.areaId === 'personal' && j === 0)
+                  }
                   className="group border-border-subtle border-t pt-2"
                 >
                   <summary className="text-body hover:text-primary-soft-foreground flex cursor-pointer list-none items-center justify-between gap-3 py-1 font-medium">
                     <span className="grid min-w-0 flex-1">
+                      {t.skillId === recommendedSkill && (
+                        <span className="text-caption text-primary-soft-foreground font-semibold">
+                          今天建议先练
+                        </span>
+                      )}
                       {t.title}
                       {states?.[t.skillId]?.note && (
                         <span className="text-caption text-subtle-foreground font-normal">
@@ -176,10 +187,19 @@ export function GeneratedRoute({
                       {resume[t.skillId] ? (
                         <ContinueLesson resume={resume[t.skillId]!} />
                       ) : (
-                        <StartLesson
-                          projectId={projectId}
-                          source={{ kind: 'skill', skillId: t.skillId }}
-                        />
+                        !states?.[t.skillId]?.unavailable && (
+                          <StartLesson
+                            projectId={projectId}
+                            source={{ kind: 'skill', skillId: t.skillId }}
+                          />
+                        )
+                      )}
+                      {states?.[t.skillId]?.unavailable ? (
+                        <p className="text-meta text-muted-foreground">
+                          这份资料当前未在本项目启用。
+                        </p>
+                      ) : (
+                        <QuickPractice projectId={projectId} skillId={t.skillId} label="练这一项" />
                       )}
                       <Link
                         className="text-meta text-primary hover:underline"

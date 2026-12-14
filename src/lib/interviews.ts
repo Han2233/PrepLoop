@@ -35,3 +35,14 @@ export const interviewSettingsFormSchema = z
   })
   .pipe(interviewSettingsSchema);
 export type SettingsResult = { saved?: InterviewSettings; error?: string };
+
+/** Planning estimate only: 3 minutes per main answer, plus up to 1 minute per follow-up. */
+export function interviewPreview({
+  mainQuestionCount: count,
+  maxFollowUps: limit,
+}: InterviewSettings) {
+  const minutes = count * 3;
+  const duration = limit ? minutes + '–' + (minutes + count * limit) : String(minutes);
+  const follow = limit ? '每题最多追问 ' + limit + ' 次' : '不追问';
+  return count + ' 道主问题 · ' + follow + ' · 约 ' + duration + ' 分钟';
+}

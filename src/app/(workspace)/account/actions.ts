@@ -46,6 +46,7 @@ export async function updateInterviewSettings(
   });
   if (!input.success) return { error: '请选择有效的主问题数和追问次数。' };
   await saveInterviewSettings(ctx, input.data);
+  revalidatePath('/projects/[projectId]', 'page');
   revalidatePath('/account');
   return { saved: input.data };
 }

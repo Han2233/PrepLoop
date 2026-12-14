@@ -1,14 +1,21 @@
+import { z } from 'zod';
+import { RefreshWhilePending } from '@/components/common/refresh-while-pending';
+import { QuickPractice } from '@/components/interviews/quick-practice';
+import { TodayPlan } from '@/components/projects/today-plan';
+import { sessionProgress } from '@/lib/session-progress';
+import { reportComparisons } from '@/server/services/retakes';
+import { Growth } from './growth';
 import { PageHeader } from '@/components/common/page-header';
 import { randomUUID } from 'node:crypto';
 import { begin } from '@/app/(workspace)/interviews/actions';
 import { SubmitButton } from '@/components/common/submit-button';
 import { lessonPath } from '@/lib/lesson';
-import { continueBySkill, projectLessons } from '@/server/services/classroom';
+import { continueBySkill, projectLessons, lessonGenerationList } from '@/server/services/classroom';
 import { positionLabel, positionPath } from '@/lib/lesson-progress';
 import { ContinueLesson, type LessonResume } from '@/components/lessons/continue-lesson';
 import { recordingPath } from '@/lib/recordings';
-import { interviewPath } from '@/lib/interviews';
-import { listInterviews } from '@/server/services/interviews';
+import { interviewPath, interviewPreview } from '@/lib/interviews';
+import { listInterviews, recommendInterviewPractice } from '@/server/services/interviews';
 import { BriefcaseBusiness, FileText, Plus, Map as MapIcon, ChevronDown, Mic } from 'lucide-react';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
@@ -21,6 +28,7 @@ import { preparationView } from '@/server/services/prep-checklists';
 import { projectOverview, projectRoles } from '@/server/services/projects';
 import { StartLesson } from '@/components/lessons/start-lesson';
 import {
+  inactivePersonalSkills,
   personalTopicArea,
   projectCurriculum,
   snapshotSchema,
@@ -29,7 +37,7 @@ import { skillStates } from '@/server/services/skill-map';
 import { reviewGroupCounts } from '@/server/services/review-detail';
 import { activeInterview, projectNextStep } from '@/server/services/project-next-step';
 import { formatDate } from '@/lib/date-format';
-import { NextStepCard } from './next-step';
+import { NextStepCard, StartInterview } from './next-step';
 import { SettingsDialog } from '@/components/common/settings-dialog';
 import { InterviewSettingsForm } from '@/components/interviews/settings-form';
 import { updateInterviewSettings } from '@/app/(workspace)/account/actions';
@@ -42,7 +50,10 @@ import { intakeDocuments, intakeStatus } from '@/server/services/project-intake'
 import { documentPath, IntakeDocumentsReview } from '@/components/projects/intake-documents-review';
 import { PrepChecklistPanel } from './prep-checklist';
 
-export default async function ProjectPage({ params }: PageProps<'/projects/[projectId]'>) {
+export default async function ProjectPage({
+  params,
+  searchParams,
+}: PageProps<'/projects/[projectId]'>) {
   const ctx = await requireOwner();
   const id = projectIdSchema.safeParse((await params).projectId);
   if (!id.success) notFound();
@@ -70,34 +81,77 @@ export default async function ProjectPage({ params }: PageProps<'/projects/[proj
         project.materialTopics,
       ).areas.flatMap((a) => a.topics)
     : [];
-  const [preparation, sessions, courses, suggestions, intake, interviewSettings] =
-    await Promise.all([
-      preparationView(ctx, project, role?.version),
-      listInterviews(ctx, project.id),
-      projectLessons(ctx, project.id),
-      materialSuggestions(
-        ctx,
-        project.id,
-        [project.roleLabel, project.title, route?.summary].filter(Boolean).join(' '),
-        [
-          ...(route?.areas.flatMap((a) => a.topics.map((t) => t.exercise)) ?? []),
-          ...project.materialTopics.map((t) => t.focus),
-        ],
-      ),
-      intakeDocuments(ctx, project),
-      getInterviewSettings(ctx),
-    ]);
+  const [
+    preparation,
+    sessions,
+    courses,
+    suggestions,
+    intake,
+    interviewSettings,
+    suggested,
+    jobs,
+    inactive,
+  ] = await Promise.all([
+    preparationView(ctx, project, role?.version),
+    listInterviews(ctx, project.id),
+    projectLessons(ctx, project.id),
+    materialSuggestions(
+      ctx,
+      project.id,
+      [project.roleLabel, project.title, route?.summary].filter(Boolean).join(' '),
+      [
+        ...(route?.areas.flatMap((a) => a.topics.map((t) => t.exercise)) ?? []),
+        ...project.materialTopics.map((t) => t.focus),
+      ],
+    ),
+    intakeDocuments(ctx, project),
+    getInterviewSettings(ctx),
+    recommendInterviewPractice(ctx, project.id),
+    lessonGenerationList(ctx, project.id),
+    inactivePersonalSkills(ctx, project),
+  ]);
+  const selected = z.uuid().safeParse((await searchParams).practice);
+  const topic = selected.success
+    ? project.materialTopics.find((t) => t.itemId === selected.data)
+    : undefined;
+  const selectedSkill = topic && personalTopicArea(project.roleId, [topic]).topics[0];
+  const recommendation =
+    selectedSkill && !inactive.has(selectedSkill.skillId) && !sessions.length
+      ? {
+          skillId: selectedSkill.skillId,
+          title: selectedSkill.title,
+          reason: '这是你从面经里选的考点。可以直接试一题，或先听一节短课。',
+        }
+      : suggested;
   const states = await skillStates(
     ctx,
     project.id,
     routeTopics.map((t) => t.skillId),
   );
   const resume: Record<string, LessonResume> = Object.fromEntries(
-    [...continueBySkill(courses)].map(([skillId, { lessonId, position }]) => [
+    [...continueBySkill(courses)].map(([skillId, { lessonId, position, completedAt }]) => [
       skillId,
-      { projectId: project.id, lessonId, position },
+      { projectId: project.id, lessonId, position, completedAt },
     ]),
   );
+  const titles = new Map(routeTopics.map((t) => [t.skillId, t.title]));
+  const completed = courses.filter((c) => c.completedAt).length;
+  const retake = sessions.find((s) => s.source === 'retake' && s.reviewId);
+  const [latestPair] = retake?.reviewId
+    ? await reportComparisons(ctx, project.id, retake.reviewId)
+    : [];
+  const milestones = routeTopics
+    .flatMap((t) => {
+      const state = states.get(t.skillId);
+      if (
+        !state?.source ||
+        (state.status === 'unverified' && state.source.kind !== 'lesson_completed')
+      )
+        return [];
+      return [{ skillId: t.skillId, title: t.title, status: state.status, at: state.source.at }];
+    })
+    .sort((a, b) => +b.at - +a.at)
+    .slice(0, 3);
   const recording = sessions.find((row) => row.source === 'upload');
   const active = activeInterview(sessions);
   const step = projectNextStep(sessions, courses);
@@ -121,12 +175,16 @@ export default async function ProjectPage({ params }: PageProps<'/projects/[proj
       const note = [
         state?.source && formatDate(state.source.at) + ' · ' + state.source.name,
         reading &&
+          !resume[t.skillId]?.completedAt &&
           !reading.finished &&
           '短课读到第 ' + reading.step + ' / ' + reading.total + ' 步',
       ]
         .filter(Boolean)
         .join(' · ');
-      return [t.skillId, { status: state?.status ?? 'unverified', note }] as const;
+      return [
+        t.skillId,
+        { status: state?.status ?? 'unverified', note, unavailable: inactive.has(t.skillId) },
+      ] as const;
     }),
   );
   // Interview settings open over the page, so the learner stays in the project (O1-19).
@@ -140,8 +198,40 @@ export default async function ProjectPage({ params }: PageProps<'/projects/[proj
       <InterviewSettingsForm initial={interviewSettings} action={updateInterviewSettings} />
     </SettingsDialog>
   );
+  const quickLesson = recommendation ? resume[recommendation.skillId] : undefined;
+  const today = recommendation && (
+    <TodayPlan
+      key={recommendation.skillId}
+      title={recommendation.title}
+      reason={recommendation.reason}
+      studied={!!quickLesson?.completedAt}
+      settings={interviewSettings}
+      quick={
+        <QuickPractice
+          projectId={project.id}
+          skillId={recommendation.skillId}
+          primary
+          label="练这一题"
+        />
+      }
+      lesson={
+        quickLesson ? (
+          <ContinueLesson resume={quickLesson} />
+        ) : (
+          <StartLesson
+            projectId={project.id}
+            source={{ kind: 'skill', skillId: recommendation.skillId }}
+          />
+        )
+      }
+      interview={<StartInterview projectId={project.id} variant="primary" label="开始面试" />}
+      preferences={settingsDialog('sm')}
+    />
+  );
   return (
     <>
+      {(jobs.some((j) => j.status === 'queued' || j.status === 'running') ||
+        sessions.some((r) => sessionProgress(r).pending)) && <RefreshWhilePending />}
       <PageHeader
         eyebrow={
           (role?.name ?? project.roleId) +
@@ -159,6 +249,9 @@ export default async function ProjectPage({ params }: PageProps<'/projects/[proj
         }
       />
       <NextStepCard
+        today={today}
+        preview={interviewPreview(interviewSettings)}
+        completedLessons={completed}
         projectId={project.id}
         step={step}
         statuses={routeTopics.map((t) => routeStates[t.skillId]!.status)}
@@ -167,6 +260,31 @@ export default async function ProjectPage({ params }: PageProps<'/projects/[proj
       />
       <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,3fr)_minmax(17rem,2fr)]">
         <div className="grid min-w-0 gap-4">
+          {jobs.length > 0 && (
+            <Card className="grid gap-2" aria-label="短课生成进度">
+              {jobs.map((job) => (
+                <Link
+                  key={job.id}
+                  className="text-meta text-primary-soft-foreground flex flex-wrap justify-between gap-1 hover:underline"
+                  href={lessonPath(project.id, job.id)}
+                >
+                  <span>
+                    {job.status === 'queued'
+                      ? '短课排队中'
+                      : job.status === 'running'
+                        ? '正在准备短课'
+                        : '短课生成未完成'}
+                    {job.source.kind === 'skill' &&
+                      ' · ' + (titles.get(job.source.skillId) ?? '技能短课')}
+                  </span>
+                  <span>
+                    {job.status === 'queued' || job.status === 'running' ? '查看进度' : '查看原因'}
+                  </span>
+                </Link>
+              ))}
+            </Card>
+          )}
+          {step.kind !== 'start_interview' && !active && today && <Card>{today}</Card>}
           {intake?.needsReview && sessions.length === 0 && (
             <IntakeDocumentsReview
               projectId={project.id}
@@ -179,6 +297,7 @@ export default async function ProjectPage({ params }: PageProps<'/projects/[proj
             <GeneratedRoute
               projectId={project.id}
               snapshot={project.intakeSnapshot}
+              recommendedSkill={recommendation?.skillId}
               personalTopics={project.materialTopics}
               resume={resume}
               states={routeStates}
@@ -190,13 +309,20 @@ export default async function ProjectPage({ params }: PageProps<'/projects/[proj
               {personalTopicArea(project.roleId, project.materialTopics).topics.map((t) => (
                 <div key={t.skillId}>
                   <p>{t.title}</p>
+                  {inactive.has(t.skillId) ? (
+                    <p className="text-meta text-muted-foreground">这份资料当前未在本项目启用。</p>
+                  ) : (
+                    <QuickPractice projectId={project.id} skillId={t.skillId} label="练这一项" />
+                  )}
                   {resume[t.skillId] ? (
                     <ContinueLesson resume={resume[t.skillId]!} />
                   ) : (
-                    <StartLesson
-                      projectId={project.id}
-                      source={{ kind: 'skill', skillId: t.skillId }}
-                    />
+                    !inactive.has(t.skillId) && (
+                      <StartLesson
+                        projectId={project.id}
+                        source={{ kind: 'skill', skillId: t.skillId }}
+                      />
+                    )
                   )}
                 </div>
               ))}
@@ -223,9 +349,18 @@ export default async function ProjectPage({ params }: PageProps<'/projects/[proj
                     </Link>
                     <form action={addToPractice.bind(null, s.itemId)}>
                       <input type="hidden" name="projectId" value={project.id} />
-                      <Button size="sm" variant="soft" type="submit">
-                        加入路线
-                      </Button>
+                      <SubmitButton
+                        name="attempt"
+                        value={randomUUID()}
+                        size="sm"
+                        variant="soft"
+                        pendingLabel="正在准备…"
+                      >
+                        加入并练一题
+                      </SubmitButton>
+                      <SubmitButton size="sm" variant="ghost" pendingLabel="正在加入…">
+                        仅加入路线
+                      </SubmitButton>
                     </form>
                   </li>
                 ))}
@@ -259,6 +394,7 @@ export default async function ProjectPage({ params }: PageProps<'/projects/[proj
                   ? '上一场面试还在进行，可以继续，也可以另开一场。'
                   : '按岗位方向练习，面试官会根据你的回答决定是否追问。'}
             </p>
+            <p className="text-meta text-muted-foreground">{interviewPreview(interviewSettings)}</p>
             <div className="flex flex-wrap items-center gap-2">
               {active && (
                 <Button asChild size="sm" variant="secondary">
@@ -276,9 +412,17 @@ export default async function ProjectPage({ params }: PageProps<'/projects/[proj
                   {active ? '另开一场' : '开始面试'}
                 </SubmitButton>
               </form>
+              <QuickPractice projectId={project.id} />
             </div>
           </Card>
-          <RecentSessions projectId={project.id} sessions={recent} counts={counts} />
+          <Growth
+            projectId={project.id}
+            milestones={milestones}
+            latestPair={latestPair}
+            completed={completed}
+            reviewed={sessions.filter((s) => s.reviewId).length}
+          />
+          <RecentSessions sessions={recent} counts={counts} />
           <Card className="flex flex-wrap items-center justify-between gap-3">
             <div className="grid gap-1">
               <h2 className="text-title font-semibold">面试录音</h2>
@@ -393,10 +537,14 @@ export default async function ProjectPage({ params }: PageProps<'/projects/[proj
                     {course.title}
                   </Link>
                   <div className="text-meta text-primary-soft-foreground flex flex-wrap gap-3">
-                    {course.position && (
-                      <Link href={positionPath(project.id, course.id, course.position)}>
-                        {positionLabel(course.position)}
-                      </Link>
+                    {course.completedAt ? (
+                      <span>已学完 · {formatDate(course.completedAt)}</span>
+                    ) : (
+                      course.position && (
+                        <Link href={positionPath(project.id, course.id, course.position)}>
+                          {positionLabel(course.position)}
+                        </Link>
+                      )
                     )}
                     <Link href={path + '#classroom'}>问答（{course.questions}）</Link>
                     <Link href={path + '?step=practice#practice'}>练习（{course.attempts}）</Link>

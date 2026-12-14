@@ -4,6 +4,8 @@ import { expect } from 'vitest';
 import { loadRoleConfig } from '../content/load-role-config';
 import { projects, skillObservations, users } from '../db/schema';
 import { databaseTest } from '../db/testing/database-test';
+import { readInterview } from '../db/repositories/interviews';
+import { startInterview } from './interviews';
 import { createProject } from './projects';
 import { bankSnapshot } from './project-role';
 import { saveProjectDocument } from './project-documents';
@@ -190,6 +192,13 @@ databaseTest('returns the generated route in order beside the role catalog', asy
   expect(topics.find((t) => t.id === 'backend.practice2.topic1')).toMatchObject({
     title: '慢接口排查',
     at: null,
+  });
+  // Starting from a mapped skill must keep the learner's exact route, even with a broader catalog title.
+  const single = randomUUID();
+  await startInterview(ctx, projectId, single, { skillId: 'backend.cache.invalidation' });
+  expect((await readInterview(ctx, projectId, single))?.state.plan[0]).toMatchObject({
+    focus: '删除失败的补偿',
+    practice: { routeExercise: task('删除失败的补偿', null).exercise },
   });
   // Projects planned before goal-first intake have no route.
   const { id: legacy } = await createProject(ctx, randomUUID(), {

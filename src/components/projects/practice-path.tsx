@@ -3,6 +3,7 @@
 import { BookOpen, MessagesSquare, ScanText, Repeat2, ChevronRight } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
+import { cn } from '@/lib/utils';
 
 export function PracticePath({
   home,
@@ -20,6 +21,7 @@ export function PracticePath({
   remediationLessons: string[];
 }) {
   const path = usePathname();
+  const studio = path.includes('/lessons/') || path.includes('/interviews/');
   const index =
     path.includes('/compare/') ||
     (path.includes('/lessons/') && remediationLessons.includes(path.split('/').at(-1) ?? '')) ||
@@ -49,21 +51,29 @@ export function PracticePath({
         {steps.map(({ label, icon: Icon, href }, i) => {
           const content = (
             <>
-              <Icon aria-hidden className="size-4 shrink-0" />
+              <Icon aria-hidden className={cn('size-4 shrink-0', studio && 'max-sm:hidden')} />
               <span>{label}</span>
             </>
           );
-          const style =
-            'text-caption sm:text-meta flex flex-1 flex-col items-center justify-center gap-1 rounded-item px-1 py-2 sm:flex-row sm:gap-2 sm:rounded-full ' +
-            (index === i
+          const style = cn(
+            'text-caption sm:text-meta flex flex-1 flex-col items-center justify-center gap-1 rounded-item px-1 py-2 sm:flex-row sm:gap-2 sm:rounded-full',
+            studio && 'max-sm:py-1.5',
+            index === i
               ? 'bg-primary-soft text-primary-soft-foreground font-bold'
               : href
                 ? 'text-muted-foreground hover:bg-muted hover:text-foreground font-medium'
-                : 'text-subtle-foreground');
+                : 'text-subtle-foreground',
+          );
           return (
             <li key={label} className="flex min-w-0 flex-1 items-center">
               {i > 0 && (
-                <ChevronRight aria-hidden className="text-subtle-foreground size-3 shrink-0" />
+                <ChevronRight
+                  aria-hidden
+                  className={cn(
+                    'text-subtle-foreground size-3 shrink-0',
+                    studio && 'max-sm:hidden',
+                  )}
+                />
               )}
               {href ? (
                 <Link aria-current={i === index ? 'step' : undefined} className={style} href={href}>

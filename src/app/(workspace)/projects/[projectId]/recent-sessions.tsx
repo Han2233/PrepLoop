@@ -2,18 +2,10 @@ import { ChevronRight, History, Mic, Repeat2, Upload } from 'lucide-react';
 import Link from 'next/link';
 import { ProjectDate } from '@/components/projects/document-meta';
 import { Card } from '@/components/ui/card';
-import { interviewPath } from '@/lib/interviews';
-import { recordingPath } from '@/lib/recordings';
-import { reviewPath } from '@/lib/review-detail';
+import { sessionPath, sessionProgress, type SessionRecord } from '@/lib/session-progress';
 import type { ReviewCounts } from './next-step';
 
-type Session = {
-  id: string;
-  source: string;
-  status: string;
-  startedAt: Date;
-  reviewId: string | null;
-};
+type Session = SessionRecord & { startedAt: Date };
 
 const kinds = {
   mock: { label: '模拟面试', icon: Mic },
@@ -21,21 +13,11 @@ const kinds = {
   upload: { label: '录音转写', icon: Upload },
 } as const;
 
-function stateLabel(session: Session) {
-  if (session.reviewId) return '已复盘';
-  if (session.source === 'upload') return '转写记录';
-  if (session.status === 'completed') return '已结束';
-  if (session.status === 'abandoned') return '已放弃';
-  return '进行中';
-}
-
 /** The project's latest interviews and reviews in the sidebar (O1-22). */
 export function RecentSessions({
-  projectId,
   sessions,
   counts,
 }: {
-  projectId: string;
   sessions: Session[];
   counts: Map<string, ReviewCounts | null>;
 }) {
@@ -50,12 +32,10 @@ export function RecentSessions({
         {sessions.map((session) => {
           const kind = kinds[session.source as keyof typeof kinds] ?? kinds.mock;
           const Icon = kind.icon;
-          const tally = session.reviewId ? counts.get(session.reviewId) : null;
-          const href = session.reviewId
-            ? reviewPath(projectId, session.reviewId)
-            : session.source === 'upload'
-              ? recordingPath(projectId, session.id)
-              : interviewPath(projectId, session.id);
+          const { state, label } = sessionProgress(session);
+          const tally =
+            state === 'reviewed' && session.reviewId ? counts.get(session.reviewId) : null;
+          const href = sessionPath(session);
           return (
             <li key={session.id}>
               <Link
@@ -73,7 +53,7 @@ export function RecentSessions({
                     </span>
                   </span>
                   <span className="text-caption text-muted-foreground flex flex-wrap gap-x-2.5">
-                    <span>{stateLabel(session)}</span>
+                    <span>{label}</span>
                     {tally && (
                       <>
                         <span className="text-status-demonstrated font-semibold">

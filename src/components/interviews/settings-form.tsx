@@ -2,6 +2,7 @@
 
 import { useActionState, useState } from 'react';
 import {
+  interviewPreview,
   mainQuestionRange,
   followUpRange,
   type InterviewSettings,
@@ -51,6 +52,9 @@ export function InterviewSettingsForm({
           </label>
         ))}
       </div>
+      <p aria-live="polite" className="text-meta text-muted-foreground">
+        {interviewPreview(values)}。按主问题 3 分钟、追问 1 分钟估算，不限时。
+      </p>
       <div className="flex flex-wrap items-center gap-3">
         <Button type="submit" size="sm" disabled={pending} aria-busy={pending}>
           {pending ? '保存中…' : '保存设置'}

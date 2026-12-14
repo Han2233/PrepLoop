@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto';
+import { SubmitButton } from '@/components/common/submit-button';
 import { PageHeader } from '@/components/common/page-header';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
@@ -13,7 +15,13 @@ import { requireOwner } from '@/server/next/auth';
 import { getJobStatus } from '@/server/services/jobs';
 import { materialDetail } from '@/server/services/personal-materials';
 import { listProjects } from '@/server/services/projects';
-import { addToPractice, retryImport, saveItem, saveMaterialOptions } from '../actions';
+import {
+  addToPractice,
+  prepareAroundItem,
+  retryImport,
+  saveItem,
+  saveMaterialOptions,
+} from '../actions';
 
 const selector = 'border-input bg-background text-meta max-w-full rounded-lg border px-2 py-1';
 export default async function MaterialPage({
@@ -34,7 +42,9 @@ export default async function MaterialPage({
   const failed = job?.status === 'failed' || job?.status === 'cancelled';
   const chosen = items.find((i) => i.id === query.item);
   const groups = Map.groupBy(items, (i) => i.family);
-  const projectOptions = projects.filter((p) => !material.projectId || p.id === material.projectId);
+  const projectOptions = projects.filter(
+    (p) => !p.planning && (!material.projectId || p.id === material.projectId),
+  );
   return (
     <section className="grid w-full max-w-2xl gap-4">
       <PageHeader
@@ -77,6 +87,24 @@ export default async function MaterialPage({
               : '这份资料里没有识别到可以整理的面试内容。'}
             {material.enabled ? '' : ' 这份资料已停用。'}
           </p>
+          {material.enabled &&
+            items.length > 0 &&
+            (projectOptions.length ? (
+              <p className="text-meta text-muted-foreground">
+                资料已保存。展开考点可以直接练一道题，不影响你的面试设置。
+              </p>
+            ) : (
+              <div className="grid justify-items-start gap-2">
+                <p className="text-meta text-muted-foreground">
+                  {material.projectId
+                    ? '资料已保存。等指定项目规划好，就可以加入路线。'
+                    : '资料已保存。展开条目，选一个考点就可以开始准备。'}
+                </p>
+                <Button asChild size="sm" variant="soft">
+                  <Link href="/projects">去准备面试</Link>
+                </Button>
+              </div>
+            ))}
           {[...groups].map(([family, rows]) => (
             <details
               className="border-border-subtle border-t pt-3"
@@ -104,32 +132,50 @@ export default async function MaterialPage({
                     >
                       查看原文位置
                     </Link>
+                    {!projectOptions.length &&
+                      !material.projectId &&
+                      material.enabled &&
+                      item.enabled &&
+                      item.kind !== 'recollection' && (
+                        <form action={prepareAroundItem.bind(null, randomUUID(), item.id)}>
+                          <SubmitButton size="sm" pendingLabel="正在创建…">
+                            用这个考点创建项目
+                          </SubmitButton>
+                        </form>
+                      )}
                     {item.kind === 'recollection' ? (
                       <p className="text-caption text-subtle-foreground">保留作者说法，供回看。</p>
                     ) : (
                       item.enabled &&
                       material.enabled &&
                       projectOptions.length > 0 && (
-                        <details className="text-meta">
-                          <summary className="text-primary w-fit cursor-pointer">
-                            加入项目练习
-                          </summary>
-                          <form
-                            action={addToPractice.bind(null, item.id)}
-                            className="mt-2 flex flex-wrap items-center gap-2"
+                        <form
+                          action={addToPractice.bind(null, item.id)}
+                          className="text-meta mt-2 flex min-w-0 flex-wrap items-center gap-2"
+                        >
+                          <select
+                            name="projectId"
+                            aria-label="要加入的项目"
+                            className={selector + ' max-w-full min-w-0'}
                           >
-                            <select name="projectId" aria-label="要加入的项目" className={selector}>
-                              {projectOptions.map((p) => (
-                                <option key={p.id} value={p.id}>
-                                  {p.title}
-                                </option>
-                              ))}
-                            </select>
-                            <Button type="submit" size="sm" variant="soft">
-                              加入路线
-                            </Button>
-                          </form>
-                        </details>
+                            {projectOptions.map((p) => (
+                              <option key={p.id} value={p.id}>
+                                {p.title}
+                              </option>
+                            ))}
+                          </select>
+                          <SubmitButton
+                            name="attempt"
+                            value={randomUUID()}
+                            size="sm"
+                            pendingLabel="请稍候…"
+                          >
+                            加入并练一题
+                          </SubmitButton>
+                          <SubmitButton size="sm" variant="soft" pendingLabel="请稍候…">
+                            仅加入路线
+                          </SubmitButton>
+                        </form>
                       )
                     )}
                     <details className="text-meta">

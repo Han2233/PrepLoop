@@ -4,6 +4,10 @@ import { expect, it, vi } from 'vitest';
 import LearningPage from '@/app/(workspace)/learning/page';
 import { pendingActionsByReview } from '../services/action-plans';
 
+vi.mock('../services/classroom', () => ({
+  learningSpaceLessons: async () => ({ inProgress: [], finished: [], ready: [] }),
+  lessonGenerationList: async () => [],
+}));
 vi.mock('./auth', () => ({ requireOwner: vi.fn() }));
 vi.mock('../services/action-plans', () => ({ pendingActionsByReview: vi.fn() }));
 
@@ -78,6 +82,8 @@ it('points users without pending actions back to their interviews', async () => 
   vi.mocked(pendingActionsByReview).mockResolvedValue([]);
   const page = renderToStaticMarkup(await LearningPage());
   expect(page).toContain('暂时没有待处理的行动建议');
+  expect(page).toContain('我的短课');
+  expect(page).toContain('复盘待办');
   expect(page).toContain('href="/interviews"');
   expect(page).not.toContain('查看回答原话');
 });

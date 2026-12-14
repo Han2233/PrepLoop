@@ -64,7 +64,9 @@ export default async function InterviewPage({
                   ? (personalKeyErrorMessage(view.reviewJob?.lastError) ??
                     '复盘生成失败，你的回答已保存。')
                   : count
-                    ? '问答记录已保存，已加入复盘队列。'
+                    ? view.reviewJob?.status === 'running'
+                      ? '正在复盘。可以先离开，稍后在面试记录中查看。'
+                      : '问答记录已保存，复盘排队中。可以先离开，稍后在面试记录中查看。'
                     : '本场未作答。你可以回到项目重新开始。'}
             </p>
             {comparison && (
@@ -141,6 +143,8 @@ export default async function InterviewPage({
               earlier={exchanges(thread.filter((t) => t.seq < current.seq))}
               settings={await getNarrationSettings(ctx)}
               settingsAction={updateNarrationSettings}
+              end={end.bind(null, projectId, id)}
+              hasAnswers={count > 0}
               answer={answer.bind(null, projectId, id, current.seq)}
               context={
                 view.retake?.context.length ? (
@@ -197,14 +201,14 @@ export default async function InterviewPage({
                   </>
                 )}
               </Card>
+              <footer className="flex flex-wrap items-start justify-between gap-3">
+                <Button asChild variant="secondary" size="sm">
+                  <Link href={'/projects/' + projectId}>稍后继续</Link>
+                </Button>
+                <EndControl hasAnswers={count > 0} action={end.bind(null, projectId, id)} />
+              </footer>
             </>
           )}
-          <footer className="flex flex-wrap items-start justify-between gap-3">
-            <Button asChild variant="secondary" size="sm">
-              <Link href={'/projects/' + projectId}>稍后继续</Link>
-            </Button>
-            <EndControl hasAnswers={count > 0} action={end.bind(null, projectId, id)} />
-          </footer>
         </>
       )}
     </div>

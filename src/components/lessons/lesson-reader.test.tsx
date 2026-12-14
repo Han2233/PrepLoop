@@ -123,6 +123,7 @@ it('puts the teacher, the subtitle and the controls on the stage', () => {
   expect(markup).toContain('老师 · 第 1 步 / 共 2 步 · 问题');
   expect(markup).toContain('先看问题。');
   expect(markup).toContain('开始讲解');
+  expect(markup.indexOf('开始讲解')).toBeLessThan(markup.indexOf('aria-label="图示"'));
   expect(markup).toContain('重听本步');
   expect(markup).toContain('aria-pressed="true"');
   expect(markup).toContain('自动翻页');

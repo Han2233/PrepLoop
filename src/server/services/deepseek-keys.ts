@@ -21,8 +21,12 @@ const keyInput = z
   .max(512)
   .regex(/^[!-~]+$/);
 
+export async function accountNeedsDeepSeekKey(ctx: ServiceContext) {
+  return getEnv().AI_PROVIDER === 'deepseek' && !(await readDeepSeekKeySuffix(ctx));
+}
+
 export async function requireAccountModelAccess(ctx: ServiceContext) {
-  if (getEnv().AI_PROVIDER === 'deepseek' && !(await readDeepSeekKeySuffix(ctx))) {
+  if (await accountNeedsDeepSeekKey(ctx)) {
     throw new AppError('deepseek_key_required');
   }
 }

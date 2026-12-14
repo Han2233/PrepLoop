@@ -1,3 +1,4 @@
+import type * as LessonProgress from '@/server/services/lesson-progress';
 import { expect, it, vi } from 'vitest';
 import { AppError } from '@/server/errors';
 import { requireOwner } from '@/server/next/auth';
@@ -5,7 +6,10 @@ import { recordLessonProgress } from '@/server/services/lesson-progress';
 import { progressAction } from './actions';
 
 vi.mock('@/server/next/auth', () => ({ requireOwner: vi.fn() }));
-vi.mock('@/server/services/lesson-progress', () => ({ recordLessonProgress: vi.fn() }));
+vi.mock('@/server/services/lesson-progress', async (original) => ({
+  ...(await original<typeof LessonProgress>()),
+  recordLessonProgress: vi.fn(),
+}));
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }));
 
 const target = {

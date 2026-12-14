@@ -7,18 +7,25 @@ import { answerLimit } from '@/lib/interviews';
 import { Button } from '../ui/button';
 
 type Phase = 'idle' | 'requesting' | 'recording' | 'uploading' | 'pending' | 'ready' | 'error';
+export type RecordingState = { phase: 'idle' | 'working' | 'ready'; atRisk: boolean };
+
+/** The recording can only be recovered on return after its upload is acknowledged. */
+export function recordingAtRisk(phase: Phase, hasUnsavedWav: boolean) {
+  return phase === 'requesting' || phase === 'recording' || phase === 'uploading' || hasUnsavedWav;
+}
+
 type Target = Omit<ClipTarget, 'clipId'>;
 export function VoiceAnswer({
   target,
   draftKey,
   disabled,
-  onReady,
+  onRecording,
   onCapture,
 }: {
   target: Target;
   draftKey: string;
   disabled: boolean;
-  onReady: (r: boolean) => void;
+  onRecording: (state: RecordingState) => void;
   onCapture: (active: boolean) => void;
 }) {
   const key = draftKey + ':clip';
@@ -36,6 +43,7 @@ export function VoiceAnswer({
   const [elapsed, setElapsed] = useState(0);
   const generation = useRef({ version: 0 }),
     capture = useRef<Awaited<ReturnType<typeof startAnswerRecording>> | null>(null);
+  const put = useRef<AbortController | null>(null);
   const wav = useRef<Blob | null>(null);
   const [retry, setRetry] = useState(Boolean(clipId));
   const endpoint = clipId ? clipPath({ ...target, clipId }) : '';
@@ -44,13 +52,21 @@ export function VoiceAnswer({
     return () => {
       lifecycle.version++;
       capture.current?.cancel();
+      put.current?.abort();
       onCapture(false);
     };
   }, [onCapture]);
   useEffect(() => {
-    onReady(phase === 'ready');
-    return () => onReady(false);
-  }, [phase, onReady]);
+    onRecording({
+      phase:
+        phase === 'ready' || phase === 'idle'
+          ? phase
+          : phase === 'error' && !clipId
+            ? 'idle'
+            : 'working',
+      atRisk: recordingAtRisk(phase, Boolean(wav.current)),
+    });
+  }, [phase, clipId, onRecording]);
   useEffect(() => {
     if (phase !== 'recording') return;
     const start = Date.now();
@@ -145,16 +161,23 @@ export function VoiceAnswer({
     setPhase('uploading');
     setError('');
     setRetry(true);
-    const res = await fetch(clipPath({ ...target, clipId: id }), {
-      method: 'PUT',
-      headers: { 'Content-Type': 'audio/wav', 'x-recording-consent': 'true' },
-      body: data,
-    });
-    if (!res.ok) throw new Error((await res.json()).error || '上传失败，请重试。');
-    clipResult.parse(await res.json());
-    if (current !== generation.current.version) return;
-    wav.current = null;
-    setPhase('pending');
+    const controller = new AbortController();
+    put.current = controller;
+    try {
+      const res = await fetch(clipPath({ ...target, clipId: id }), {
+        method: 'PUT',
+        headers: { 'Content-Type': 'audio/wav', 'x-recording-consent': 'true' },
+        body: data,
+        signal: controller.signal,
+      });
+      if (!res.ok) throw new Error((await res.json()).error || '上传失败，请重试。');
+      clipResult.parse(await res.json());
+      if (current !== generation.current.version) return;
+      wav.current = null;
+      setPhase('pending');
+    } finally {
+      if (put.current === controller) put.current = null;
+    }
   }
   async function finish() {
     if (!capture.current) return;
@@ -202,6 +225,27 @@ export function VoiceAnswer({
         setPhase('error');
       }
     }
+  }
+  function discard() {
+    if (!window.confirm('放弃这段录音？你仍可以重新录制或改用文字回答。')) return;
+    generation.current.version++;
+    capture.current?.cancel();
+    capture.current = null;
+    put.current?.abort();
+    wav.current = null;
+    onCapture(false);
+    try {
+      sessionStorage.removeItem(key);
+      if (clipId) sessionStorage.removeItem(key + ':' + clipId);
+    } catch {
+      /* Browser storage is optional. */
+    }
+    setAsset('');
+    setClipId('');
+    setText('');
+    setError('');
+    setRetry(false);
+    setPhase('idle');
   }
   return (
     <div className="grid gap-3" aria-live="polite">
@@ -289,6 +333,11 @@ export function VoiceAnswer({
           <Button type="button" variant="secondary" size="sm" onClick={resume}>
             <RotateCcw aria-hidden />
             重试转写
+          </Button>
+        )}
+        {recordingAtRisk(phase, Boolean(clipId && retry && !asset && phase === 'error')) && (
+          <Button type="button" size="sm" variant="ghost" disabled={disabled} onClick={discard}>
+            放弃这段录音
           </Button>
         )}
       </div>

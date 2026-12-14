@@ -21,7 +21,7 @@ it('opens the saved lesson step and shows the route ring from statuses', () => {
   expect(html).toContain('第 3 / 6 步');
   expect(html).toContain('href="/projects/p/lessons/l?step=step-3"');
   // Confirmed means demonstrated or reassessed: 2 of the 4 route skills.
-  expect(html).toContain('路线共 4 项技能，待验证 1，发现缺口 1，已学习 0，已展现 1，已复测 1');
+  expect(html).toContain('路线共 4 项技能，待验证 1，发现缺口 1，补强待复测 0，已展现 1，已复测 1');
   expect(html).toContain('完成短课不等于掌握，需要复测确认');
 });
 
@@ -38,4 +38,26 @@ it('summarises a review with counts from its kept findings and no ring without a
   expect(html).toContain('href="/projects/p/reviews/r"');
   expect(html).toContain('待练习 1');
   expect(html).not.toContain('已展现或已复测');
+});
+
+it('offers reupload and the original recording when transcription found no speech', () => {
+  const html = renderToStaticMarkup(
+    <NextStepCard
+      projectId="p"
+      step={{
+        kind: 'session_task',
+        interviewId: 'r',
+        state: 'transcription_empty',
+        uploaded: true,
+        label: '未识别到发言',
+        pending: false,
+      }}
+      statuses={[]}
+    />,
+  );
+  expect(html).toContain('未识别到发言');
+  expect(html).toContain('href="/projects/p/recordings/new"');
+  expect(html).toContain('重新上传录音');
+  expect(html).toContain('href="/projects/p/recordings/r"');
+  expect(html).not.toContain('校对转写');
 });

@@ -1,9 +1,13 @@
+import { randomUUID } from 'node:crypto';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
-import { ArrowLeft, BookOpen, ChevronDown, ExternalLink } from 'lucide-react';
+import { ArrowLeft, BookOpen, ChevronDown, ExternalLink, RotateCcw } from 'lucide-react';
 import { JobProgress } from '@/components/common/job-progress';
 import { RefreshWhilePending } from '@/components/common/refresh-while-pending';
 import { updateLessonPracticePreference } from '@/app/(workspace)/account/actions';
+import { beginRetake } from '@/app/(workspace)/interviews/actions';
+import { SubmitButton } from '@/components/common/submit-button';
+import { QuickPractice } from '@/components/interviews/quick-practice';
 import { canShowSolution } from '@/lib/classroom';
 import { LessonVisual } from './lesson-visual';
 import { PracticeSwitch } from '@/components/lessons/practice-switch';
@@ -82,7 +86,14 @@ export function LessonGenerationStatus({
         <>
           {view.status === 'queued' && waiting}
           <p className="text-caption text-muted-foreground">
-            可以先离开本页，生成会在后台继续；完成后本页会直接打开这节课。
+            可以先离开本页，生成会在后台继续。之后可以在
+            <Link
+              href="/learning"
+              className="text-primary-soft-foreground underline underline-offset-2"
+            >
+              学习空间
+            </Link>
+            找到这节课。
           </p>
           <RefreshWhilePending />
         </>
@@ -138,6 +149,7 @@ export async function LessonContent({
   practiceEnabled,
   narrationRate = 1,
   view,
+  retake,
 }: ViewProps & {
   selected?: string | string[];
   explain: boolean;
@@ -145,6 +157,7 @@ export async function LessonContent({
   practiceEnabled: boolean;
   narrationRate?: number;
   view: Extract<Workspace, { kind: 'ready' }>;
+  retake?: { reviewId: string; qaItemId: string };
 }) {
   const { content, retrieval, source } = view.course;
   const sources = retrieval.hits
@@ -176,6 +189,40 @@ export async function LessonContent({
   const shownDiagram = step?.diagram && !predicting ? currentDiagram(step.diagram) : undefined;
   const stageDiagram =
     shownDiagram?.kind === 'flow' || shownDiagram?.kind === 'sequence' ? shownDiagram : undefined;
+  const completion =
+    !step || at === content.steps.length - 1 ? (
+      <CompleteCourse
+        completed={view.completed}
+        submit={completeAction.bind(null, courseTarget)}
+        next={
+          retake ? (
+            <form
+              action={beginRetake.bind(
+                null,
+                projectId,
+                retake.reviewId,
+                retake.qaItemId,
+                randomUUID(),
+              )}
+            >
+              <SubmitButton size="sm" pendingLabel="正在打开原题…">
+                <RotateCcw aria-hidden /> 回答原来的面试题
+              </SubmitButton>
+            </form>
+          ) : view.practiceUnavailable ? (
+            <p className="text-meta text-muted-foreground">
+              这份资料当前未在本项目启用，你仍然可以回看短课。
+            </p>
+          ) : (
+            <QuickPractice
+              projectId={projectId}
+              skillId={view.course.skillId}
+              label="练一道相关题"
+            />
+          )
+        }
+      />
+    ) : null;
   // The stage narrates explanation steps; a question that comes first holds its narration back.
   const stageSteps: StageStep[] = content.steps.map((item) => {
     const itemAttempts = view.stepAttempts[item.id] ?? [];
@@ -237,12 +284,7 @@ export async function LessonContent({
               .map((s) => s.number)}
           />
         )}
-        {at === content.steps.length - 1 && (
-          <CompleteCourse
-            completed={view.completed}
-            submit={completeAction.bind(null, courseTarget)}
-          />
-        )}
+        {completion}
       </>
     );
   } else {
@@ -265,15 +307,12 @@ export async function LessonContent({
               />
             );
           })}
-        <CompleteCourse
-          completed={view.completed}
-          submit={completeAction.bind(null, courseTarget)}
-        />
+        {completion}
       </div>
     );
   }
   return (
-    <article className="mx-auto grid w-full max-w-[1180px] min-w-0 gap-4 wrap-anywhere">
+    <article className="mx-auto grid w-full max-w-[1180px] min-w-0 gap-3 wrap-anywhere sm:gap-4">
       <header className="grid max-w-[720px] gap-2">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <Origin projectId={projectId} source={source} />
@@ -289,102 +328,107 @@ export async function LessonContent({
             />
           )}
         </div>
-        <p className="text-caption text-muted-foreground flex items-center gap-1.5">
-          <BookOpen aria-hidden className="size-4" />
-          {source.kind === 'finding' ? '复盘后的短课' : '面试准备短课'}
-          {!content.target &&
-            source.kind === 'skill' &&
-            sources.length === 0 &&
-            ' · 根据岗位要点生成'}
-        </p>
-        <h1 className="text-heading font-semibold">{content.title}</h1>
-        {content.selectedTopic && (
-          <Link
-            className="text-meta text-primary w-fit hover:underline"
-            href={
-              '/account/materials/' +
-              content.selectedTopic.materialId +
-              '?item=' +
-              content.selectedTopic.itemId +
-              '#item-' +
-              content.selectedTopic.itemId
-            }
-          >
-            查看我加入这个考点时的原文
-          </Link>
-        )}
-        {!!content.personalReferences?.length && (
-          <details className="text-meta text-muted-foreground">
-            <summary className="w-fit cursor-pointer">备课时参考的个人考点</summary>
-            <ul className="mt-2 grid gap-2">
-              {content.personalReferences.map((h) => (
-                <li key={h.itemId}>
-                  <Link
-                    className="text-primary hover:underline"
-                    href={
-                      '/account/materials/' +
-                      h.materialId +
-                      '?item=' +
-                      h.itemId +
-                      '#item-' +
-                      h.itemId
-                    }
-                  >
-                    {h.focus}
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          </details>
-        )}
-        {source.kind === 'skill' && content.target ? (
-          <details className="group text-meta text-muted-foreground">
-            <summary className="text-primary-soft-foreground flex min-h-7 w-fit cursor-pointer list-none items-center gap-1.5">
-              {practiceEnabled && hasQuestions ? '对照路线里的原练习' : '查看路线中的学习目标'}
-              <ChevronDown aria-hidden className="size-4 group-open:rotate-180" />
-            </summary>
-            <p className="text-body mt-2 leading-relaxed whitespace-pre-line">
-              {content.target.exercise}
+        <h1 className="text-title sm:text-heading font-semibold">{content.title}</h1>
+        <details className="text-meta text-muted-foreground">
+          <summary className="w-fit cursor-pointer">课程来源与目标</summary>
+          <div className="mt-2 grid gap-2">
+            <p className="text-caption text-muted-foreground flex items-center gap-1.5">
+              <BookOpen aria-hidden className="size-4" />
+              {source.kind === 'finding' ? '复盘后的短课' : '面试准备短课'}
+              {!content.target &&
+                source.kind === 'skill' &&
+                sources.length === 0 &&
+                ' · 根据岗位要点生成'}
             </p>
-            {!predicting && (
-              <>
-                <p className="mt-2 font-medium">路线要求</p>
-                <ul className="mt-1 grid list-disc gap-1 pl-5">
-                  {content.target.criteria.map((criterion, i) => (
-                    <li key={i}>{criterion}</li>
-                  ))}
-                </ul>
-                <p className="mt-2 font-medium">学习目标</p>
-                <ul className="mt-1 grid list-disc gap-1 pl-5">
-                  {content.objectives.map((objective, i) => (
-                    <li key={i}>{objective}</li>
-                  ))}
-                </ul>
-              </>
+            {content.selectedTopic && (
+              <Link
+                className="text-meta text-primary w-fit hover:underline"
+                href={
+                  '/account/materials/' +
+                  content.selectedTopic.materialId +
+                  '?item=' +
+                  content.selectedTopic.itemId +
+                  '#item-' +
+                  content.selectedTopic.itemId
+                }
+              >
+                查看我加入这个考点时的原文
+              </Link>
             )}
-            <Link
-              href={'/projects/' + projectId + '/lessons/' + lessonId + '/overview'}
-              className="text-primary-soft-foreground mt-3 inline-flex min-h-8 items-center font-medium"
-            >
-              对照路线、讲解和选做题
-            </Link>
-          </details>
-        ) : (
-          !predicting && (
-            <details className="group text-meta text-muted-foreground">
-              <summary className="flex min-h-6 w-fit cursor-pointer list-none items-center gap-1.5">
-                学习目标
-                <ChevronDown aria-hidden className="size-4 group-open:rotate-180" />
-              </summary>
-              <ul className="mt-1 grid list-disc gap-1 pl-5">
-                {content.objectives.map((o, i) => (
-                  <li key={i}>{o}</li>
-                ))}
-              </ul>
-            </details>
-          )
-        )}
-        {!predicting && <ReviewNotes notes={reviewNotes.filter((note) => !note.stepId)} />}
+            {!!content.personalReferences?.length && (
+              <details className="text-meta text-muted-foreground">
+                <summary className="w-fit cursor-pointer">备课时参考的个人考点</summary>
+                <ul className="mt-2 grid gap-2">
+                  {content.personalReferences.map((h) => (
+                    <li key={h.itemId}>
+                      <Link
+                        className="text-primary hover:underline"
+                        href={
+                          '/account/materials/' +
+                          h.materialId +
+                          '?item=' +
+                          h.itemId +
+                          '#item-' +
+                          h.itemId
+                        }
+                      >
+                        {h.focus}
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+              </details>
+            )}
+            {source.kind === 'skill' && content.target ? (
+              <details className="group text-meta text-muted-foreground">
+                <summary className="text-primary-soft-foreground flex min-h-7 w-fit cursor-pointer list-none items-center gap-1.5">
+                  {practiceEnabled && hasQuestions ? '对照路线里的原练习' : '查看路线中的学习目标'}
+                  <ChevronDown aria-hidden className="size-4 group-open:rotate-180" />
+                </summary>
+                <p className="text-body mt-2 leading-relaxed whitespace-pre-line">
+                  {content.target.exercise}
+                </p>
+                {!predicting && (
+                  <>
+                    <p className="mt-2 font-medium">路线要求</p>
+                    <ul className="mt-1 grid list-disc gap-1 pl-5">
+                      {content.target.criteria.map((criterion, i) => (
+                        <li key={i}>{criterion}</li>
+                      ))}
+                    </ul>
+                    <p className="mt-2 font-medium">学习目标</p>
+                    <ul className="mt-1 grid list-disc gap-1 pl-5">
+                      {content.objectives.map((objective, i) => (
+                        <li key={i}>{objective}</li>
+                      ))}
+                    </ul>
+                  </>
+                )}
+                <Link
+                  href={'/projects/' + projectId + '/lessons/' + lessonId + '/overview'}
+                  className="text-primary-soft-foreground mt-3 inline-flex min-h-8 items-center font-medium"
+                >
+                  对照路线、讲解和选做题
+                </Link>
+              </details>
+            ) : (
+              !predicting && (
+                <details className="group text-meta text-muted-foreground">
+                  <summary className="flex min-h-6 w-fit cursor-pointer list-none items-center gap-1.5">
+                    学习目标
+                    <ChevronDown aria-hidden className="size-4 group-open:rotate-180" />
+                  </summary>
+                  <ul className="mt-1 grid list-disc gap-1 pl-5">
+                    {content.objectives.map((o, i) => (
+                      <li key={i}>{o}</li>
+                    ))}
+                  </ul>
+                </details>
+              )
+            )}
+            {!predicting && <ReviewNotes notes={reviewNotes.filter((note) => !note.stepId)} />}
+          </div>
+        </details>
       </header>
       <LessonReader
         chapters={chapters}

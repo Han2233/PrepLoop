@@ -49,11 +49,19 @@ describe('chooseNextStep', () => {
     });
   });
 
-  it('moves past a finished lesson to the review or a new interview', () => {
-    const finished = reading(4, '2026-11-24T10:00Z', true);
-    expect(
-      chooseNextStep({ lastLesson: finished, latestReview: review('2026-11-23T10:00Z') }),
-    ).toMatchObject({ kind: 'view_review' });
-    expect(chooseNextStep({ lastLesson: finished })).toEqual({ kind: 'start_interview' });
+  it('does not confuse opening the optional practice tab with completing a lesson', () => {
+    const practice = reading(4, '2026-11-24T10:00Z', true);
+    expect(chooseNextStep({ lastLesson: practice })).toMatchObject({ kind: 'continue_lesson' });
+  });
+  it('keeps the pending report accessible instead of pointing at an older one', () => {
+    const task = {
+      kind: 'session_task',
+      interviewId: 'i',
+      state: 'reviewing',
+      uploaded: false,
+      label: '正在复盘',
+      pending: true,
+    } as const;
+    expect(chooseNextStep({ task, latestReview: review('2026-11-23T10:00Z') })).toEqual(task);
   });
 });

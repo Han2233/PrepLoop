@@ -68,7 +68,9 @@
 | `utterances` | `revision_id`, `seq`, `speaker_label`, `speaker_role`, `text`, `start_ms?`, `end_ms?`, `timing_precision`, `media_asset_id?` | 属于某个版本；`speaker_role` 需用户确认后才为 `candidate`/`interviewer` |
 | `qa_items` | `owner_id`, `interview_id`, `revision_id`, `seq`, `parent_qa_item_id?`, `follow_up_index`, `skill_ids text[]`, `question_template_id?`, `question_utterance_ids uuid[]`, `answer_utterance_ids uuid[]`, `retake_of_qa_item_id?`, `retake_of_review_id?` | 问答边界属于版本，调整边界即产生新版本。复测的两个来源字段成对出现，复合外键固定同一账号下的原报告与问答 |
 
-外部录音的 `transcripts` 和上传场次一一对应。原始结果和首份 raw 版本在同一事务写入。发言的服务商标签保存在 `speaker_label`；角色为 `unknown`，原始版本的确认时间为空。每段发言通过版本关联到同一份录音。
+[ADR-0029](decisions/0029-practice-continuity.md) 沿用 `interviews.source=mock`。只练一题时计划长度为 1、追问上限为 0。新计划的 `state.plan[].practice` 可选，记录提问角度 `approach`、可选的路线练习要求 `routeExercise`、同考点最多 5 道近期主问题 `recentQuestions` 和可选的 `personalSkillId`。私人考点不写入公共评分技能列表。旧场次没有这个字段，续答继续使用原计划。提交并结束在同一次事务内保存当前回答和结束记录，不再触发下一题。
+
+外部录音的 `transcripts` 和上传场次一一对应。原始结果和首份 raw 版本在同一事务写入。发言的服务商标签保存在 `speaker_label`；角色为 `unknown`，原始版本的确认时间为空。每段发言通过版本关联到同一份录音。没有识别到发言时保留原始录音和空版本，任务以 `raw_empty` 结束，不创建校对或复盘内容。
 
 文字面试结束时，在同一事务内追加首个 mock 版本，按出现顺序保存发言与问答，将有回答的版本送入复盘队列。问答中的发言 ID 由服务端从该版本生成，追问外键限定在同一版本。未提交的回答对应空的发言 ID 数组。说话人由交互角色确定，纯文字记录的时间精度为 `none`，音频起止位置为空。回答提交的服务器时间保存在场次对应轮次的 `answeredAt`。
 

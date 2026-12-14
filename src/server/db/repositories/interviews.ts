@@ -2,7 +2,16 @@ import { randomUUID } from 'node:crypto';
 import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import type { InterviewState } from '../../domain/interview-state';
 import type { ServiceContext } from '../../services/context';
-import { interviews, projects, reviews, qaItems, transcriptRevisions, utterances } from '../schema';
+import { emptyRawRecording } from './recordings';
+import {
+  jobs,
+  interviews,
+  projects,
+  reviews,
+  qaItems,
+  transcriptRevisions,
+  utterances,
+} from '../schema';
 
 function scope(ownerId: string, projectId: string, id: string) {
   return and(
@@ -60,6 +69,23 @@ export async function latestReportId(ctx: ServiceContext, projectId: string, int
 }
 
 export function listInterviews({ db, ownerId }: ServiceContext, projectId?: string) {
+  // Only expose the state of the most recent attempt, never its inputs or errors.
+  const latestStatus = (type: 'review.generate' | 'recording.transcribe') => {
+    const query = db
+      .select({ status: jobs.status })
+      .from(jobs)
+      .where(
+        and(
+          eq(jobs.ownerId, ownerId),
+          eq(jobs.type, type),
+          sql`${jobs.payload}->>'projectId' = ${interviews.projectId}::text`,
+          sql`${jobs.payload}->>'interviewId' = ${interviews.id}::text`,
+        ),
+      )
+      .orderBy(desc(jobs.createdAt), desc(jobs.id))
+      .limit(1);
+    return sql<typeof jobs.$inferSelect.status | null>`(${query})`;
+  };
   return db
     .select({
       id: interviews.id,
@@ -68,6 +94,9 @@ export function listInterviews({ db, ownerId }: ServiceContext, projectId?: stri
       source: interviews.source,
       status: interviews.status,
       startedAt: interviews.startedAt,
+      reviewStatus: latestStatus('review.generate'),
+      transcriptionStatus: latestStatus('recording.transcribe'),
+      emptyTranscription: emptyRawRecording(ownerId, interviews.id),
       reviewId: sql<
         string | null
       >`(${newestReport({ db, ownerId }, interviews.projectId, interviews.id)})`,

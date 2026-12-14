@@ -12,8 +12,11 @@ import {
 } from '../../lib/classroom';
 import { courseSources, practiceFeedback, tutorReply } from '../agents/tutor/classroom';
 import { projectScope } from '../db/repositories/projects';
+import { readCompletedReview } from '../db/repositories/reviews';
 import { lessonPosition, storedStepIds, type LessonPosition } from '../../lib/lesson-progress';
+import { lessonSourceSchema, type LessonSource } from '../../lib/lesson';
 import {
+  jobs,
   lessonStepAnswers,
   lessonMessages,
   lessonProgress,
@@ -26,7 +29,7 @@ import { AppError } from '../errors';
 import type { ServiceContext } from './context';
 import { requireAccountModelAccess } from './deepseek-keys';
 import { lessonStepIds } from './lesson-progress';
-import { readLesson } from './lessons';
+import { lessonJobType, readLesson } from './lessons';
 
 async function requireCourse(ctx: ServiceContext, target: CourseTarget) {
   const course = await readLesson(ctx, target.projectId, target.lessonId);
@@ -102,16 +105,43 @@ export async function classroomRecords(
   };
 }
 
-/** The project's lessons, newest first, with where the learner is in each (O1-26). */
+const lessonListFields = {
+  id: lessons.id,
+  skillId: lessons.skillId,
+  source: lessons.source,
+  title: sql<string>`${lessons.content}->>'title'`,
+  stepIds: lessonStepIds,
+  progressStep: lessonProgress.stepId,
+  progressAt: lessonProgress.updatedAt,
+  completedAt: skillObservations.createdAt,
+};
+const projectJoin = and(eq(projects.id, lessons.projectId), eq(projects.ownerId, lessons.ownerId));
+const lessonProgressJoin = and(
+  eq(lessonProgress.ownerId, lessons.ownerId),
+  eq(lessonProgress.lessonId, lessons.id),
+);
+const completionJoin = and(
+  eq(skillObservations.ownerId, lessons.ownerId),
+  eq(skillObservations.projectId, lessons.projectId),
+  eq(skillObservations.skillId, lessons.skillId),
+  eq(skillObservations.kind, 'lesson_completed'),
+  eq(skillObservations.sourceType, 'lesson'),
+  eq(skillObservations.sourceId, lessons.id),
+);
+
+function withReadingPosition<T extends { stepIds: unknown; progressStep: string | null }>({
+  stepIds,
+  progressStep,
+  ...row
+}: T) {
+  return { ...row, position: lessonPosition(storedStepIds.parse(stepIds), progressStep) };
+}
+
+/** The project's published lessons, reading positions and recorded completions. */
 export async function projectLessons(ctx: ServiceContext, projectId: string) {
   const rows = await ctx.db
     .select({
-      id: lessons.id,
-      skillId: lessons.skillId,
-      title: sql<string>`${lessons.content}->>'title'`,
-      stepIds: lessonStepIds,
-      progressStep: lessonProgress.stepId,
-      progressAt: lessonProgress.updatedAt,
+      ...lessonListFields,
       questions: ctx.db.$count(
         lessonMessages,
         and(
@@ -130,20 +160,120 @@ export async function projectLessons(ctx: ServiceContext, projectId: string) {
       ),
     })
     .from(lessons)
-    .innerJoin(
-      projects,
-      and(eq(projects.id, lessons.projectId), eq(projects.ownerId, lessons.ownerId)),
-    )
-    .leftJoin(
-      lessonProgress,
-      and(eq(lessonProgress.ownerId, lessons.ownerId), eq(lessonProgress.lessonId, lessons.id)),
-    )
+    .innerJoin(projects, projectJoin)
+    .leftJoin(lessonProgress, lessonProgressJoin)
+    .leftJoin(skillObservations, completionJoin)
     .where(projectScope(ctx.ownerId, projectId))
     .orderBy(desc(lessons.createdAt), lessons.id);
-  return rows.map(({ stepIds, progressStep, ...row }) => ({
-    ...row,
-    position: lessonPosition(storedStepIds.parse(stepIds), progressStep),
-  }));
+  return rows.map((row) => {
+    const course = withReadingPosition(row);
+    // A completed course can still be opened after a failed save of the reading position.
+    // Keep this display fallback separate from the saved position and completion evidence.
+    const stepIds = course.completedAt && !course.position ? storedStepIds.parse(row.stepIds) : [];
+    return { ...course, openingPosition: course.position ?? lessonPosition(stepIds, stepIds[0]) };
+  });
+}
+
+/** A single owner-scoped read across active projects. */
+export async function learningSpaceLessons(ctx: ServiceContext) {
+  const rows = await ctx.db
+    .select({
+      ...lessonListFields,
+      projectId: projects.id,
+      projectTitle: projects.title,
+    })
+    .from(lessons)
+    .innerJoin(projects, projectJoin)
+    .leftJoin(lessonProgress, lessonProgressJoin)
+    .leftJoin(skillObservations, completionJoin)
+    .where(and(eq(projects.ownerId, ctx.ownerId), isNull(projects.archivedAt)))
+    .orderBy(desc(lessons.createdAt), lessons.id);
+  const courses = rows.map(withReadingPosition);
+  return {
+    inProgress: courses
+      .filter((c) => c.position && !c.completedAt)
+      .sort((a, b) => (b.progressAt?.getTime() ?? 0) - (a.progressAt?.getTime() ?? 0)),
+    finished: courses
+      .filter((c) => c.completedAt !== null)
+      .sort((a, b) => (b.completedAt?.getTime() ?? 0) - (a.completedAt?.getTime() ?? 0)),
+    ready: courses.filter((c) => !c.position && !c.completedAt),
+  };
+}
+
+/** Current generation per source, excluding earlier failures that were superseded by a new job. */
+export async function lessonGenerationList(ctx: ServiceContext, projectId?: string) {
+  const source = sql<unknown>`${jobs.payload}->'source'`;
+  const rows = await ctx.db
+    .selectDistinctOn([projects.id, source], {
+      id: jobs.id,
+      projectId: projects.id,
+      projectTitle: projects.title,
+      status: jobs.status,
+      source,
+      updatedAt: jobs.updatedAt,
+    })
+    .from(jobs)
+    .innerJoin(
+      projects,
+      and(
+        eq(projects.ownerId, jobs.ownerId),
+        sql`${projects.id}::text = ${jobs.payload}->>'projectId'`,
+      ),
+    )
+    .where(
+      and(
+        eq(jobs.ownerId, ctx.ownerId),
+        eq(jobs.type, lessonJobType),
+        isNull(projects.archivedAt),
+        projectId ? eq(projects.id, projectId) : undefined,
+      ),
+    )
+    .orderBy(projects.id, source, desc(jobs.createdAt), desc(jobs.id));
+  return rows
+    .flatMap(({ source: value, status, ...row }) => {
+      if (
+        status !== 'queued' &&
+        status !== 'running' &&
+        status !== 'failed' &&
+        status !== 'cancelled'
+      )
+        return [];
+      const parsed = lessonSourceSchema.safeParse(value);
+      return parsed.success ? [{ ...row, status, source: parsed.data }] : [];
+    })
+    .sort((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime());
+}
+
+export function latestUnfinishedLesson(courses: Awaited<ReturnType<typeof projectLessons>>) {
+  const latest = courses
+    .filter((c) => c.completedAt == null && c.position && c.progressAt)
+    .sort((a, b) => b.progressAt!.getTime() - a.progressAt!.getTime())[0];
+  if (!latest?.position || !latest.progressAt) return;
+  return {
+    lessonId: latest.id,
+    title: latest.title,
+    position: latest.position,
+    at: latest.progressAt,
+  };
+}
+
+/** Resolve a remedial lesson back to its saved source question, including repeated retakes. */
+export async function lessonRetakeTarget(
+  ctx: ServiceContext,
+  projectId: string,
+  source: Extract<LessonSource, { kind: 'finding' }>,
+) {
+  const saved = await readCompletedReview(ctx, projectId, source.reviewId);
+  const finding = saved?.findings.find((row) => row.id === source.findingId);
+  if (finding?.stage !== 'verified' || (finding.verdict !== 'keep' && finding.verdict !== 'revise'))
+    return null;
+  const question = saved?.items.find(({ qa }) => qa.id === finding.qaItemId);
+  if (question?.item.status !== 'reviewed') return null;
+  const { qa } = question;
+  return {
+    reviewId: qa.retakeOfReviewId ?? source.reviewId,
+    qaItemId: qa.retakeOfQaItemId ?? qa.id,
+  };
 }
 
 /**
@@ -151,15 +281,21 @@ export async function projectLessons(ctx: ServiceContext, projectId: string) {
  * opens on the project page.
  */
 export function continueBySkill(courses: Awaited<ReturnType<typeof projectLessons>>) {
-  const latest = new Map<string, { lessonId: string; position: LessonPosition; at: Date }>();
+  const latest = new Map<
+    string,
+    { lessonId: string; position: LessonPosition; at: Date; completedAt: Date | null }
+  >();
   for (const course of courses) {
-    if (!course.position || !course.progressAt) continue;
+    const position = course.openingPosition;
+    const at = course.progressAt ?? course.completedAt;
+    if (!position || !at) continue;
     const seen = latest.get(course.skillId);
-    if (!seen || course.progressAt > seen.at)
+    if (!seen || at > seen.at)
       latest.set(course.skillId, {
         lessonId: course.id,
-        position: course.position,
-        at: course.progressAt,
+        position,
+        at,
+        completedAt: course.completedAt,
       });
   }
   return latest;

@@ -34,6 +34,7 @@ export function createInterviewHandler(generate?: typeof generateStructured): Jo
     if (
       !hints &&
       topic &&
+      !topic.practice?.personalSkillId &&
       row.state.status === 'asking' &&
       row.state.followUpIndex === 0 &&
       !row.state.retake

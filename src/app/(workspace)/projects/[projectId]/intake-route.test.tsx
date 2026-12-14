@@ -2,6 +2,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, it, vi } from 'vitest';
 import { GeneratedRoute } from './intake-route';
 
+vi.mock('@/app/(workspace)/interviews/actions', () => ({ beginQuick: vi.fn() }));
 vi.mock('../intake-actions', () => ({ retryPreparationIntake: vi.fn() }));
 vi.mock('@/components/lessons/start-lesson', () => ({ StartLesson: () => null }));
 
@@ -42,6 +43,7 @@ it.each([undefined, { model: 'fake', promptRef: 'planner.intake.match@1#fake' }]
     const firstCriterion = html.indexOf(topic.criteria[0]!);
     const toggleStart = html.lastIndexOf('<details', firstCriterion);
     const disclosure = html.slice(toggleStart, firstCriterion);
+    expect(html).toContain('练这一项');
     expect(firstExercise).toBeGreaterThan(-1);
     expect(firstExercise).toBeLessThan(toggleStart);
     expect(disclosure).toContain('查看评价要点（可能含参考答案）');

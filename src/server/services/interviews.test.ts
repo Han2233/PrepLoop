@@ -15,7 +15,17 @@ import { createModelAdapter } from '../ai/model';
 import { FakeLLM } from '../ai/fake';
 import type { AppDatabase } from '../db/client';
 import { readInterview } from '../db/repositories/interviews';
-import { jobs, llmCalls, qaItems, transcriptRevisions, users, utterances } from '../db/schema';
+import {
+  jobs,
+  llmCalls,
+  personalMaterialItems,
+  personalMaterials,
+  qaItems,
+  skillObservations,
+  transcriptRevisions,
+  users,
+  utterances,
+} from '../db/schema';
 import { databaseTest } from '../db/testing/database-test';
 import { registerJobHandlers, runNextJob } from '../jobs/worker';
 import { createInterviewHandler } from './interview-job';
@@ -24,6 +34,7 @@ import {
   interviewJobType,
   interviewView,
   listInterviews,
+  recommendInterviewPractice,
   retryInterview,
   startInterview,
   submitInterviewAnswer,
@@ -37,7 +48,148 @@ import {
   saveNarrationSettings,
 } from './account';
 import { createProject } from './projects';
+import { requestLesson } from './lessons';
+import { projectSkillMap } from './skill-map';
+import { addMaterialTopic } from './personal-materials';
 import { saveProjectDocument } from './project-documents';
+
+databaseTest(
+  'a recommendation follows saved practice and starts an isolated one-question session',
+  async ({ db }) => {
+    const { ctx, other, project, id, step, view } = await setup(db);
+    const first = await recommendInterviewPractice(ctx, project);
+    expect(first?.reason).toContain('还没练到');
+    expect(await recommendInterviewPractice(other, project)).toBeNull();
+    await expect(
+      startInterview(ctx, project, id, { skillId: 'backend.unknown.missing' }),
+    ).rejects.toMatchObject({ code: 'not_found' });
+    await startInterview(ctx, project, id, { skillId: first!.skillId });
+    expect((await readInterview(ctx, project, id))?.state).toMatchObject({
+      plan: [{ focus: first!.title, skillIds: [first!.skillId] }],
+      maxFollowUps: 0,
+    });
+    await step();
+    await submitInterviewAnswer(ctx, project, id, 1, '我会核对这个场景给出的条件。');
+    expect(await view()).toMatchObject({ ended: true, status: 'completed' });
+    const next = await recommendInterviewPractice(ctx, project);
+    expect(next?.skillId).not.toBe(first!.skillId);
+    const retryId = randomUUID();
+    await startInterview(ctx, project, retryId, { skillId: first!.skillId });
+    expect((await readInterview(ctx, project, retryId))?.state.plan[0]?.practice).toMatchObject({
+      approach: 'different_judgment',
+      recentQuestions: [(await view())!.turns[0]!.question],
+    });
+  },
+);
+
+databaseTest(
+  'trying a gap once lets another topic rotate in without marking the gap fixed',
+  async ({ db }) => {
+    const { ctx, project, id, step } = await setup(db);
+    const { skillId } = (await recommendInterviewPractice(ctx, project))!;
+    await db.insert(skillObservations).values({
+      ownerId: ctx.ownerId,
+      projectId: project,
+      skillId,
+      kind: 'finding',
+      sourceType: 'finding',
+      sourceId: randomUUID(),
+      summary: '请再解释判断依据。',
+      issueType: 'knowledge_gap',
+      verdict: 'keep',
+      answerEvidence: {
+        utteranceId: randomUUID(),
+        revisionId: randomUUID(),
+        charStart: 0,
+        charEnd: 2,
+        quote: '不知',
+      },
+    });
+    expect((await recommendInterviewPractice(ctx, project))?.reason).toContain('复盘');
+    await startInterview(ctx, project, id, { skillId });
+    await step();
+    await submitInterviewAnswer(ctx, project, id, 1, '我会先检查这个条件。');
+    expect((await recommendInterviewPractice(ctx, project))?.skillId).not.toBe(skillId);
+    expect((await projectSkillMap(ctx, project, skillId))?.selected?.status).toBe('gap_found');
+  },
+);
+
+databaseTest(
+  'a chosen material must belong to the project and remains outside the scoring criteria',
+  async ({ db }) => {
+    const { ctx, other, project, id, step } = await setup(db);
+    const focus = '下单工具超时后怎样判断能否重试？';
+    const [material] = await db
+      .insert(personalMaterials)
+      .values({
+        ownerId: ctx.ownerId,
+        title: focus,
+        body: focus + '这里是原作者的回答。',
+        digest: 'test-source',
+        readyAt: new Date(0),
+      })
+      .returning();
+    const [entry] = await db
+      .insert(personalMaterialItems)
+      .values({
+        ownerId: ctx.ownerId,
+        materialId: material!.id,
+        focus,
+        family: '重试',
+        keywords: [],
+        quote: focus,
+        kind: 'question',
+        offset: 0,
+      })
+      .returning();
+    const skillId = 'backend.personal.t' + entry!.id.replaceAll('-', '');
+    await expect(startInterview(ctx, project, id, { skillId })).rejects.toMatchObject({
+      code: 'not_found',
+    });
+    await addMaterialTopic(ctx, project, entry!.id);
+    await expect(startInterview(other, project, randomUUID(), { skillId })).rejects.toMatchObject({
+      code: 'project_not_found',
+    });
+    await startInterview(ctx, project, id, { skillId });
+    expect((await readInterview(ctx, project, id))?.state.plan).toMatchObject([
+      { focus, skillIds: [], practice: { personalSkillId: skillId } },
+    ]);
+    expect(await step()).toBe(true);
+    expect((await readInterview(ctx, project, id))?.state.turns[0]?.question).toContain(focus);
+    expect((await projectSkillMap(ctx, project, skillId))?.selected?.active).toBe(true);
+    await db
+      .update(personalMaterials)
+      .set({ enabled: false })
+      .where(eq(personalMaterials.id, material!.id));
+    expect((await projectSkillMap(ctx, project, skillId))?.selected?.active).toBe(false);
+    await expect(requestLesson(ctx, project, { kind: 'skill', skillId })).rejects.toMatchObject({
+      code: 'not_found',
+    });
+    await expect(startInterview(ctx, project, randomUUID(), { skillId })).rejects.toMatchObject({
+      code: 'not_found',
+    });
+  },
+);
+
+databaseTest(
+  'submitting and finishing saves that answer once and starts review without a new interview step',
+  async ({ db }) => {
+    const { ctx, project, id, step, view } = await setup(db);
+    await startInterview(ctx, project, id);
+    await step();
+    const answer = '我先确认请求是仍在处理，还是已经失败。';
+    await submitInterviewAnswer(ctx, project, id, 1, answer, undefined, true);
+    await submitInterviewAnswer(ctx, project, id, 1, answer, undefined, true);
+    expect(await view()).toMatchObject({
+      ended: true,
+      turns: [{ answer }],
+      reviewJob: { status: 'queued' },
+    });
+    expect(await step()).toBe(false);
+    expect(await db.select().from(transcriptRevisions)).toHaveLength(1);
+    expect(await db.select().from(jobs).where(eq(jobs.type, 'review.generate'))).toHaveLength(1);
+  },
+);
 
 async function setup(db: AppDatabase) {
   const [a, b] = await db

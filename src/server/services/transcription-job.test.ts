@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import { expect, vi } from 'vitest';
 import { pcmWav } from '../../lib/answer-recording';
+import { sessionProgress } from '../../lib/session-progress';
 import type { AppDatabase } from '../db/client';
 import { jobs, reviews, transcripts, transcriptRevisions, utterances, users } from '../db/schema';
 import { databaseTest } from '../db/testing/database-test';
@@ -13,7 +14,7 @@ import { createProject } from './projects';
 import { uploadRecording } from './media';
 import { recordingView, retryRecording, transcriptionJobType } from './recordings';
 import { createTranscriptionHandler } from './transcription-job';
-import { latestReportId } from '../db/repositories/interviews';
+import { latestReportId, listInterviews } from '../db/repositories/interviews';
 import { createModelAdapter } from '../ai/model';
 import { FakeLLM } from '../ai/fake';
 import { reviewJobType } from './reviews';
@@ -21,6 +22,7 @@ import { reviewDetail } from './review-detail';
 import { createReviewHandler } from './review-job';
 import { confirmCorrection } from './transcript-correction';
 import { interviewView } from './interviews';
+import { projectNextStep } from './project-next-step';
 
 async function setup(db: AppDatabase) {
   const [one, two] = await db
@@ -69,6 +71,30 @@ async function setup(db: AppDatabase) {
   const step = () => runNextJob(db, 'replacement-worker', handlers);
   return { ctx, other, projectId, interviewId, upload, submit, collect, handler, step };
 }
+
+databaseTest('an empty raw recording is kept and does not offer proofreading', async ({ db }) => {
+  const { ctx, other, projectId, interviewId, upload, collect, step } = await setup(db);
+  collect.mockResolvedValueOnce({ state: 'done', rawResult: { test: true }, utterances: [] });
+  await upload();
+  await step();
+
+  expect(await recordingView(ctx, projectId, interviewId)).toMatchObject({
+    ready: true,
+    speech: [],
+    job: { status: 'succeeded', step: 'raw_empty' },
+  });
+  const rows = await listInterviews(ctx, projectId);
+  expect(sessionProgress(rows[0]!).state).toBe('transcription_empty');
+  expect(projectNextStep(rows, [])).toMatchObject({ state: 'transcription_empty', pending: false });
+  expect(await listInterviews(other, projectId)).toEqual([]);
+  // Older workers left empty transcriptions awaiting a correction. These should remain recoverable.
+  await db
+    .update(jobs)
+    .set({ status: 'awaiting_user', step: 'raw_ready', claimToken: randomUUID() });
+  expect(sessionProgress((await listInterviews(ctx, projectId))[0]!).state).toBe(
+    'transcription_empty',
+  );
+});
 
 databaseTest(
   'a replacement worker resumes a submitted task after a lost lease and saves one private raw version',

@@ -9,6 +9,8 @@ import type { ProjectListContext } from '@/server/services/project-next-step';
 /** The project's next step in one line, chosen by the same rule as the project page (O1-19). */
 export function nextStepText(step: NextStep) {
   switch (step.kind) {
+    case 'session_task':
+      return step.label + '，查看进度与记录';
     case 'continue_interview':
       return step.retake ? '继续原题复测' : '继续进行中的面试';
     case 'continue_lesson':
@@ -16,16 +18,9 @@ export function nextStepText(step: NextStep) {
     case 'view_review':
       return '查看 ' + formatDate(step.interviewAt) + '面试的复盘';
     case 'start_interview':
-      return '开始一场模拟面试';
+      return '查看今天的练习建议';
   }
 }
-
-const latestLabels = {
-  reviewed: '已复盘',
-  reviewing: '等待复盘',
-  ended: '已结束',
-  active: '进行中',
-} as const;
 
 /** One project in the list: where it stands and what to do next. */
 export function ProjectRow({
@@ -66,12 +61,21 @@ export function ProjectRow({
           {context &&
             (latest ? (
               <span>
-                最近{latest.retake ? '复测' : '面试'} {formatDate(latest.startedAt)} ·{' '}
-                {latestLabels[latest.state]}
+                最近{latest.uploaded ? '录音' : latest.retake ? '复测' : '面试'}{' '}
+                {formatDate(latest.startedAt)} · {latest.label}
               </span>
             ) : (
               <span>还没有面试</span>
             ))}
+          {context?.lessonTask && (
+            <span>
+              {context.lessonTask === 'queued'
+                ? '短课排队中'
+                : context.lessonTask === 'running'
+                  ? '正在准备短课'
+                  : '短课生成未完成'}
+            </span>
+          )}
           {!!context?.pending && <span>待完成 {context.pending} 项</span>}
           <span>
             更新于 <ProjectDate date={project.updatedAt} />

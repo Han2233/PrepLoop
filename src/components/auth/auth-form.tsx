@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useActionState } from 'react';
-import type { AuthFormState } from '@/lib/auth-form';
+import { withPreparationHandoff, type AuthFormState } from '@/lib/auth-form';
 import { Brand } from '../common/brand';
 import { Button } from '../ui/button';
 import { Card } from '../ui/card';
@@ -12,9 +12,10 @@ type Props = {
   mode: 'login' | 'register';
   action: (previous: AuthFormState, data: FormData) => Promise<AuthFormState>;
   allowSignUp: boolean;
+  handoff?: string;
 };
 
-export function AuthForm({ mode, action, allowSignUp }: Props) {
+export function AuthForm({ mode, action, allowSignUp, handoff }: Props) {
   const [state, submit, pending] = useActionState(action, {});
   const registering = mode === 'register';
   const title = registering ? '注册账户' : '登录';
@@ -29,6 +30,7 @@ export function AuthForm({ mode, action, allowSignUp }: Props) {
       <Card>
         <h1 className="text-heading mb-6 font-semibold">{title}</h1>
         <form action={submit} className="flex flex-col gap-4">
+          {handoff && <input type="hidden" name="prepare" value={handoff} />}
           <div className="grid gap-1.5">
             <label htmlFor="email" className="text-body font-medium">
               邮箱
@@ -92,7 +94,7 @@ export function AuthForm({ mode, action, allowSignUp }: Props) {
             {registering ? '已有账户？' : '还没有账户？'}{' '}
             <Link
               className="text-primary-soft-foreground inline-flex min-h-6 min-w-6 items-center underline underline-offset-4"
-              href={registering ? '/login' : '/register'}
+              href={withPreparationHandoff(registering ? '/login' : '/register', handoff)}
             >
               {registering ? '登录' : '注册账户'}
             </Link>

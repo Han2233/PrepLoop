@@ -1,3 +1,6 @@
+import { beginIntake } from './project-intake';
+import { activeInterviewMaterialItems } from '../db/repositories/interview-practice';
+import { personalTopicArea } from './project-role';
 import { createHash } from 'node:crypto';
 import { and, asc, desc, eq, exists, inArray, isNotNull, isNull, ne, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
@@ -319,35 +322,53 @@ export function createMaterialHandler(generate?: typeof generateStructured): Job
   };
 }
 
+/** The user chose this one neutral topic as their goal. Never send the source or recalled answer. */
+export async function prepareFromMaterial(ctx: ServiceContext, projectId: string, itemId: string) {
+  return ctx.db.transaction(async (db) => {
+    const tx = { db, ownerId: ctx.ownerId };
+    const [hint] = await activeInterviewMaterialItems(tx, null, [z.uuid().parse(itemId)]);
+    if (!hint) throw new AppError('not_found');
+    await beginIntake(tx, projectId, {
+      goal: '我想练习这个面试考点。请围绕这个考点梳理需要理解的原理和应用条件。\n' + hint.focus,
+    });
+    // A retry may find a completed project. Do not replace topics added in the meantime.
+    await db
+      .update(projects)
+      .set({ materialTopics: [hint] })
+      .where(
+        and(
+          projectScope(ctx.ownerId, projectId),
+          sql`jsonb_array_length(${projects.materialTopics}) = 0`,
+        ),
+      );
+  });
+}
+
 export async function addMaterialTopic(ctx: ServiceContext, projectId: string, itemId: string) {
   return ctx.db.transaction(async (db) => {
     const projectWhere = projectScope(ctx.ownerId, z.uuid().parse(projectId));
     const [project] = await db
-      .select({ topics: projects.materialTopics })
+      .select({
+        topics: projects.materialTopics,
+        roleId: projects.roleId,
+        goal: projects.intakeGoal,
+        snapshot: projects.intakeSnapshot,
+      })
       .from(projects)
       .where(projectWhere)
       .for('update');
-    if (!project) throw new AppError('not_found');
-    const [hint] = await db
-      .select({ itemId: items.id, materialId: items.materialId, focus: items.focus })
-      .from(items)
-      .innerJoin(sources, sameOwnerSource)
-      .where(
-        and(
-          ownedItem(ctx, itemId),
-          scope(projectId),
-          eq(items.enabled, true),
-          eq(sources.enabled, true),
-          isNotNull(sources.readyAt),
-          ne(items.kind, 'recollection'),
-        ),
-      );
+    if (!project || (project.goal !== null && !project.snapshot)) throw new AppError('not_found');
+    const [hint] = await activeInterviewMaterialItems({ db, ownerId: ctx.ownerId }, projectId, [
+      z.uuid().parse(itemId),
+    ]);
     if (!hint) throw new AppError('not_found');
-    if (!project.topics.some((t) => t.itemId === hint.itemId || t.focus === hint.focus))
+    const existing = project.topics.find((t) => t.itemId === hint.itemId || t.focus === hint.focus);
+    if (!existing)
       await db
         .update(projects)
         .set({ materialTopics: [...project.topics, hint] })
         .where(projectWhere);
+    return personalTopicArea(project.roleId, [existing ?? hint]).topics[0]!.skillId;
   });
 }
 

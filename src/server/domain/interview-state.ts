@@ -7,6 +7,21 @@ import type { RoleConfig } from '../content/role-config';
 const topicSchema = z.strictObject({
   focus: z.string().trim().min(1),
   skillIds: z.array(z.string()),
+  practice: z
+    .strictObject({
+      approach: z.enum([
+        'baseline',
+        'clarify_foundation',
+        'explain',
+        'apply',
+        'different_judgment',
+      ]),
+      routeExercise: z.string().trim().min(1).max(600).optional(),
+      recentQuestions: z.array(z.string().trim().min(1).max(600)).max(5),
+      // A chosen personal topic can inform the question without becoming review evidence.
+      personalSkillId: z.string().optional(),
+    })
+    .optional(),
 });
 export type InterviewTopic = z.infer<typeof topicSchema>;
 export type InterviewStatus =

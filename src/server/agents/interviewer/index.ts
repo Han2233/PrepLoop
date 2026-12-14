@@ -1,9 +1,10 @@
 import { generateStructured } from '../../ai';
 import type { CallContext } from '../../ai/call-record';
-import { followUpPrompt, questionPrompt } from './prompts';
+import { adaptiveQuestionPrompt, followUpPrompt, questionPrompt } from './prompts';
 import {
   followUpSchema,
   mainQuestionSchema,
+  repeatedMainQuestion,
   type InterviewMaterials,
   type InterviewDecision,
 } from './schema';
@@ -14,18 +15,19 @@ export function askMainQuestion(
   signal?: AbortSignal,
   generate = generateStructured,
 ) {
+  const prompt = materials.practice ? adaptiveQuestionPrompt : questionPrompt;
   return generate({
     purpose: 'interview.question',
     prompt: materials.personalAngles?.length
       ? {
-          ...questionPrompt,
-          id: questionPrompt.id + '.personal',
-          version: questionPrompt.version + '-1',
+          ...prompt,
+          id: prompt.id + '.personal',
+          version: prompt.version + '-1',
           template:
-            questionPrompt.template +
+            prompt.template +
             '\npersonalAngles 是私人面经中与本轮相符的可选考点问法。自行核实问题前提，只用它启发提问。不能作为经历证据、答案或题库模板。题意重复时另选与 focus 相符的角度。',
         }
-      : questionPrompt,
+      : prompt,
     schema: mainQuestionSchema(materials),
     example: {
       question: '围绕本轮考点向候选人提出的一个完整问题。',
@@ -35,10 +37,26 @@ export function askMainQuestion(
     },
     offlineOutput: () => {
       const template = materials.templates.find(
-        (t) => !materials.history.some((turn) => turn.question === t.prompt),
+        (t) =>
+          !materials.history.some((turn) => turn.question === t.prompt) &&
+          !repeatedMainQuestion(materials, t.prompt),
       );
+      const focus = materials.focus;
+      const alternatives = [
+        '你会怎样向同事解释「' + focus + '」的关键原理？',
+        '遇到「' + focus + '」时，哪个条件会改变你的判断？',
+        '在「' + focus + '」里，你会用什么反例验证一个常见结论？',
+        '如果实际行为和预期不同，你会怎样定位「' + focus + '」的问题？',
+        '要为刚入职的同事解释「' + focus + '」，你会先澄清哪个概念？',
+        '如果只能验证一项事实，你会怎样检查「' + focus + '」的一个关键假设？',
+        '在「' + focus + '」中，哪些信号能帮你及早发现方案失效？',
+        '考察「' + focus + '」时，什么条件下最直接的做法不再可靠？',
+        '如何为「' + focus + '」设计一个能排除常见误判的小实验？',
+        '在「' + focus + '」的任务中，有哪些信息只能用来缩小范围？',
+      ];
+      const fresh = alternatives.find((item) => !repeatedMainQuestion(materials, item));
       return {
-        question: template?.prompt ?? '你会怎样向同事解释「' + materials.focus + '」的关键原理？',
+        question: template?.prompt ?? fresh ?? '请说一个「' + focus + '」中容易忽略的例外。',
         questionTemplateId: template?.questionTemplateId ?? null,
         basis: null,
         targetCriterionIds: [],

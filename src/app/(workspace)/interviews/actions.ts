@@ -5,6 +5,7 @@ import { revalidatePath } from 'next/cache';
 import { notFound, redirect } from 'next/navigation';
 import { z } from 'zod';
 import { interviewAnswer, interviewIds, interviewPath, interviewSeq } from '@/lib/interviews';
+import { skillIdSchema } from '@/server/content/role-config';
 import { publicError } from '@/server/errors';
 import { requireOwner } from '@/server/next/auth';
 import {
@@ -46,10 +47,23 @@ function answerError(error: unknown) {
   return message;
 }
 export async function begin(projectId: string, id: string) {
+  return launch(projectId, id, {});
+}
+
+export async function beginQuick(projectId: string, id: string, skillId?: string) {
+  if (!skillIdSchema.optional().safeParse(skillId).success) notFound();
+  return launch(projectId, id, { quick: true, skillId });
+}
+
+async function launch(
+  projectId: string,
+  id: string,
+  options: { quick?: boolean; skillId?: string },
+) {
   const ctx = await requireOwner();
   checkIds(projectId, id);
   try {
-    await startInterview(ctx, projectId, id);
+    await startInterview(ctx, projectId, id, options);
   } catch (error) {
     throwActionError(error);
   }
@@ -74,11 +88,22 @@ export async function answer(
       .optional()
       .safeParse(form.get('clipId') || undefined);
     if (!clip.success) return '录音信息无效，请重新录制。';
-    await submitInterviewAnswer(ctx, projectId, id, seq, text.data, clip.data);
+    const finish = z.literal('yes').nullable().safeParse(form.get('finish'));
+    if (!finish.success) return '请确认是否结束本场面试。';
+    await submitInterviewAnswer(
+      ctx,
+      projectId,
+      id,
+      seq,
+      text.data,
+      clip.data,
+      finish.data === 'yes',
+    );
   } catch (error) {
     return answerError(error);
   }
-  revalidatePath(interviewPath(projectId, id));
+  revalidatePath('/projects/' + projectId, 'layout');
+  revalidatePath('/interviews');
   return '';
 }
 export async function end(projectId: string, id: string) {

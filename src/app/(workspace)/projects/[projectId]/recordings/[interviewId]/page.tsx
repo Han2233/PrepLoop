@@ -16,7 +16,7 @@ import { SubmitButton } from '@/components/common/submit-button';
 import { JobProgress } from '@/components/common/job-progress';
 import { QueueNote } from '@/app/(workspace)/queue-note';
 import { RefreshWhilePending } from '@/components/common/refresh-while-pending';
-import { recordingIds, recordingPath } from '@/lib/recordings';
+import { recordingIds, recordingPath, uploadRecordingPath } from '@/lib/recordings';
 import { requireOwner } from '@/server/next/auth';
 import { recordingView, retryRecording } from '@/server/services/recordings';
 
@@ -63,6 +63,7 @@ export default async function RecordingPage({
   const selectedPath = path + '?version=' + baseId;
   const canEdit =
     version?.latest && version.rows.length > 0 && (!version.raw || status === 'awaiting_user');
+  const noSpeech = version?.latest && version.raw && version.rows.length === 0;
   const editing = canEdit && query.edit === '1';
   async function save(_previous: string, form: FormData) {
     'use server';
@@ -103,7 +104,19 @@ export default async function RecordingPage({
           className="w-full"
           src={'/api/media/' + view.assetId}
         />
-        {status === 'failed' ? (
+        {noSpeech ? (
+          <div className="grid justify-items-start gap-2">
+            <p role="status" className="text-meta font-semibold">
+              未识别到发言
+            </p>
+            <p className="text-meta text-muted-foreground">
+              可以先试听原录音。请选一段能清楚听到人声的录音重新上传。
+            </p>
+            <Button asChild size="sm">
+              <Link href={uploadRecordingPath(projectId)}>重新上传录音</Link>
+            </Button>
+          </div>
+        ) : status === 'failed' ? (
           <JobProgress
             status="failed"
             step={steps[job.step] ?? '录音转写'}
@@ -127,7 +140,7 @@ export default async function RecordingPage({
         )}
         {(status === 'running' || status === 'queued') && <RefreshWhilePending />}
       </Card>
-      {version && (
+      {version && !noSpeech && (
         <>
           {version.history.length > 1 && (
             <nav aria-label="转写版本" className="flex flex-wrap items-center gap-2">

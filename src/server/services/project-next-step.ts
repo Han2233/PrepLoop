@@ -1,6 +1,7 @@
+import { sessionProgress } from '../../lib/session-progress';
 import { chooseNextStep, type NextStep } from '../domain/next-step';
 import { pendingActionsByReview } from './action-plans';
-import { continueBySkill, projectLessons } from './classroom';
+import { latestUnfinishedLesson, projectLessons, lessonGenerationList } from './classroom';
 import type { ServiceContext } from './context';
 import { listInterviews } from './interviews';
 
@@ -20,16 +21,34 @@ export function activeInterview(sessions: Sessions) {
  */
 export function projectNextStep(sessions: Sessions, courses: Courses): NextStep {
   const active = activeInterview(sessions);
-  const reviewed = sessions.find((s) => s.source !== 'retake' && s.reviewId);
-  const lastRead = [...continueBySkill(courses).values()].sort((a, b) => +b.at - +a.at)[0];
+  const reviewed = sessions.find((s) => sessionProgress(s).state === 'reviewed');
+  const lastRead = latestUnfinishedLesson(courses);
+  const latest = sessions[0];
+  const progress = latest && sessionProgress(latest);
+  const task =
+    progress &&
+    progress.state !== 'active' &&
+    progress.state !== 'ended' &&
+    progress.state !== 'reviewed' &&
+    latest
+      ? {
+          kind: 'session_task' as const,
+          state: progress.state,
+          interviewId: latest.id,
+          uploaded: latest.source === 'upload',
+          label: progress.label,
+          pending: progress.pending,
+        }
+      : undefined;
   return chooseNextStep({
+    task,
     ...(active && {
       activeInterview: { id: active.id, source: active.source === 'retake' ? 'retake' : 'mock' },
     }),
     ...(lastRead && {
       lastLesson: {
         lessonId: lastRead.lessonId,
-        title: courses.find((c) => c.id === lastRead.lessonId)?.title ?? '短课',
+        title: lastRead.title,
         position: lastRead.position,
         readAt: lastRead.at,
       },
@@ -45,30 +64,38 @@ export function projectNextStep(sessions: Sessions, courses: Courses): NextStep 
  * how many follow-up actions from the newest reviews are still open.
  */
 export async function projectListContext(ctx: ServiceContext, projectIds: readonly string[]) {
-  const actions = projectIds.length ? await pendingActionsByReview(ctx) : [];
+  const [actions, tasks, allSessions] = projectIds.length
+    ? await Promise.all([
+        pendingActionsByReview(ctx),
+        lessonGenerationList(ctx),
+        listInterviews(ctx),
+      ])
+    : [[], [], []];
   return new Map(
     await Promise.all(
       projectIds.map(async (id) => {
-        const [sessions, courses] = await Promise.all([
-          listInterviews(ctx, id),
-          projectLessons(ctx, id),
-        ]);
-        const latest = sessions.find((s) => s.source !== 'upload');
+        const sessions = allSessions.filter((s) => s.projectId === id);
+        const courses = await projectLessons(ctx, id);
+        const latest = sessions[0];
+        const lessonTask = tasks.find((t) => t.projectId === id);
+        const refreshing =
+          sessions.some((s) => sessionProgress(s).pending) ||
+          tasks.some(
+            (t) => t.projectId === id && (t.status === 'queued' || t.status === 'running'),
+          );
         return [
           id,
           {
             step: projectNextStep(sessions, courses),
+            ...(refreshing && { refreshing: true }),
+            ...(lessonTask && { lessonTask: lessonTask.status }),
             latest: latest
               ? {
                   retake: latest.source === 'retake',
                   startedAt: latest.startedAt,
-                  state: latest.reviewId
-                    ? ('reviewed' as const)
-                    : latest.status === 'completed'
-                      ? ('reviewing' as const)
-                      : latest.status === 'abandoned'
-                        ? ('ended' as const)
-                        : ('active' as const),
+                  uploaded: latest.source === 'upload',
+                  state: sessionProgress(latest).state,
+                  label: sessionProgress(latest).label,
                 }
               : null,
             pending: actions

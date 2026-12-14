@@ -2,7 +2,12 @@
 
 import { redirect } from 'next/navigation';
 import { z } from 'zod';
-import { type AuthFormState, credentialsSchema } from '@/lib/auth-form';
+import {
+  type AuthFormState,
+  credentialsSchema,
+  preparationHandoffSchema,
+  withPreparationHandoff,
+} from '@/lib/auth-form';
 import { AppError, publicError } from '@/server/errors';
 import { logEvent } from '@/server/logger';
 import { isSignUpOpen, postAuthForm, requireOwner } from '@/server/next/auth';
@@ -33,7 +38,8 @@ async function authenticate(mode: 'login' | 'register', form: FormData): Promise
       });
     return { email, message: failure.message };
   }
-  redirect('/projects');
+  const handoff = preparationHandoffSchema.safeParse(form.get('prepare'));
+  redirect(withPreparationHandoff('/projects', handoff.data));
 }
 
 export async function login(_previous: AuthFormState, form: FormData) {

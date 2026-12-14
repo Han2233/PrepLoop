@@ -1,7 +1,5 @@
 import { findClip } from '../db/repositories/answer-clips';
 import { interviewAnswer, interviewSeq } from '../../lib/interviews';
-import { plannerPrompt } from '../agents/planner/prompts';
-import { roleForProject, snapshotSchema, projectCurriculum } from './project-role';
 import {
   archiveMockTranscript,
   insertInterview,
@@ -11,7 +9,6 @@ import {
   type SavedInterview,
 } from '../db/repositories/interviews';
 import { findJobByKey, retryFailedJob } from '../db/repositories/jobs';
-import { readPrepChecklist } from '../db/repositories/prep-checklists';
 import { readInterviewSettings } from '../db/repositories/users';
 import { planInterviewTopics } from '../domain/interview-plan';
 import { readProject } from '../db/repositories/projects';
@@ -24,6 +21,9 @@ import { AppError } from '../errors';
 import type { ServiceContext } from './context';
 import { enqueueJob } from './jobs';
 import { queueReview, reviewJob } from './reviews';
+import { chooseInterviewPracticeTopic, prepareInterviewPractice } from './interview-practice';
+
+export { recommendInterviewPractice } from './interview-practice';
 
 export { listInterviews } from '../db/repositories/interviews';
 export const interviewJobType = 'interview.step';
@@ -60,55 +60,44 @@ export async function persistTransition(
   return true;
 }
 
-export async function startInterview(ctx: ServiceContext, projectId: string, id: string) {
+export async function startInterview(
+  ctx: ServiceContext,
+  projectId: string,
+  id: string,
+  options: { skillId?: string; quick?: boolean } = {},
+) {
   const project = await readProject(ctx, projectId);
   if (!project) throw new AppError('project_not_found');
   const existing = await readInterview(ctx, projectId, id);
   if (existing?.source === 'mock') return;
   if (existing) throw new AppError('not_found');
-  const role = await roleForProject(project, project.materialTopics);
-  const resumeId = project.currentResumeId,
-    jdId = project.currentJdId;
-  const basis =
-    resumeId && jdId
-      ? {
-          projectId,
-          resumeId,
-          jdId,
-          roleConfigVersion: role.version,
-          promptVersion: plannerPrompt.version,
-        }
-      : null;
-  const [settings, list] = await Promise.all([
+  const [selection, settings] = await Promise.all([
+    prepareInterviewPractice(ctx, project),
     readInterviewSettings(ctx),
-    basis ? readPrepChecklist(ctx, projectId, { current: basis }) : null,
   ]);
-  const currentItems =
-    list &&
-    list.resumeId === resumeId &&
-    list.jdId === jdId &&
-    list.roleConfigVersion === role.version &&
-    list.promptVersion === plannerPrompt.version
-      ? list.items
-      : [];
-  const snapshot = project.intakeSnapshot ? snapshotSchema.parse(project.intakeSnapshot) : null;
-  const initialTopics = snapshot
-    ? projectCurriculum(snapshot.plan, snapshot.bank, project.id, project.materialTopics)
-        .areas.map((area) => area.topics[0]!)
-        .map((t) => ({ skillId: t.skillId, skillTitle: t.title, priority: 'high' as const }))
-    : [];
-  const topics = planInterviewTopics(
-    role,
-    currentItems.length ? currentItems : initialTopics,
-    settings.mainQuestionCount,
-    parseInt(id.slice(0, 8), 16),
-  ).map((topic) => ({
-    ...topic,
-    skillIds: topic.skillIds.filter((s) => !s.startsWith(role.roleId + '.personal.')),
-  }));
-  const state = advanceInterview(createInterviewState(role, topics, settings.maxFollowUps), {
-    type: 'start',
-  });
+  const { role, checklist, record, routeAreas } = selection;
+  const single = options.quick || options.skillId !== undefined;
+  const topics =
+    options.skillId !== undefined
+      ? [await chooseInterviewPracticeTopic(ctx, project, selection, options.skillId)]
+      : planInterviewTopics(
+          role,
+          checklist,
+          single ? 1 : settings.mainQuestionCount,
+          parseInt(id.slice(0, 8), 16),
+          {
+            memory: record,
+            routeAreas,
+            routeOnly: single,
+          },
+        );
+  const state = advanceInterview(
+    createInterviewState(role, topics, single ? 0 : settings.maxFollowUps),
+    {
+      type: 'start',
+    },
+  );
+  const { currentResumeId: resumeId, currentJdId: jdId } = project;
   await ctx.db.transaction(async (db) => {
     const tx = { ...ctx, db };
     const row = await insertInterview(tx, { id, projectId, state, resumeId, jdId });
@@ -125,6 +114,7 @@ export async function submitInterviewAnswer(
   seq: number,
   text: string,
   clipId?: string,
+  finish = false,
 ) {
   if (!interviewAnswer.safeParse(text).success || !interviewSeq.safeParse(seq).success)
     throw new AppError('validation');
@@ -140,7 +130,11 @@ export async function submitInterviewAnswer(
       answerAudioId = clip.assetId;
     }
     const previous = row.state.turns[seq - 1];
-    if (previous?.answer === text && previous.answerAudioId === answerAudioId) return;
+    if (previous?.answer === text && previous.answerAudioId === answerAudioId) {
+      if (finish && !row.endedAt && row.state.turns.at(-1)?.seq === seq)
+        await persistTransition(tx, row, advanceInterview(row.state, { type: 'abandon' }));
+      return;
+    }
     if (row.status !== 'awaiting_answer' || row.state.turns.at(-1)?.seq !== seq)
       throw new AppError('conflict');
     const answered = advanceInterview(row.state, {
@@ -152,7 +146,11 @@ export async function submitInterviewAnswer(
     await persistTransition(
       tx,
       row,
-      row.source === 'retake' ? advanceInterview(answered, { type: 'apply_limit' }) : answered,
+      row.source === 'retake' || (answered.maxFollowUps === 0 && answered.plan.length === 1)
+        ? advanceInterview(answered, { type: 'apply_limit' })
+        : finish
+          ? advanceInterview(answered, { type: 'abandon' })
+          : answered,
     );
   });
 }

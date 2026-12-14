@@ -39,7 +39,7 @@ function stepUrl(id: string, anchor = 'lesson-step', explain = false) {
 const stopText: Record<StopReason, string> = {
   question: '这一步先试着回答，答完或选择“直接看讲解”后再听。',
   interactive: '试着调一调图里的条件，准备好了再点下一步。',
-  end: '讲完了。可以完成学习，或进入课后练习。',
+  end: '讲完了，可以在下方完成学习。',
   manual: '本步讲完了。点下一步继续，或打开“自动翻页”。',
 };
 
@@ -224,7 +224,7 @@ export function LessonReader({
           <div className="grid min-w-0 gap-4">
             <section
               aria-label="课堂舞台"
-              className="bg-stage-gradient text-stage-foreground rounded-card shadow-card grid min-w-0 gap-4 p-4 sm:p-5"
+              className="bg-stage-gradient text-stage-foreground rounded-card shadow-card grid min-w-0 gap-3 p-3 sm:gap-4 sm:p-5"
             >
               <div className="flex items-start gap-3">
                 <StageAvatar label="课" speaking={speaking} />
@@ -253,33 +253,6 @@ export function LessonReader({
                   </p>
                 </div>
               </div>
-              {stageWidget ? (
-                <div className="bg-card text-foreground rounded-item border-stage-border min-w-0 border p-2 sm:p-3">
-                  <LessonWidgetFrame
-                    key={step?.id}
-                    widget={stageWidget}
-                    cues={stageWidget.cues}
-                    sentence={spoken}
-                    onSummary={reportWidget}
-                    fallback={
-                      stageFigure ??
-                      visual ?? (
-                        <p className="text-body px-2 py-4 leading-relaxed">
-                          {stageWidget.config.summary}
-                        </p>
-                      )
-                    }
-                  />
-                </div>
-              ) : stageFigure || visual ? (
-                <div className="bg-card text-foreground rounded-item border-stage-border min-w-0 border p-2 sm:p-3">
-                  {stageFigure ?? visual}
-                </div>
-              ) : (
-                <div className="rounded-item border-stage-border bg-stage-surface grid min-h-28 place-items-center border px-4 py-6 text-center">
-                  <p className="text-title font-semibold">{current.title}</p>
-                </div>
-              )}
               <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
@@ -291,15 +264,6 @@ export function LessonReader({
                   <SkipBack aria-hidden />
                 </button>
                 {main}
-                <button
-                  type="button"
-                  className={stageButton}
-                  disabled={!step || step.questionFirst}
-                  onClick={player.play}
-                >
-                  <RotateCcw aria-hidden />
-                  重听本步
-                </button>
                 <button
                   type="button"
                   className={stageButton}
@@ -326,6 +290,15 @@ export function LessonReader({
                 <button
                   type="button"
                   className={stageButton}
+                  disabled={!step || step.questionFirst}
+                  onClick={player.play}
+                >
+                  <RotateCcw aria-hidden />
+                  重听本步
+                </button>
+                <button
+                  type="button"
+                  className={stageButton}
                   aria-pressed={autoplay}
                   onClick={() => player.setAutoplay(!autoplay)}
                 >
@@ -346,6 +319,29 @@ export function LessonReader({
                   自动翻页
                 </button>
               </div>
+              {stageWidget ? (
+                <div className="bg-card text-foreground rounded-item border-stage-border min-w-0 border p-2 sm:p-3">
+                  <LessonWidgetFrame
+                    key={step?.id}
+                    widget={stageWidget}
+                    cues={stageWidget.cues}
+                    sentence={spoken}
+                    onSummary={reportWidget}
+                    fallback={
+                      stageFigure ??
+                      visual ?? (
+                        <p className="text-body px-2 py-4 leading-relaxed">
+                          {stageWidget.config.summary}
+                        </p>
+                      )
+                    }
+                  />
+                </div>
+              ) : stageFigure || visual ? (
+                <div className="bg-card text-foreground rounded-item border-stage-border min-w-0 border p-2 sm:p-3">
+                  {stageFigure ?? visual}
+                </div>
+              ) : null}
               <p role="status" className="text-caption text-stage-muted flex items-center gap-2">
                 <AudioBars phase={mode === 'playing' ? player.phase : 'none'} />
                 {status}

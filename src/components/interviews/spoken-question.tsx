@@ -16,6 +16,8 @@ export function SpokenQuestion({
   question,
   settings,
   answer,
+  end,
+  hasAnswers,
   earlier = [],
   context,
   settingsAction,
@@ -23,6 +25,8 @@ export function SpokenQuestion({
   target: Omit<ClipTarget, 'clipId'>;
   question: string;
   settings: NarrationSettings;
+  end: () => Promise<void>;
+  hasAnswers: boolean;
   answer: (previous: string, form: FormData) => Promise<string>;
   /** Earlier exchanges of this question (O1-24), shown above it on the stage. */
   earlier?: StageExchange[];
@@ -118,6 +122,8 @@ export function SpokenQuestion({
         <AnswerForm
           target={target}
           action={answer}
+          end={end}
+          hasAnswers={hasAnswers}
           draftKey={'preploop:answer:' + target.interviewId + ':' + target.seq}
           onCapture={onCapture}
           onSubmitAnswer={stop}

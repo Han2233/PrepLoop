@@ -1,6 +1,6 @@
 'use client';
 
-import { useActionState } from 'react';
+import { useActionState, useId } from 'react';
 import { KeyRound } from 'lucide-react';
 import { Button } from '../ui/button';
 import { Card } from '../ui/card';
@@ -11,11 +11,20 @@ type Result = { error?: string; message?: string };
 export function DeepSeekKeyForm({
   suffix,
   action,
+  continuePreparation = false,
+  onSaved,
 }: {
   suffix: string | null;
   action: (previous: Result, form: FormData) => Promise<Result>;
+  continuePreparation?: boolean;
+  onSaved?: () => void;
 }) {
-  const [result, submit, pending] = useActionState(action, {});
+  const fieldId = useId();
+  const [result, submit, pending] = useActionState(async (previous: Result, form: FormData) => {
+    const result = await action(previous, form);
+    if (result.message && form.get('intent') === 'save') onSaved?.();
+    return result;
+  }, {});
   return (
     <Card id="deepseek-key" className="grid max-w-2xl scroll-mt-4 gap-3">
       <h2 className="text-title flex items-center gap-2 font-semibold">
@@ -38,11 +47,11 @@ export function DeepSeekKeyForm({
         </p>
       )}
       <form action={submit} className="grid gap-2">
-        <label htmlFor="personal-deepseek-key" className="text-meta font-medium">
+        <label htmlFor={fieldId} className="text-meta font-medium">
           {suffix ? '更换 Key' : '添加个人 Key'}
         </label>
         <Input
-          id="personal-deepseek-key"
+          id={fieldId}
           name="apiKey"
           type="password"
           autoComplete="off"
@@ -52,14 +61,14 @@ export function DeepSeekKeyForm({
           required
           disabled={pending}
           placeholder="粘贴 DeepSeek API Key"
-          aria-describedby="deepseek-key-help"
+          aria-describedby={fieldId + '-help'}
         />
-        <p id="deepseek-key-help" className="text-caption text-muted-foreground">
+        <p id={fieldId + '-help'} className="text-caption text-muted-foreground">
           保存前会向 DeepSeek 发送一条简短的验证请求。
         </p>
         <div className="flex flex-wrap gap-2">
           <Button type="submit" name="intent" value="save" disabled={pending}>
-            {pending ? '处理中…' : '验证并保存'}
+            {pending ? '处理中…' : continuePreparation ? '验证 Key 并生成路线' : '验证并保存'}
           </Button>
           {suffix && (
             <Button

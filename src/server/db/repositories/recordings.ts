@@ -1,7 +1,23 @@
-import { and, eq } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import type { AsrTask } from '../../speech/types';
 import type { ServiceContext } from '../../services/context';
 import { interviews, mediaAssets, transcripts, transcriptRevisions, utterances } from '../schema';
+
+/** Also recognizes empty raw versions saved before the worker had an explicit empty state. */
+export function emptyRawRecording(ownerId: string, interviewId: string | typeof interviews.id) {
+  return sql<boolean>`exists (
+    select 1 from ${transcriptRevisions}
+    where ${transcriptRevisions.ownerId} = ${ownerId}
+      and ${transcriptRevisions.interviewId} = ${interviewId}
+      and ${transcriptRevisions.kind} = 'raw'
+      and not exists (
+        select 1 from ${utterances}
+        where ${utterances.ownerId} = ${ownerId}
+          and ${utterances.interviewId} = ${transcriptRevisions.interviewId}
+          and ${utterances.revisionId} = ${transcriptRevisions.id}
+      )
+  )`;
+}
 
 export function recordingScope(ctx: ServiceContext, projectId: string, interviewId: string) {
   return and(

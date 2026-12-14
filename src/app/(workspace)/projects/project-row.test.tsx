@@ -27,7 +27,7 @@ describe('nextStepText', () => {
         interviewAt: new Date('2026-11-23T02:00:00Z'),
       }),
     ).toBe('查看 11 月 23 日面试的复盘');
-    expect(nextStepText({ kind: 'start_interview' })).toBe('开始一场模拟面试');
+    expect(nextStepText({ kind: 'start_interview' })).toBe('查看今天的练习建议');
   });
 });
 
@@ -39,13 +39,19 @@ describe('ProjectRow', () => {
         role="后端开发"
         context={{
           step: { kind: 'start_interview' },
-          latest: { retake: false, startedAt: new Date('2026-11-23T02:00:00Z'), state: 'reviewed' },
+          latest: {
+            retake: false,
+            startedAt: new Date('2026-11-23T02:00:00Z'),
+            state: 'reviewed',
+            label: '已复盘',
+            uploaded: false,
+          },
           pending: 3,
         }}
       />,
     );
     expect(html).toContain('href="/projects/p1"');
-    expect(html).toContain('下一步：开始一场模拟面试');
+    expect(html).toContain('下一步：查看今天的练习建议');
     expect(html).toContain('最近面试 11 月 23 日 · 已复盘');
     expect(html).toContain('待完成 3 项');
   });

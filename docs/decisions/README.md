@@ -48,3 +48,4 @@
 | [0026](0026-model-generated-html-widgets.md) | 短课可以使用模型生成的 HTML 互动组件 | 已接受 |
 | [0027](0027-own-flow-and-sequence-diagrams.md) | 课程关系图改用自研的流程图和时序图 | 已接受 |
 | [0028](0028-ranked-review-actions.md) | 复盘后的行动建议合并、由学习规划排序，并随复测关闭 | 已接受 |
+| [0029](0029-practice-continuity.md) | 从准备目标接着学、练一题和查看进步 | 已接受 |

@@ -1,8 +1,19 @@
+import { eq } from 'drizzle-orm';
+import { jobs } from '../db/schema';
+import { registerJobHandlers, runNextJob } from '../jobs/worker';
+import { createModelAdapter } from '../ai/model';
+import { FakeLLM } from '../ai/fake';
+import { createInterviewHandler } from './interview-job';
 import { randomUUID } from 'node:crypto';
 import { expect } from 'vitest';
 import { databaseTest } from '../db/testing/database-test';
 import { users } from '../db/schema';
-import { startInterview } from './interviews';
+import {
+  finishInterview,
+  submitInterviewAnswer,
+  interviewJobType,
+  startInterview,
+} from './interviews';
 import { createProject } from './projects';
 import { saveProjectDocument } from './project-documents';
 import { projectListContext } from './project-next-step';
@@ -43,4 +54,37 @@ databaseTest('summarizes each project for its owner only', async ({ db }) => {
     pending: 0,
   });
   expect((await projectListContext(ctx, [])).size).toBe(0);
+});
+
+databaseTest('returns to a queued review after a manual finish', async ({ db }) => {
+  const [owner] = await db
+    .insert(users)
+    .values({ displayName: 'Review', email: 'early@example.test' })
+    .returning({ ownerId: users.id });
+  const ctx = { db, ...owner! };
+  const { id } = await createProject(ctx, randomUUID(), { roleId: 'backend', title: '提前结束' });
+  const interviewId = randomUUID();
+  await startInterview(ctx, id, interviewId);
+  await runNextJob(
+    db,
+    'test-o2',
+    registerJobHandlers([
+      [
+        interviewJobType,
+        createInterviewHandler(createModelAdapter(new FakeLLM(), 'fake').generateStructured),
+      ],
+    ]),
+  );
+  await submitInterviewAnswer(ctx, id, interviewId, 1, '测试回答。');
+  await finishInterview(ctx, id, interviewId);
+  const next = async () => (await projectListContext(ctx, [id])).get(id);
+  expect(await next()).toMatchObject({
+    step: { kind: 'session_task', state: 'reviewing', interviewId },
+    latest: { state: 'reviewing' },
+  });
+  await db.update(jobs).set({ status: 'failed' }).where(eq(jobs.type, 'review.generate'));
+  expect(await next()).toMatchObject({
+    step: { kind: 'session_task', state: 'review_failed' },
+    latest: { state: 'review_failed' },
+  });
 });

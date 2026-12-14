@@ -29,6 +29,30 @@ const follow = {
 };
 const schema = mainQuestionSchema(materials);
 describe('interviewer grounding', () => {
+  it('uses earlier questions to reject trivial repetitions while keeping the original prompt for old sessions', async () => {
+    const practice = {
+      ...materials,
+      practice: {
+        approach: 'different_judgment' as const,
+        recentQuestions: ['如何验证查询?'],
+        selectedPersonalTopic: false,
+      },
+    };
+    expect(
+      mainQuestionSchema(practice).safeParse({ ...draft, question: '如何 验证查询？' }).success,
+    ).toBe(false);
+    expect(schema.safeParse({ ...draft, question: '如何验证查询？' }).success).toBe(true);
+    const transport = new FakeLLM();
+    const adapter = createModelAdapter(transport, 'fake');
+    const result = await askMainQuestion(
+      practice,
+      { evalRunId: 'unit', recordCall: vi.fn() },
+      undefined,
+      adapter.generateStructured,
+    );
+    expect(result.output.question).not.toBe('如何验证查询？');
+    expect(result.promptRef).toMatch(/^interview\.question\.adaptive@2#/);
+  });
   it('admits a new topic with no template, literal template reuse, and real candidate sources', () => {
     for (const valid of [
       draft,

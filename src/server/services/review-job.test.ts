@@ -7,6 +7,7 @@ import {
   supplementJobType,
 } from './fact-supplements';
 import { startRetake, answerComparison, reportComparisons } from './retakes';
+import { lessonRetakeTarget } from './classroom';
 import { readInterview } from '../db/repositories/interviews';
 import { uploadAnswerClip, pollAnswerClip } from './answer-clips';
 import { pcmWav } from '../../lib/answer-recording';
@@ -328,6 +329,17 @@ databaseTest(
       reviewId: reserved!.id,
       findingId: tasks.find((t) => t.activity === 'learn')!.findingId,
     };
+    expect(await lessonRetakeTarget(ctx, source.projectId, lessonSource)).toEqual({
+      reviewId: lessonSource.reviewId,
+      qaItemId: first.id,
+    });
+    expect(await lessonRetakeTarget(other, source.projectId, lessonSource)).toBeNull();
+    expect(
+      await lessonRetakeTarget(ctx, source.projectId, {
+        ...lessonSource,
+        findingId: completed!.findings.find((f) => f.stage === 'draft')!.id,
+      }),
+    ).toBeNull();
     const prepared = await resolveLesson(ctx, source.projectId, lessonSource);
     expect(prepared.input.materials.feedback).toMatchObject({
       claim: knowledge.claim,
@@ -563,6 +575,15 @@ databaseTest(
       status: 'reassessed',
       quote: newAnswer,
       comparisons: [{ reviewId: pair!.reviewId }],
+      timeline: expect.arrayContaining([
+        expect.objectContaining({
+          quote: newAnswer,
+          link: expect.objectContaining({
+            href: '/projects/' + projectId + '/reviews/' + pair!.reviewId + '#q-' + copied!.id,
+          }),
+        }),
+        expect.objectContaining({ name: '复盘反馈' }),
+      ]),
       link: { href: '/projects/' + projectId + '/reviews/' + pair!.reviewId + '#q-' + copied!.id },
     });
     // O1-17: publishing queued one planning job for the report with actions; the planner orders

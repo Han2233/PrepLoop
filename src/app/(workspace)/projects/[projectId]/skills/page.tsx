@@ -1,3 +1,4 @@
+import { QuickPractice } from '@/components/interviews/quick-practice';
 import { PageHeader } from '@/components/common/page-header';
 import { comparisonPath } from '@/lib/answer-comparison';
 import { ArrowLeft, ArrowRight, Layers3, Route } from 'lucide-react';
@@ -68,6 +69,38 @@ function RecordCard({
           </Button>
         )}
       </div>
+      {!topic.active && topic.skillId.includes('.personal.') && (
+        <p className="text-meta text-muted-foreground">这份资料当前未在本项目启用。</p>
+      )}
+      {topic.active && (
+        <QuickPractice projectId={projectId} skillId={topic.skillId} label="练这一项" />
+      )}
+      {topic.timeline.length > 1 && (
+        <section className="border-border-subtle grid gap-2 border-t pt-3">
+          <h3 className="text-meta font-semibold">这项技能的变化</h3>
+          <ol className="grid gap-3">
+            {topic.timeline.map((row) => (
+              <li key={row.id} className="border-border grid gap-1 border-l-2 pl-3">
+                <span className="text-caption text-muted-foreground">
+                  <ProjectDate date={row.at} /> · {row.name}
+                </span>
+                {row.quote && <AnswerQuote quote={row.quote} />}
+                {row.summary && row.summary !== row.quote && (
+                  <p className="text-meta wrap-anywhere">{row.summary}</p>
+                )}
+                {row.link && (
+                  <Link
+                    className="text-meta text-primary w-fit hover:underline"
+                    href={row.link.href}
+                  >
+                    {row.link.label}
+                  </Link>
+                )}
+              </li>
+            ))}
+          </ol>
+        </section>
+      )}
       {topic.comparisons?.length > 0 && (
         <div className="border-border-subtle grid gap-2 border-t pt-3">
           <h3 className="text-meta font-medium">同题复测记录</h3>
@@ -157,7 +190,10 @@ export default async function SkillMapPage({
             </p>
           </div>
           <div className="w-full max-w-md min-w-0 lg:justify-self-end">
-            <RouteProgressRing statuses={routeTopics.map((t) => t.status)} />
+            <RouteProgressRing
+              completedLessons={view.completedLessons}
+              statuses={routeTopics.map((t) => t.status)}
+            />
           </div>
         </Card>
       )}

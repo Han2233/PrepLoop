@@ -1,6 +1,11 @@
 import { and, eq } from 'drizzle-orm';
 import { z } from 'zod';
-import { findRecording, recordingScope, saveRawTranscript } from '../db/repositories/recordings';
+import {
+  emptyRawRecording,
+  findRecording,
+  recordingScope,
+  saveRawTranscript,
+} from '../db/repositories/recordings';
 import { transcripts } from '../db/schema';
 import { getEnv } from '../env';
 import { JobFailure } from '../jobs/types';
@@ -14,6 +19,7 @@ import { withNormalizedRecording } from '../storage/normalize-recording';
 
 const payload = z.strictObject({ projectId: z.uuid(), interviewId: z.uuid() });
 const awaiting = { status: 'awaiting_user', step: 'raw_ready', state: {} } as const;
+const empty = { status: 'succeeded', step: 'raw_empty', state: {} } as const;
 export function createTranscriptionHandler(
   options: { storage?: FileStorage; asr?: AsrAdapter } = {},
 ): JobHandler {
@@ -23,13 +29,19 @@ export function createTranscriptionHandler(
     const { projectId, interviewId } = parsed.data;
     const row = await findRecording(ctx, projectId, interviewId);
     if (!row) throw new JobFailure('recording_missing', false);
-    if (row.status === 'ready') return awaiting;
+    const scope = recordingScope(ctx, projectId, interviewId);
+    if (row.status === 'ready') {
+      const [result] = await ctx.db
+        .select({ empty: emptyRawRecording(ctx.ownerId, interviewId) })
+        .from(transcripts)
+        .where(scope);
+      return result?.empty ? empty : awaiting;
+    }
     if (row.provider !== getEnv().SPEECH_PROVIDER)
       throw new JobFailure('speech_config_changed', false);
     // The provider has no idempotency key. A crash across the submit boundary requires reconciliation.
     if (row.status === 'submitting') throw new JobFailure('asr_submission_unknown', false);
     const asr = options.asr ?? getAsrAdapter();
-    const scope = recordingScope(ctx, projectId, interviewId);
     let taskId = row.providerTaskId;
     if (!taskId) {
       const store = options.storage ?? new LocalFileStorage(getEnv().STORAGE_DIR);
@@ -82,6 +94,6 @@ export function createTranscriptionHandler(
       await checkpoint({ step: 'raw_ready', state: {} }, db);
       await saveRawTranscript({ ...ctx, db }, projectId, interviewId, result);
     });
-    return awaiting;
+    return result.utterances.length === 0 ? empty : awaiting;
   };
 }

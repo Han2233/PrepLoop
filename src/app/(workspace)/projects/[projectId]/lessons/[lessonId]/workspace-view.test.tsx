@@ -19,6 +19,12 @@ vi.mock('next/navigation', async (original) => ({
   useRouter: () => ({ refresh: vi.fn() }),
 }));
 vi.mock('@/app/(workspace)/account/actions', () => ({ updateLessonPracticePreference: vi.fn() }));
+vi.mock('@/app/(workspace)/interviews/actions', () => ({ beginRetake: vi.fn() }));
+vi.mock('@/components/interviews/quick-practice', () => ({
+  QuickPractice: ({ label, skillId }: { label: string; skillId: string }) => (
+    <button data-skill={skillId}>{label}</button>
+  ),
+}));
 vi.mock('./actions', () => ({
   submitLessonAnswer: vi.fn(),
   completeAction: vi.fn(),
@@ -105,6 +111,8 @@ async function readPage(
     practiceEnabled = false,
     noQuestions = false,
     retry = false,
+    completed = false,
+    retake = undefined as { reviewId: string; qaItemId: string } | undefined,
     reviewNotes = undefined as Lesson['reviewNotes'],
   } = {},
   chat: ClassroomMessage[] = [],
@@ -125,10 +133,11 @@ async function readPage(
     selected,
     practiceAnswer,
     practiceEnabled,
+    retake,
     view: {
       kind: 'ready',
       course: { ...course, content },
-      completed: false,
+      completed,
       chat,
       attempts: [],
       stepAttempts: retry
@@ -201,6 +210,25 @@ it('lets readers finish at the last lecture step, including courses with no exer
   expect(html).toContain('查看路线中的学习目标');
   expect(html).not.toContain('对照路线里的原练习');
   expect(html).not.toContain('课后练习');
+  expect(html).not.toContain('练一道相关题');
+});
+
+it('offers optional practice on the same skill after completion, independent of classroom practice', async () => {
+  const html = await readPage({ selected: 'step-2', noQuestions: true, completed: true });
+  expect(html).toContain('已完成本课');
+  expect(html).toContain('练一道相关题');
+  expect(html).toContain('data-skill="appointments"');
+  expect(html).toContain('回学习空间');
+});
+
+it('offers the original interview question when the lesson comes from reviewed feedback', async () => {
+  const html = await readPage({
+    selected: 'step-2',
+    completed: true,
+    retake: { reviewId: 'review-1', qaItemId: 'question-1' },
+  });
+  expect(html).toContain('回答原来的面试题');
+  expect(html).not.toContain('练一道相关题');
 });
 
 it('opens an old practice bookmark with the switch off without exposing any questions', async () => {

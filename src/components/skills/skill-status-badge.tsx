@@ -23,7 +23,7 @@ const statuses = {
     background: 'bg-status-gap-soft',
   },
   studied: {
-    label: '已学习',
+    label: '补强待复测',
     icon: BookOpen,
     color: 'text-status-studied',
     background: 'bg-status-studied-soft',

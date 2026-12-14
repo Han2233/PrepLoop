@@ -37,9 +37,15 @@ export const confirmedCount = (counts: Record<SkillStatus, number>) =>
 
 /**
  * The route's skills as a ring split by status, with a legend (O1-22). Counts come from verified
- * records only; finishing a lesson is "studied", never confirmation.
+ * records only; course completion and the skill feedback cycle are independent.
  */
-export function RouteProgressRing({ statuses }: { statuses: readonly SkillStatus[] }) {
+export function RouteProgressRing({
+  statuses,
+  completedLessons,
+}: {
+  statuses: readonly SkillStatus[];
+  completedLessons?: number;
+}) {
   const counts = countStatuses(statuses);
   const total = statuses.length;
   const confirmed = confirmedCount(counts);
@@ -97,6 +103,11 @@ export function RouteProgressRing({ statuses }: { statuses: readonly SkillStatus
         ))}
       </ul>
       <p className="text-caption text-subtle-foreground col-span-full">
+        {!!completedLessons && (
+          <span className="text-foreground mb-1 block font-medium">
+            已学完 {completedLessons} 节短课
+          </span>
+        )}
         完成短课不等于掌握，需要复测确认
       </p>
     </div>

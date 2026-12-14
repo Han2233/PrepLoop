@@ -2,6 +2,7 @@ import { notFound } from 'next/navigation';
 import { z } from 'zod';
 import { requireOwner } from '@/server/next/auth';
 import { lessonWorkspace } from '@/server/services/lesson-workspace';
+import { lessonRetakeTarget } from '@/server/services/classroom';
 import { getLessonPracticePreference, getNarrationSettings } from '@/server/services/account';
 import { narrationRates } from '@/lib/narration';
 import { LessonContent, LessonGenerationStatus } from './workspace-view';
@@ -22,6 +23,12 @@ export default async function LessonPage({
   ]);
   if (!view) notFound();
   const query = await searchParams;
+  const retake =
+    view.kind === 'ready' &&
+    view.course.source.kind === 'finding' &&
+    (query.step === 'practice' || query.step === view.course.content.steps.at(-1)?.id)
+      ? await lessonRetakeTarget(ctx, projectId, view.course.source)
+      : null;
   return view.kind === 'job' ? (
     <LessonGenerationStatus
       projectId={projectId}
@@ -38,6 +45,7 @@ export default async function LessonPage({
       practiceAnswer={query.answer}
       explain={query.explain === '1'}
       view={view}
+      retake={retake ?? undefined}
     />
   );
 }

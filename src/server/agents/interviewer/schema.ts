@@ -5,6 +5,12 @@ export interface InterviewMaterials {
   roleName: string;
   personalAngles?: string[];
   focus: string;
+  practice?: {
+    approach: 'baseline' | 'clarify_foundation' | 'explain' | 'apply' | 'different_judgment';
+    recentQuestions: string[];
+    routeExercise?: string;
+    selectedPersonalTopic: boolean;
+  };
   round: { number: number; total: number };
   documents: Record<DocumentKind, string>;
   history: { mainIndex: number; followUpIndex: number; question: string; answer: string | null }[];
@@ -53,8 +59,24 @@ function validCriteria(materials: InterviewMaterials, ids: string[]) {
   );
 }
 
+export function repeatedMainQuestion(materials: InterviewMaterials, questionText: string) {
+  if (!materials.practice) return false;
+  const comparable = (value: string) =>
+    value
+      .normalize('NFKC')
+      .toLowerCase()
+      .replace(/[\p{P}\s]/gu, '');
+  const current = comparable(questionText);
+  return [
+    ...materials.practice.recentQuestions,
+    ...materials.history.map((turn) => turn.question),
+  ].some((earlier) => comparable(earlier) === current);
+}
+
 export function mainQuestionSchema(materials: InterviewMaterials) {
   return main.superRefine((draft, ctx) => {
+    if (repeatedMainQuestion(materials, draft.question))
+      ctx.addIssue({ code: 'custom', path: ['question'], message: 'Main question already asked.' });
     if (!validCriteria(materials, draft.targetCriterionIds))
       ctx.addIssue({
         code: 'custom',

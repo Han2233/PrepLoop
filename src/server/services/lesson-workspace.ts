@@ -6,6 +6,7 @@ import { typicalDuration, type LessonGenerationSnapshot } from '../../lib/lesson
 import { readProject } from '../db/repositories/projects';
 import { jobs, lessonStepAnswers } from '../db/schema';
 import { AppError } from '../errors';
+import { personalSkillUnavailable } from './project-role';
 import { classroomRecords, saveCourseAttempt } from './classroom';
 import type { ServiceContext } from './context';
 import { lessonJobPayload, lessonJobType, readLesson } from './lessons';
@@ -13,7 +14,7 @@ import { lessonJobPayload, lessonJobType, readLesson } from './lessons';
 export async function lessonWorkspace(ctx: ServiceContext, projectId: string, lessonId: string) {
   const course = await readLesson(ctx, projectId, lessonId);
   if (course) {
-    const [records, rows] = await Promise.all([
+    const [records, rows, unavailable] = await Promise.all([
       classroomRecords(ctx, course),
       ctx.db
         .select({ stepId: lessonStepAnswers.stepId, response: lessonStepAnswers.response })
@@ -21,9 +22,11 @@ export async function lessonWorkspace(ctx: ServiceContext, projectId: string, le
         .where(
           and(eq(lessonStepAnswers.ownerId, ctx.ownerId), eq(lessonStepAnswers.lessonId, lessonId)),
         ),
+      personalSkillUnavailable(ctx, projectId, course.skillId),
     ]);
     return {
       ...records,
+      ...(unavailable && { practiceUnavailable: true }),
       kind: 'ready' as const,
       course,
       answers: Object.fromEntries(rows.map((row) => [row.stepId, row.response])),
