@@ -16,6 +16,7 @@ export interface InterviewPracticeRecord {
 
 export type RouteItem = Pick<PrepItem, 'skillId' | 'skillTitle' | 'priority'> & {
   routeExercise?: string;
+  personal?: boolean;
 };
 type Skill = RoleConfig['skills'][number]['topics'][number];
 
@@ -70,10 +71,7 @@ export function planInterviewTopics(
         record: memory.get(skill.skillId),
       })),
   );
-  const pool =
-    routeOnly && candidates.some(({ planned }) => planned)
-      ? candidates.filter(({ planned }) => planned)
-      : candidates;
+  const pool = routeOnly ? candidates.filter(({ planned }) => planned) : candidates;
   const remaining = pool.filter(
     ({ skill }, index, all) =>
       all.findIndex((candidate) => candidate.skill.skillId === skill.skillId) === index,
@@ -121,16 +119,10 @@ export function planInterviewTopics(
           routeExercise: pick.planned?.routeExercise,
         },
         pick.record,
+        pick.planned?.personal,
       ),
     );
   }
-  // Small role packs can still use every configured slot for a fresh, role-related question.
-  while (plan.length < count)
-    plan.push({
-      focus: role.name + '岗位中尚未讨论的知识或应用',
-      skillIds: [],
-      practice: { approach: 'different_judgment', recentQuestions: [] },
-    });
   return plan;
 }
 

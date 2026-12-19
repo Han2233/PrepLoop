@@ -19,7 +19,7 @@ it.each(['backend', 'ai_app'])('plans distinct skills for %s', async (id) => {
   expect(new Set(plan.flatMap((topic) => topic.skillIds)).size).toBe(10);
   expect(plan).toHaveLength(10);
   const small = { ...role, skills: [{ ...role.skills[0]!, topics: [first!] }] };
-  expect(planInterviewTopics(small, [], 3, 0)).toHaveLength(3);
+  expect(planInterviewTopics(small, [], 3, 0)).toHaveLength(1);
 });
 
 it.each(['backend', 'ai_app'])(
@@ -160,4 +160,9 @@ it('recommends the next open topic after a retake even when its short lesson is 
 
   record.set(first!.skillId, { ...progress, status: 'gap_found', gapAt: 30 });
   expect(recommendPracticeTopic(role, checklist, record)?.skillIds).toEqual([first!.skillId]);
+});
+
+it('keeps an empty explicitly scoped route empty', async () => {
+  const role = await loadRoleConfig('backend');
+  expect(planInterviewTopics(role, [], 3, 0, { routeOnly: true })).toEqual([]);
 });

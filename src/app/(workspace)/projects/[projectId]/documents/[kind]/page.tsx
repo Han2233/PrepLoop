@@ -14,6 +14,7 @@ import { cn } from '@/lib/utils';
 import { requireOwner } from '@/server/next/auth';
 import { projectDocumentWorkspace } from '@/server/services/project-documents';
 import { goalDocumentDraft } from '@/server/services/project-intake';
+import { routeRefreshStatus } from '@/server/services/project-refresh';
 import { saveDocument } from '../../../actions';
 
 const offset = z.string().regex(/^\d+$/).transform(Number).pipe(z.int().nonnegative());
@@ -60,6 +61,8 @@ export default async function DocumentPage({
   const goalDraft = query.data.from === 'goal' ? goalDocumentDraft(project, kind) : null;
   const editing = !!query.data.edit || !selected || goalDraft !== null;
   const path = '/projects/' + projectId + '/documents/' + kind;
+  const refresh =
+    !editing && selected?.id === currentId ? await routeRefreshStatus(ctx, projectId) : null;
   return (
     <>
       <PageHeader
@@ -113,6 +116,16 @@ export default async function DocumentPage({
                   <p className="text-meta text-muted-foreground wrap-anywhere">
                     <ProjectDate date={selected.createdAt} /> · {selected.sourceName ?? '粘贴文字'}
                   </p>
+                  {refresh && (
+                    <Link
+                      className="text-primary text-meta underline"
+                      href={'/projects/' + projectId}
+                    >
+                      {refresh.status === 'failed' || refresh.status === 'cancelled'
+                        ? '路线更新未完成 · 查看并重试'
+                        : '已保存 · 查看路线更新进度'}
+                    </Link>
+                  )}
                 </div>
                 {selected.sourceAssetId && (
                   <Button asChild variant="secondary" size="sm">

@@ -36,7 +36,8 @@ export function todayPlan(
   retake = false,
 ) {
   const estimate = settings.mainQuestionCount * (3 + settings.maxFollowUps);
-  if (minutes === 30 && estimate <= 25) return { action: 'mock' } as const;
+  if (minutes === 30 && settings.mainQuestionCount > 0 && estimate <= 25)
+    return { action: 'mock' } as const;
   if (studied && retake) return { action: 'retake', path: ['已学完', '重答原题'] } as const;
   if (studied) return { action: 'quick', path: ['已学完', '答一题', '看复盘'] } as const;
   if (minutes === 5) return { action: 'quick', path: ['1 道主问题', '答完看复盘'] } as const;

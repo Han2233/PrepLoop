@@ -5,7 +5,7 @@ import { intakePlanSchema, type IntakePlan } from '../agents/planner/intake';
 import { roleConfigSchema, type RoleConfig } from '../content/role-config';
 import { loadRoleConfig } from '../content/load-role-config';
 import { activeInterviewMaterialItems } from '../db/repositories/interview-practice';
-import { readProject } from '../db/repositories/projects';
+import { archivedProjectRoute, readProject } from '../db/repositories/projects';
 import { AppError } from '../errors';
 import type { ServiceContext } from './context';
 
@@ -51,13 +51,13 @@ export function projectCurriculum(
   selected: MaterialHint[] = [],
 ) {
   const roleId = bank?.roleId ?? 'open';
-  const version = projectPlanVersion(projectId);
+  const version = projectPlanVersion(plan.revisionId ?? projectId);
   const areas = plan.areas.map((area, i) => ({
     title: area.title,
     areaId: 'practice' + (i + 1),
-    topics: area.topics.map((t, j) => ({
+    topics: area.topics.map(({ practiceId, ...t }, j) => ({
       ...t,
-      skillId: t.catalogSkill ?? roleId + '.practice' + (i + 1) + '.topic' + (j + 1),
+      skillId: t.catalogSkill ?? practiceId ?? roleId + '.practice' + (i + 1) + '.topic' + (j + 1),
     })),
   }));
   if (selected.length) areas.push(personalTopicArea(roleId, selected));
@@ -182,8 +182,73 @@ export async function roleForProject(
     ],
   };
 }
-export async function readProjectRole(ctx: ServiceContext, id: string) {
+
+/** A live project can have pending work or reports tied to an earlier revision. */
+export async function projectForVersion(ctx: ServiceContext, id: string, roleVersion?: string) {
   const project = await readProject(ctx, id);
   if (!project) throw new AppError('project_not_found');
-  return roleForProject(project);
+  if (!roleVersion) return project;
+  // For older goal-first projects the snapshot is authoritative, even when the
+  // project row still lists the catalog's original configuration version.
+  const currentVersion = project.intakeSnapshot
+    ? projectPlanVersion(snapshotSchema.parse(project.intakeSnapshot).plan.revisionId ?? id)
+    : project.roleConfigVersion;
+  if (roleVersion === currentVersion) return project;
+  const archived = await archivedProjectRoute(ctx, id, roleVersion);
+  if (!archived) throw new AppError('not_found');
+  const { plan, bank } = snapshotSchema.parse(archived.intakeSnapshot);
+  if (projectPlanVersion(plan.revisionId ?? id) !== roleVersion) throw new AppError('not_found');
+  return {
+    ...project,
+    ...archived,
+    roleConfigVersion: roleVersion,
+    roleId: bank?.roleId ?? 'open',
+    roleLabel: plan.roleName,
+  };
+}
+
+export async function readProjectRole(ctx: ServiceContext, id: string, roleVersion?: string) {
+  return roleForProject(await projectForVersion(ctx, id, roleVersion));
+}
+
+// Reuse unchanged tasks once, regardless of their position. Never transfer a learning
+// record just because two unrelated questions shared a column in successive plans.
+export function reviseIntakePlan(
+  plan: IntakePlan,
+  previous: Project,
+  revisionId: string,
+): IntakePlan {
+  const old = previous.intakeSnapshot ? snapshotSchema.parse(previous.intakeSnapshot) : null;
+  const roleId = plan.bank ?? 'open';
+  const candidates =
+    old && old.plan.roleName === plan.roleName && previous.roleId === roleId
+      ? projectCurriculum(old.plan, old.bank, previous.id).areas.flatMap((a) =>
+          a.topics.filter((t) => !t.catalogSkill),
+        )
+      : [];
+  let index = 0;
+  return {
+    ...plan,
+    revisionId,
+    // Keep the original offsets for confirming excerpts, never as new model input.
+    resumeExcerpt: old?.plan.resumeExcerpt ?? null,
+    jdExcerpt: old?.plan.jdExcerpt ?? null,
+    areas: plan.areas.map((area) => ({
+      ...area,
+      topics: area.topics.map((topic) => {
+        if (topic.catalogSkill) return topic;
+        const match = candidates.findIndex(
+          (t) =>
+            t.title === topic.title &&
+            t.exercise === topic.exercise &&
+            JSON.stringify(t.criteria) === JSON.stringify(topic.criteria),
+        );
+        const practiceId =
+          match < 0
+            ? roleId + '.practice.r' + revisionId.replaceAll('-', '') + 't' + ++index
+            : candidates.splice(match, 1)[0]!.skillId;
+        return { ...topic, practiceId };
+      }),
+    })),
+  };
 }

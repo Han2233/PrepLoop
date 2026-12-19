@@ -2,8 +2,7 @@ import { alignAnswers, comparisonSide } from '../../lib/answer-comparison';
 import { completedRetakes } from '../db/repositories/retakes';
 import { questionSupplements } from './fact-supplements';
 import { reviewDetail } from './review-detail';
-import { roleForProject } from './project-role';
-import { readProject } from '../db/repositories/projects';
+import { readProjectRole } from './project-role';
 import { insertInterview, readInterview } from '../db/repositories/interviews';
 import { readCompletedReview, readReviewArchive } from '../db/repositories/reviews';
 import { createInterviewState, type InterviewState } from '../domain/interview-state';
@@ -17,18 +16,9 @@ export async function startRetake(
   qaItemId: string,
   attemptId: string,
 ) {
-  const [project, saved] = await Promise.all([
-    readProject(ctx, projectId),
-    readCompletedReview(ctx, projectId, reviewId),
-  ]);
+  const saved = await readCompletedReview(ctx, projectId, reviewId);
   const original = saved?.items.find(({ qa }) => qa.id === qaItemId);
-  if (
-    !project ||
-    !saved ||
-    !original ||
-    original.item.status !== 'reviewed' ||
-    original.qa.retakeOfQaItemId
-  )
+  if (!saved || !original || original.item.status !== 'reviewed' || original.qa.retakeOfQaItemId)
     throw new AppError('not_found');
   const archive = await readReviewArchive(ctx, saved.report);
   if (!archive) throw new AppError('not_found');
@@ -55,9 +45,15 @@ export async function startRetake(
       : [];
   });
   const [role, supplements] = await Promise.all([
-    roleForProject(project),
+    readProjectRole(ctx, projectId, saved.report.roleConfigVersion),
     questionSupplements(ctx, projectId, qa.id),
   ]);
+  if (
+    role.roleId !== saved.report.roleId ||
+    role.version !== saved.report.roleConfigVersion ||
+    role.rubricVersion !== saved.report.rubricVersion
+  )
+    throw new AppError('role_unavailable');
   const active = role.skills.flatMap((a) => a.topics.filter((t) => !t.deprecated));
   const skills = active.filter((t) => qa.skillIds.includes(t.skillId));
   const state: InterviewState = {

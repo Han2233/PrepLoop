@@ -24,7 +24,7 @@ import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { cn } from '@/lib/utils';
 import { formatDate } from '@/lib/date-format';
-import { interviewPreview } from '@/lib/interviews';
+import { interviewPreview, limitInterviewSettings } from '@/lib/interviews';
 import { lessonPath } from '@/lib/lesson';
 import { positionLabel } from '@/lib/lesson-progress';
 import { projectIdSchema } from '@/lib/project-documents';
@@ -37,10 +37,15 @@ import {
   projectLessons,
   lessonGenerationList,
 } from '@/server/services/classroom';
-import { listInterviews, recommendInterviewPractice } from '@/server/services/interviews';
+import {
+  interviewCapacity,
+  listInterviews,
+  recommendInterviewPractice,
+} from '@/server/services/interviews';
 import { materialSuggestions } from '@/server/services/personal-materials';
 import { preparationView } from '@/server/services/prep-checklists';
 import { intakeDocuments, intakeStatus } from '@/server/services/project-intake';
+import { routeRefreshStatus } from '@/server/services/project-refresh';
 import { activeInterview, projectNextStep } from '@/server/services/project-next-step';
 import {
   inactivePersonalSkills,
@@ -75,6 +80,8 @@ export default async function ProjectPage({
         job={await intakeStatus(ctx, project.id)}
       />
     );
+  const refresh = await routeRefreshStatus(ctx, project.id);
+  if (refresh) return <Planning id={project.id} goal="" job={refresh} updating />;
   const role = project.intakeSnapshot
     ? { version: project.roleConfigVersion, name: project.roleLabel }
     : roles.find((entry) => entry.id === project.roleId);
@@ -87,13 +94,14 @@ export default async function ProjectPage({
   const [
     preparation,
     sessions,
-    courses,
+    allCourses,
     suggestions,
     intake,
     interviewSettings,
     suggested,
     jobs,
     inactive,
+    availableTopics,
   ] = await Promise.all([
     preparationView(ctx, project, role?.version),
     listInterviews(ctx, project.id),
@@ -112,7 +120,9 @@ export default async function ProjectPage({
     recommendInterviewPractice(ctx, project.id),
     lessonGenerationList(ctx, project.id),
     inactivePersonalSkills(ctx, project),
+    interviewCapacity(ctx, project.id),
   ]);
+  const sessionSettings = limitInterviewSettings(interviewSettings, availableTopics);
   const query = await searchParams;
   const selected = z.uuid().safeParse(query.practice);
   const topic = selected.success
@@ -129,15 +139,18 @@ export default async function ProjectPage({
     routeTopics.map((t) => t.skillId),
   );
   const titles = new Map(routeTopics.map((t) => [t.skillId, t.title]));
+  // Older courses remain available in history without becoming a new practice target.
+  const courses = snapshot ? allCourses.filter((c) => titles.has(c.skillId)) : allCourses;
   const saved = continueBySkill(courses);
   const active = activeInterview(sessions);
   const step = projectNextStep(sessions, courses);
   const nextCounts =
     step.kind === 'view_review' ? await reviewGroupCounts(ctx, project.id, step.reviewId) : null;
-  const nextFocus =
-    step.kind === 'view_review'
-      ? sessions.find((s) => s.reviewId === step.reviewId)?.focus
-      : active?.focus;
+  const previous =
+    step.kind === 'view_review' ? sessions.find((s) => s.reviewId === step.reviewId) : active;
+  const nextFocus = previous?.earlierRoute
+    ? '沿用旧资料 · ' + (previous.focus || formatDate(previous.startedAt))
+    : previous?.focus;
   const last =
     step.kind === 'practice_lesson' || step.kind === 'continue_lesson'
       ? courses.find((c) => c.id === step.lessonId && !inactive.has(c.skillId))
@@ -251,7 +264,7 @@ export default async function ProjectPage({
             ? 5
             : 15
         }
-        settings={interviewSettings}
+        settings={sessionSettings}
         quick={
           <QuickPractice
             projectId={project.id}
@@ -352,7 +365,8 @@ export default async function ProjectPage({
             finishedReview={
               typeof query.finishedReview === 'string' ? query.finishedReview : undefined
             }
-            preview={interviewPreview(interviewSettings)}
+            preview={availableTopics > 0 ? interviewPreview(sessionSettings) : undefined}
+            interviewAvailable={availableTopics > 0}
             projectId={project.id}
             step={step}
             reviewCounts={nextCounts ?? undefined}

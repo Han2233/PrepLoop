@@ -44,3 +44,29 @@ export const projects = pgTable(
     }),
   ],
 );
+
+// Only superseded configurations live here. Active plans still use projects.intake_snapshot.
+export const projectRouteVersions = pgTable(
+  'project_route_versions',
+  {
+    id: idColumn(),
+    ownerId: ownerIdColumn(),
+    projectId: uuid().notNull(),
+    roleConfigVersion: text().notNull(),
+    intakeSnapshot: jsonb().notNull(),
+    materialTopics: jsonb().$type<MaterialHint[]>().notNull(),
+    createdAt: timestamp({ withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    unique('route_versions_project_version').on(
+      table.ownerId,
+      table.projectId,
+      table.roleConfigVersion,
+    ),
+    foreignKey({
+      name: 'route_versions_project_fk',
+      columns: [table.ownerId, table.projectId],
+      foreignColumns: [projects.ownerId, projects.id],
+    }),
+  ],
+);

@@ -2,6 +2,7 @@ import { plannerPrompt } from '../agents/planner/prompts';
 import type { generateStructured } from '../ai';
 import { ModelCallError } from '../ai/types';
 import { loadKnowledgeCards } from '../content/load-knowledge-cards';
+import { interviewRouteRole } from './interview-practice';
 import { roleForProject } from './project-role';
 import { hasSavedChecklist, insertPrepChecklist } from '../db/repositories/prep-checklists';
 import { readDocument } from '../db/repositories/project-documents';
@@ -31,7 +32,7 @@ export function createPrepHandler(generate?: typeof generateStructured): JobHand
     await checkpoint({ step: 'planning', state: {} });
     try {
       const plan = await prepareChecklist(
-        role,
+        interviewRouteRole(project, role),
         { resume: resume.text, job_description: jd.text },
         await loadKnowledgeCards(role),
         { ...ctx, related: { type: 'prep_checklist', id: job.id } },

@@ -17,8 +17,7 @@ import {
 } from '../agents/planner/actions';
 import { findJobByKey } from '../db/repositories/jobs';
 import { listPendingReviewActions } from '../db/repositories/reviews';
-import { readProject } from '../db/repositories/projects';
-import { actionPlans, learningTasks } from '../db/schema';
+import { actionPlans, learningTasks, reviews } from '../db/schema';
 import {
   actionState,
   groupActions,
@@ -30,7 +29,7 @@ import { JobFailure } from '../jobs/types';
 import type { JobHandler } from '../jobs/worker';
 import type { ServiceContext } from './context';
 import { enqueueJob } from './jobs';
-import { projectRoute } from './project-role';
+import { projectForVersion, projectRoute } from './project-role';
 import { reviewDetail } from './review-detail';
 
 export const actionPlanJobType = 'review.plan_actions';
@@ -119,14 +118,11 @@ export function createActionPlanHandler(generate?: typeof generateStructured): J
     if (!parsed.success) throw new JobFailure('action_plan_invalid_input', false);
     const { projectId, reviewId } = parsed.data;
     const done = { status: 'succeeded' as const, step: 'saved', state: {} };
-    const [project, report] = await Promise.all([
-      readProject(ctx, projectId),
-      reviewDetail(ctx, projectId, reviewId),
-    ]);
-    if (!project || !report) throw new JobFailure('action_plan_source_missing', false);
+    const report = await reviewDetail(ctx, projectId, reviewId);
+    if (!report) throw new JobFailure('action_plan_source_missing', false);
     const groups = reviewActionGroups(report.questions);
     if (!groups.length) return done;
-    const route = projectRoute(project);
+    const route = projectRoute(await projectForVersion(ctx, projectId, report.roleVersion));
     await checkpoint({ step: 'planning', state: {} });
     try {
       const { output, promptRef, responseModel, requestedModel } = await rankReviewActions(
@@ -183,7 +179,7 @@ export async function reviewActionItems(
   const groups = reviewActionGroups(questions);
   if (!groups.length) return { ranking: 'planned', items: [] };
   const findingIds = groups.flatMap((g) => g.findingIds);
-  const [[plan], tasks, job, project] = await Promise.all([
+  const [[plan], tasks, job] = await Promise.all([
     ctx.db
       .select({ items: actionPlans.items, route: actionPlans.route })
       .from(actionPlans)
@@ -208,9 +204,22 @@ export async function reviewActionItems(
         ),
       ),
     findJobByKey(ctx, actionPlanJobType, planKey(reviewId)),
-    readProject(ctx, projectId),
   ]);
-  const route = plan ? plan.route : project ? projectRoute(project) : null;
+  let route = plan?.route ?? null;
+  if (!plan) {
+    const [report] = await ctx.db
+      .select({ version: reviews.roleConfigVersion })
+      .from(reviews)
+      .where(
+        and(
+          eq(reviews.ownerId, ctx.ownerId),
+          eq(reviews.projectId, projectId),
+          eq(reviews.id, reviewId),
+          eq(reviews.status, 'completed'),
+        ),
+      );
+    if (report) route = projectRoute(await projectForVersion(ctx, projectId, report.version));
+  }
   const status = new Map(tasks.flatMap((t) => (t.findingId ? [[t.findingId, t.status]] : [])));
   return {
     ranking: plan

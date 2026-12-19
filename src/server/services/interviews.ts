@@ -19,10 +19,15 @@ import {
 } from '../domain/interview-state';
 import { AppError } from '../errors';
 import type { ServiceContext } from './context';
+import { assertRouteCurrent } from './project-refresh';
 import { readProjectRole } from './project-role';
 import { enqueueJob } from './jobs';
 import { queueReview, reviewJob } from './reviews';
-import { chooseInterviewPracticeTopic, prepareInterviewPractice } from './interview-practice';
+import {
+  chooseInterviewPracticeTopic,
+  interviewPool,
+  prepareInterviewPractice,
+} from './interview-practice';
 
 export { recommendInterviewPractice } from './interview-practice';
 
@@ -61,6 +66,13 @@ export async function persistTransition(
   return true;
 }
 
+export async function interviewCapacity(ctx: ServiceContext, projectId: string) {
+  const project = await readProject(ctx, projectId);
+  if (!project) throw new AppError('project_not_found');
+  if (project.intakeGoal !== null && !project.intakeSnapshot) return 0;
+  return (await interviewPool(ctx, project)).eligibleCount;
+}
+
 export async function startInterview(
   ctx: ServiceContext,
   projectId: string,
@@ -80,7 +92,7 @@ export async function startInterview(
   const single = options.quick || options.skillId !== undefined;
   const topics =
     options.skillId !== undefined
-      ? [await chooseInterviewPracticeTopic(ctx, project, selection, options.skillId)]
+      ? [chooseInterviewPracticeTopic(selection, options.skillId)]
       : planInterviewTopics(
           role,
           checklist,
@@ -89,9 +101,10 @@ export async function startInterview(
           {
             memory: record,
             routeAreas,
-            routeOnly: single,
+            routeOnly: single && checklist.length > 0,
           },
         );
+  if (!topics.length) throw new AppError('conflict');
   const state = advanceInterview(
     {
       ...createInterviewState(role, topics, single ? 0 : settings.maxFollowUps),
@@ -104,6 +117,7 @@ export async function startInterview(
   const { currentResumeId: resumeId, currentJdId: jdId } = project;
   await ctx.db.transaction(async (db) => {
     const tx = { ...ctx, db };
+    await assertRouteCurrent(tx, project);
     const row = await insertInterview(tx, { id, projectId, state, resumeId, jdId });
     if (row) await queueStep(tx, row);
     else if ((await readInterview(tx, projectId, id))?.source !== 'mock')
@@ -185,7 +199,7 @@ async function practiceGuide(
 ): Promise<PracticeGuide> {
   const topic = state.plan[state.mainIndex]!;
   const current = state.turns.at(-1)!;
-  const role = await readProjectRole(ctx, projectId);
+  const role = await readProjectRole(ctx, projectId, state.roleVersion);
   const criteria = role.criteria
     .filter((c) => !c.deprecated && current.targetCriterionIds.includes(c.criterionId))
     .map((c) => c.description);

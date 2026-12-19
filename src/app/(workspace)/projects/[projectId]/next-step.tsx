@@ -44,10 +44,12 @@ export function NextStepCard({
   reviewCounts,
   today,
   preview,
+  interviewAvailable = true,
 }: {
   projectId: string;
   today?: ReactNode;
   preview?: string;
+  interviewAvailable?: boolean;
   step: NextStep;
   finishedReview?: string;
   focus?: string | null;
@@ -178,8 +180,10 @@ export function NextStepCard({
         kicker: '下一步 · 模拟面试',
         title: '练一场模拟面试',
         chips: ['面试中不显示评价'],
-        body: preview ?? '',
-        primary: <StartInterview projectId={projectId} variant="primary" label="开始面试" />,
+        body: preview ?? (interviewAvailable ? '' : '准备好考点后即可开始。'),
+        primary: interviewAvailable ? (
+          <StartInterview projectId={projectId} variant="primary" label="开始面试" />
+        ) : null,
         secondary: null,
       };
       break;

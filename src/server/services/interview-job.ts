@@ -6,7 +6,7 @@ import { readInterview } from '../db/repositories/interviews';
 import { readDocument } from '../db/repositories/project-documents';
 import { JobFailure, type JobData } from '../jobs/types';
 import type { JobHandler } from '../jobs/worker';
-import { runInterviewStep } from '../pipelines/interview-step';
+import { interviewTopicCriteria, runInterviewStep } from '../pipelines/interview-step';
 import { persistTransition } from './interviews';
 
 import { materialCandidates } from './personal-materials';
@@ -24,7 +24,7 @@ export function createInterviewHandler(generate?: typeof generateStructured): Jo
     const done = { status: 'succeeded', step: 'saved', state: {} } as const;
     if (row.version !== version || row.endedAt) return done;
     const [role, resume, jd] = await Promise.all([
-      readProjectRole(ctx, projectId),
+      readProjectRole(ctx, projectId, row.state.roleVersion),
       row.resumeId ? readDocument(ctx, projectId, 'resume', row.resumeId) : undefined,
       row.jdId ? readDocument(ctx, projectId, 'job_description', row.jdId) : undefined,
     ]);
@@ -41,9 +41,8 @@ export function createInterviewHandler(generate?: typeof generateStructured): Jo
     ) {
       const target = [
         topic.focus,
-        ...role.criteria
-          .filter((c) => topic.skillIds.includes(c.skillId) && !c.deprecated)
-          .map((c) => c.description),
+        ...(topic.practice?.routeExercise ? [topic.practice.routeExercise] : []),
+        ...interviewTopicCriteria(role, topic).map((c) => c.description),
       ].join(' ');
       hints = await matchMaterialHints(
         await materialCandidates(ctx, projectId, target),

@@ -1,4 +1,5 @@
 import { roleForProject } from './project-role';
+import { assertRouteCurrent } from './project-refresh';
 import { insertMediaAsset } from '../db/repositories/media-assets';
 import { findJobByKey, retryFailedJob } from '../db/repositories/jobs';
 import { readProject } from '../db/repositories/projects';
@@ -22,6 +23,9 @@ export async function publishRecording(
   const role = await roleForProject(project);
   return ctx.db.transaction(async (db) => {
     const tx = { ...ctx, db };
+    const existing = await findRecording(tx, project.id, interviewId);
+    if (existing) return replayRecording(interviewId, asset.sha256, existing);
+    await assertRouteCurrent(tx, project);
     const created = await insertUploadedInterview(tx, {
       id: interviewId,
       projectId: project.id,
@@ -32,13 +36,7 @@ export async function publishRecording(
     if (!created) {
       const existing = await findRecording(tx, project.id, interviewId);
       if (!existing) throw new AppError('not_found');
-      if (existing.sha256 !== asset.sha256) throw new AppError('conflict');
-      return {
-        interviewId,
-        id: existing.mediaAssetId,
-        sizeBytes: existing.sizeBytes,
-        mimeType: existing.mimeType,
-      };
+      return replayRecording(interviewId, asset.sha256, existing);
     }
     await insertMediaAsset(tx, { ...asset, interviewId });
     await db.insert(transcripts).values({
@@ -56,6 +54,20 @@ export async function publishRecording(
     });
     return { interviewId, id: asset.id, sizeBytes: asset.sizeBytes, mimeType: asset.mimeType };
   });
+}
+
+function replayRecording(
+  interviewId: string,
+  sha256: string,
+  existing: NonNullable<Awaited<ReturnType<typeof findRecording>>>,
+) {
+  if (existing.sha256 !== sha256) throw new AppError('conflict');
+  return {
+    interviewId,
+    id: existing.mediaAssetId,
+    sizeBytes: existing.sizeBytes,
+    mimeType: existing.mimeType,
+  };
 }
 
 export async function recordingView(

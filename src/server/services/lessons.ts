@@ -26,6 +26,7 @@ import {
 } from '../retrieval/retrieval-snapshot';
 import { loadKnowledgeCards } from '../content/load-knowledge-cards';
 import {
+  projectForVersion,
   projectCurriculum,
   personalTopicArea,
   personalSkillUnavailable,
@@ -40,6 +41,7 @@ import type { LessonSequence, RouteNeighbor } from '../agents/tutor';
 import { prepareLesson } from '../pipelines/lesson';
 import type { ServiceContext } from './context';
 import { enqueueJob } from './jobs';
+import { routeRefreshStatus } from './project-refresh';
 import { reviewDetail } from './review-detail';
 
 import { materialHintSchema, type MaterialHint } from '../../lib/personal-materials';
@@ -49,6 +51,7 @@ export const lessonJobType = 'lesson.generate';
 const payload = z.strictObject({
   projectId: z.uuid(),
   source: lessonSourceSchema,
+  roleVersion: z.string().min(1).optional(),
   basis: z.string().length(64),
   sourceHash: z.string().length(64).optional(),
 });
@@ -148,6 +151,7 @@ async function findingInput(
     .map((e) => e.quote);
   if (!quotes.length) throw new AppError('not_found');
   return {
+    roleVersion: report.roleVersion,
     skillId: task.skillId,
     taskId: task.id,
     feedback: {
@@ -170,13 +174,16 @@ export async function resolveLesson(
   previousLessonId?: string | null,
   pinnedMaterials: MaterialHint[] | 'lookup' = 'lookup',
   pinnedSources?: PublicLessonSources,
+  pinnedVersion?: string,
 ) {
-  const project = await readProject(ctx, projectId);
-  if (!project) throw new AppError('not_found');
   const origin =
     source.kind === 'finding'
       ? await findingInput(ctx, projectId, source)
-      : { skillId: source.skillId, taskId: null, feedback: null };
+      : { skillId: source.skillId, taskId: null, feedback: null, roleVersion: pinnedVersion };
+  const project = origin.roleVersion
+    ? await projectForVersion(ctx, projectId, origin.roleVersion)
+    : await readProject(ctx, projectId);
+  if (!project) throw new AppError('not_found');
   const snapshot = project.intakeSnapshot ? snapshotSchema.parse(project.intakeSnapshot) : null;
   const curriculum =
     snapshot && projectCurriculum(snapshot.plan, snapshot.bank, project.id, project.materialTopics);
@@ -195,7 +202,12 @@ export async function resolveLesson(
     topic && !personal && inputVersion >= 4
       ? await lessonSequence(ctx, projectId, topics, index, previousLessonId)
       : undefined;
-  let goal = inputVersion >= 3 ? project.intakeGoal?.trim() : undefined;
+  let goal =
+    inputVersion >= 3
+      ? snapshot?.plan.revisionId
+        ? snapshot.plan.roleName
+        : project.intakeGoal?.trim()
+      : undefined;
   // Remove inline résumé and JD excerpts identified during intake from the learner's request.
   for (const excerpt of [snapshot?.plan.resumeExcerpt, snapshot?.plan.jdExcerpt]) {
     if (goal && excerpt) goal = goal.replaceAll(excerpt, '').trim();
@@ -311,17 +323,17 @@ export async function requestLesson(ctx: ServiceContext, projectId: string, sour
   source = lessonSourceSchema.parse(source);
   if (source.kind === 'skill' && (await personalSkillUnavailable(ctx, projectId, source.skillId)))
     throw new AppError('not_found');
-  const { basis, sourceHash, previousLessonId, candidates, publicCandidates } = await resolveLesson(
-    ctx,
-    projectId,
-    source,
-  );
+  if (source.kind === 'skill' && (await routeRefreshStatus(ctx, projectId)))
+    throw new AppError('conflict');
+  const { basis, sourceHash, previousLessonId, candidates, publicCandidates, roleVersion } =
+    await resolveLesson(ctx, projectId, source);
   const id = await enqueueJob(ctx, {
     type: lessonJobType,
     idempotencyKey: basis,
     payload: {
       projectId,
       source,
+      roleVersion,
       basis,
       ...(publicCandidates ? { version: 5, publicCandidates } : { version: 4 }),
       sourceHash,

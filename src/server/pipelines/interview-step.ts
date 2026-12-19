@@ -8,10 +8,25 @@ import {
   advanceInterview,
   type InterviewCall,
   type InterviewState,
+  type InterviewTopic,
 } from '../domain/interview-state';
 
 function callRef({ invocationId, attempt, promptRef }: InterviewCall): InterviewCall {
   return { invocationId, attempt, promptRef };
+}
+
+/** Use the criteria authored for the route task, even when it references a catalog skill. */
+export function interviewTopicCriteria(role: RoleConfig, topic: InterviewTopic) {
+  return role.criteria.filter(
+    (criterion) =>
+      !criterion.deprecated &&
+      topic.skillIds.includes(criterion.skillId) &&
+      (!topic.practice?.routeExercise ||
+        (/^\.(practice-)?check[1-9]\d*$/.test(
+          criterion.criterionId.slice(criterion.skillId.length),
+        ) &&
+          criterion.criterionId.startsWith(criterion.skillId))),
+  );
 }
 
 /** One checkpoint per step: a failed main-question call never repeats an accepted decision. */
@@ -40,11 +55,12 @@ export async function runInterviewStep(
   if (state.status === 'deciding' && state.followUpIndex >= state.maxFollowUps)
     return advanceInterview(state, { type: 'apply_limit' });
   const topic = state.plan[state.mainIndex]!;
+  const targeted = !!(topic.practice?.routeExercise || topic.practice?.personalSkillId);
   const materials: InterviewMaterials = {
     roleName: role.name,
     focus: topic.focus,
     ...(topic.practice &&
-      state.status === 'asking' && {
+      (state.status === 'asking' || targeted) && {
         practice: {
           approach: topic.practice.approach,
           routeExercise: topic.practice.routeExercise,
@@ -60,18 +76,25 @@ export async function runInterviewStep(
       question,
       answer,
     })),
-    criteria: role.criteria
-      .filter((c) => !c.deprecated && topic.skillIds.includes(c.skillId))
-      .map(({ criterionId, description }) => ({ criterionId, description })),
-    // A one-off route exercise has a narrower scope than the matched catalog skill.
-    templates:
-      topic.practice?.routeExercise && state.plan.length === 1
-        ? []
-        : role.questionTemplates
-            .filter((t) => !t.deprecated && t.skillIds.some((id) => topic.skillIds.includes(id)))
-            .slice(0, 3)
-            .map(({ questionTemplateId, prompt }) => ({ questionTemplateId, prompt })),
-    rules: role.followUpPolicy.rules,
+    criteria: interviewTopicCriteria(role, topic).map(({ criterionId, description }) => ({
+      criterionId,
+      description,
+    })),
+    // A route exercise has a narrower scope than the matched catalog skill.
+    templates: targeted
+      ? []
+      : role.questionTemplates
+          .filter((t) => !t.deprecated && t.skillIds.some((id) => topic.skillIds.includes(id)))
+          .slice(0, 3)
+          .map(({ questionTemplateId, prompt }) => ({ questionTemplateId, prompt })),
+    rules: targeted
+      ? [
+          {
+            when: '回答缺少关键依据或适用条件',
+            ask: '围绕本题练习目标和刚才的回答，请候选人解释一个会改变判断的条件。',
+          },
+        ]
+      : role.followUpPolicy.rules,
     ...(hints?.length &&
       state.status === 'asking' && { personalAngles: hints.map((h) => h.focus) }),
   };

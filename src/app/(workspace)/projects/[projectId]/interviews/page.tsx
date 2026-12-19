@@ -14,9 +14,11 @@ import { projectIdSchema } from '@/lib/project-documents';
 import { recordingPath } from '@/lib/recordings';
 import { requireOwner } from '@/server/next/auth';
 import { getInterviewSettings } from '@/server/services/account';
-import { listInterviews } from '@/server/services/interviews';
+import { interviewCapacity, listInterviews } from '@/server/services/interviews';
+import { routeRefreshStatus } from '@/server/services/project-refresh';
 import { activeInterview } from '@/server/services/project-next-step';
 import { projectOverview } from '@/server/services/projects';
+import { retryPreparationIntake } from '../../intake-actions';
 
 export default async function ProjectInterviewsPage({
   params,
@@ -40,6 +42,9 @@ export default async function ProjectInterviewsPage({
   }
 
   const planning = overview.project.intakeGoal !== null && !overview.project.intakeSnapshot;
+  const refresh = planning ? null : await routeRefreshStatus(ctx, projectId);
+  const availableTopics = planning || refresh ? 0 : await interviewCapacity(ctx, projectId);
+  const refreshFailed = refresh?.status === 'failed' || refresh?.status === 'cancelled';
   const active = activeInterview(
     interviews.filter((session) => session.source === 'mock' && !session.guidedPractice),
   );
@@ -52,10 +57,24 @@ export default async function ProjectInterviewsPage({
           <div className="grid gap-2">
             <h2 className="text-title flex items-center gap-2 font-semibold">
               <Mic aria-hidden className="text-primary-soft-foreground size-5" />
-              {active ? '有一场面试尚未结束' : '开始一场模拟面试'}
+              {active
+                ? active.earlierRoute || refresh
+                  ? '上次面试沿用原资料'
+                  : '有一场面试尚未结束'
+                : '开始一场模拟面试'}
             </h2>
             {planning && (
               <p className="text-meta text-muted-foreground">准备路线生成后即可开始。</p>
+            )}
+            {refresh && (
+              <p className="text-meta text-muted-foreground" role="status">
+                {refreshFailed
+                  ? '准备路线更新失败。重试后即可开始新面试。'
+                  : '正在按新资料更新准备路线。'}
+              </p>
+            )}
+            {!planning && !refresh && availableTopics === 0 && (
+              <p className="text-meta text-muted-foreground">准备好考点后即可开始。</p>
             )}
           </div>
           <div className="flex flex-wrap items-center gap-2 empty:hidden">
@@ -67,19 +86,27 @@ export default async function ProjectInterviewsPage({
                 </Link>
               </Button>
             )}
-            {planning && (
+            {(planning || refresh || availableTopics === 0) && (
               <Button asChild variant="soft">
-                <Link href={'/projects/' + projectId}>查看准备进度</Link>
+                <Link href={'/projects/' + projectId}>查看面试准备</Link>
               </Button>
+            )}
+            {refreshFailed && (
+              <form action={retryPreparationIntake.bind(null, projectId)}>
+                <Button type="submit" variant="soft">
+                  重试更新
+                </Button>
+              </form>
             )}
           </div>
           <div className="grid gap-3">
             <h3 className="sr-only">面试设置</h3>
             <InterviewSettingsForm
               initial={settings}
+              availableTopics={availableTopics}
               action={saveSettings}
               start={
-                planning
+                availableTopics === 0
                   ? undefined
                   : {
                       action: begin.bind(null, projectId, randomUUID()),
@@ -97,9 +124,11 @@ export default async function ProjectInterviewsPage({
           </h2>
           <p className="text-meta text-muted-foreground">上传已有录音，校对转写后生成复盘。</p>
           <div className="flex flex-wrap gap-2">
-            <Button asChild variant="soft">
-              <Link href={recordingPath(projectId, 'new')}>上传录音</Link>
-            </Button>
+            {!planning && !refresh && (
+              <Button asChild variant="soft">
+                <Link href={recordingPath(projectId, 'new')}>上传录音</Link>
+              </Button>
+            )}
             <Button asChild variant="ghost">
               <Link href={'/projects/' + projectId + '/history?kind=recordings'}>查看录音记录</Link>
             </Button>

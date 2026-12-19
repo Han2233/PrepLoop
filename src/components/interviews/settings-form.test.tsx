@@ -22,3 +22,24 @@ it('requires saving a change to either setting before starting', () => {
   expect(hasUnsavedInterviewSettings({ ...initial, mainQuestionCount: 1 }, initial)).toBe(true);
   expect(hasUnsavedInterviewSettings({ ...initial, maxFollowUps: 0 }, initial)).toBe(true);
 });
+
+it('shows the available questions for this interview without changing the saved preference', () => {
+  const html = renderToStaticMarkup(
+    <InterviewSettingsForm
+      initial={{ ...initial, mainQuestionCount: 10 }}
+      availableTopics={6}
+      action={async () => ({})}
+      start={{ label: '开始面试', action: async () => {} }}
+    />,
+  );
+  expect(html).toContain('本场 6 道主问题 · 每题最多追问 2 次 · 约 18–30 分钟');
+  expect(html).toContain('<option value="10" selected="">10 道</option>');
+});
+
+it('shows the settings but withholds the start action when no topics are ready', () => {
+  const html = renderToStaticMarkup(
+    <InterviewSettingsForm initial={initial} availableTopics={0} action={async () => ({})} />,
+  );
+  expect(html).not.toContain('0 道主问题');
+  expect(html).not.toContain('开始面试');
+});

@@ -65,6 +65,7 @@ export async function appendDocument(
   id: string,
   text: string,
   source?: DocumentSource,
+  onCreated?: (tx: ServiceContext, projectId: string) => Promise<void>,
 ) {
   const { db, ownerId } = ctx;
   return db.transaction(async (tx) => {
@@ -124,6 +125,7 @@ export async function appendDocument(
       .update(projects)
       .set(kind === 'resume' ? { currentResumeId: id } : { currentJdId: id })
       .where(projectScope(ownerId, projectId));
+    await onCreated?.({ db: tx, ownerId }, projectId);
     return { id, created: true };
   });
 }

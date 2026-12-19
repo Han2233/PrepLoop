@@ -29,6 +29,7 @@ import { interviewIds, questionLabel } from '@/lib/interviews';
 import { reviewPath } from '@/lib/review-detail';
 import { requireOwner } from '@/server/next/auth';
 import { interviewView } from '@/server/services/interviews';
+import { routeRefreshStatus } from '@/server/services/project-refresh';
 
 export default async function InterviewPage({
   params,
@@ -40,6 +41,7 @@ export default async function InterviewPage({
   const view = await interviewView(ctx, projectId, id);
   if (!view) notFound();
   const { ended, turns } = view;
+  const refresh = ended && view.assistedPractice ? await routeRefreshStatus(ctx, projectId) : null;
   const current = turns.at(-1);
   const count = turns.filter((t) => t.answer !== null).length;
   // This question's exchange so far, without numbers: earlier turns of the same main question.
@@ -88,9 +90,14 @@ export default async function InterviewPage({
                         : '回答已保存 · 复盘排队中，可以离开。'
                       : '本场未作答。你可以回到项目重新开始。'}
             </p>
-            {view.assistedPractice && (
-              <QuickPractice projectId={projectId} label="再独立练一题" primary />
-            )}
+            {view.assistedPractice &&
+              (refresh ? (
+                <Button asChild variant="soft" className="justify-self-start">
+                  <Link href={'/projects/' + projectId}>查看路线更新</Link>
+                </Button>
+              ) : (
+                <QuickPractice projectId={projectId} label="再独立练一题" primary />
+              ))}
             {comparison && (
               <Button asChild className="justify-self-start">
                 <Link href={comparisonPath(projectId, comparison.qaItemId, comparison.reviewId)}>

@@ -7,6 +7,9 @@ import { getLessonPracticePreference, getNarrationSettings } from '@/server/serv
 import { narrationRates } from '@/lib/narration';
 import { LessonContent, LessonGenerationStatus } from './workspace-view';
 import { QueueNote } from '@/app/(workspace)/queue-note';
+import { projectRoute } from '@/server/services/project-role';
+import { routeRefreshStatus } from '@/server/services/project-refresh';
+import { projectOverview } from '@/server/services/projects';
 
 export default async function LessonPage({
   params,
@@ -22,6 +25,15 @@ export default async function LessonPage({
     getNarrationSettings(ctx),
   ]);
   if (!view) notFound();
+  const [refresh, overview] =
+    view.kind === 'ready'
+      ? await Promise.all([routeRefreshStatus(ctx, projectId), projectOverview(ctx, projectId)])
+      : [null, null];
+  const route = overview && projectRoute(overview.project);
+  const practiceAvailable =
+    view.kind === 'ready' &&
+    !refresh &&
+    (!route || route.some((area) => area.skills.some((s) => s.skillId === view.course.skillId)));
   const query = await searchParams;
   const retake =
     view.kind === 'ready' &&
@@ -40,6 +52,7 @@ export default async function LessonPage({
       projectId={projectId}
       lessonId={lessonId}
       practiceEnabled={practiceEnabled}
+      practiceAvailable={practiceAvailable}
       narrationRate={narrationRates[narration.speed]}
       selected={query.step}
       practiceAnswer={query.answer}

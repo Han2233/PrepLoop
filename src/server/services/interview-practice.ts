@@ -1,3 +1,4 @@
+import type { RoleConfig } from '../content/role-config';
 import { plannerPrompt } from '../agents/planner/prompts';
 import {
   activeInterviewMaterialItems,
@@ -19,14 +20,59 @@ import type { ServiceContext } from './context';
 import {
   personalTopicArea,
   projectCurriculum,
+  projectRoute,
   roleForProject,
   snapshotSchema,
 } from './project-role';
 
 type Project = NonNullable<Awaited<ReturnType<typeof readProject>>>;
 
+/** Scope newly planned exercises to the route while retaining the original role version. */
+export function interviewRouteRole(
+  project: Project,
+  role: RoleConfig,
+  selected: Project['materialTopics'] = [],
+): RoleConfig {
+  const route = projectRoute({ ...project, materialTopics: selected });
+  if (!route) return role;
+  const eligible = new Set(
+    role.skills.flatMap((area) =>
+      area.topics.filter((topic) => !topic.deprecated).map((topic) => topic.skillId),
+    ),
+  );
+  return {
+    ...role,
+    skills: route
+      .map((area, index) => ({
+        areaId: 'practice' + (index + 1),
+        title: area.title,
+        topics: area.skills.filter((skill) => eligible.has(skill.skillId)),
+      }))
+      .filter((area) => area.topics.length),
+  };
+}
+
+export async function interviewPool(ctx: ServiceContext, project: Project) {
+  const active = new Map(
+    (
+      await activeInterviewMaterialItems(
+        ctx,
+        project.id,
+        project.materialTopics.map((t) => t.itemId),
+      )
+    ).map((item) => [item.itemId, item]),
+  );
+  const selected = project.materialTopics.flatMap((hint) => {
+    const item = active.get(hint.itemId);
+    return item ? [{ ...hint, focus: item.focus }] : [];
+  });
+  const role = interviewRouteRole(project, await roleForProject(project, selected), selected);
+  const skills = role.skills.flatMap((area) => area.topics.filter((topic) => !topic.deprecated));
+  return { role, selected, skills, eligibleCount: new Set(skills.map((s) => s.skillId)).size };
+}
+
 export async function prepareInterviewPractice(ctx: ServiceContext, project: Project) {
-  const role = await roleForProject(project);
+  const { role, selected, skills, eligibleCount } = await interviewPool(ctx, project);
   const basis =
     project.currentResumeId && project.currentJdId
       ? {
@@ -37,7 +83,7 @@ export async function prepareInterviewPractice(ctx: ServiceContext, project: Pro
           promptVersion: plannerPrompt.version,
         }
       : null;
-  const skills = role.skills.flatMap((area) => area.topics.filter((topic) => !topic.deprecated));
+
   const [history, observations, list] = await Promise.all([
     recentMockInterviews(ctx, project.id),
     readSkillObservations(
@@ -87,7 +133,11 @@ export async function prepareInterviewPractice(ctx: ServiceContext, project: Pro
   }
 
   const snapshot = project.intakeSnapshot ? snapshotSchema.parse(project.intakeSnapshot) : null;
-  const areas = snapshot ? projectCurriculum(snapshot.plan, snapshot.bank, project.id).areas : [];
+  const areas = snapshot
+    ? projectCurriculum(snapshot.plan, snapshot.bank, project.id, selected).areas
+    : selected.length
+      ? [personalTopicArea(role.roleId, selected)]
+      : [];
   const routeAreas = new Map(
     areas.flatMap((area) => area.topics.map((topic) => [topic.skillId, area.areaId] as const)),
   );
@@ -95,7 +145,7 @@ export async function prepareInterviewPractice(ctx: ServiceContext, project: Pro
     area.topics.map((topic, index) => ({
       skillId: topic.skillId,
       skillTitle: topic.title,
-      routeExercise: topic.exercise,
+      ...(area.areaId === 'personal' ? { personal: true } : { routeExercise: topic.exercise }),
       priority: index === 0 ? ('high' as const) : ('medium' as const),
     })),
   );
@@ -113,42 +163,46 @@ export async function prepareInterviewPractice(ctx: ServiceContext, project: Pro
       ...item,
       priority: current.find((c) => c.skillId === item.skillId)?.priority ?? item.priority,
     })),
-    ...current.filter((item) => !route.some(({ skillId }) => skillId === item.skillId)),
+    ...(!snapshot
+      ? current.filter((item) => !route.some(({ skillId }) => skillId === item.skillId))
+      : []),
   ];
-  return { role, skills, checklist, record, routeAreas };
+  return {
+    role,
+    skills,
+    checklist,
+    record,
+    routeAreas,
+    eligibleCount,
+  };
 }
 
-export async function chooseInterviewPracticeTopic(
-  ctx: ServiceContext,
-  project: Project,
+export function chooseInterviewPracticeTopic(
   selection: Awaited<ReturnType<typeof prepareInterviewPractice>>,
   skillId: string,
 ) {
   const skill = selection.skills.find((candidate) => candidate.skillId === skillId);
-  if (skill) {
-    const target = selection.checklist.find((item) => item.skillId === skillId);
-    return practiceTopic(
-      { skillId, title: target?.skillTitle ?? skill.title, routeExercise: target?.routeExercise },
-      selection.record.get(skillId),
-    );
-  }
-
-  const index = personalTopicArea(selection.role.roleId, project.materialTopics).topics.findIndex(
-    (topic) => topic.skillId === skillId,
+  if (!skill) throw new AppError('not_found');
+  const target = selection.checklist.find((item) => item.skillId === skillId);
+  return practiceTopic(
+    { skillId, title: target?.skillTitle ?? skill.title, routeExercise: target?.routeExercise },
+    selection.record.get(skillId),
+    target?.personal,
   );
-  const hint = project.materialTopics[index];
-  if (!hint) throw new AppError('not_found');
-  const [active] = await activeInterviewMaterialItems(ctx, project.id, [hint.itemId]);
-  if (!active) throw new AppError('not_found');
-  return practiceTopic({ skillId, title: active.focus }, selection.record.get(skillId), true);
 }
 
 export async function recommendInterviewPractice(ctx: ServiceContext, projectId: string) {
   const project = await readProject(ctx, projectId);
   if (!project || (project.intakeGoal !== null && !project.intakeSnapshot)) return null;
   const { role, checklist, record, routeAreas } = await prepareInterviewPractice(ctx, project);
-  const next = recommendPracticeTopic(role, checklist, record, routeAreas);
-  const skillId = next?.skillIds[0];
+  const next = recommendPracticeTopic(
+    role,
+    !project.intakeSnapshot ? checklist.filter((item) => !item.personal) : checklist,
+    record,
+    routeAreas,
+  );
+  if (!next) return null;
+  const skillId = next.practice?.personalSkillId ?? next.skillIds[0];
   if (!skillId) return null;
   const progress = record.get(skillId);
   const reason =

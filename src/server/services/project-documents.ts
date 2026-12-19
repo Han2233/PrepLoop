@@ -14,6 +14,7 @@ import {
   readDocument,
   type DocumentSource,
 } from '../db/repositories/project-documents';
+import { queueRouteRefresh } from './project-refresh';
 import { readProject } from '../db/repositories/projects';
 import { getEnv } from '../env';
 import { AppError } from '../errors';
@@ -52,12 +53,13 @@ export async function saveProjectDocument(
   documentKindSchema.parse(kind);
   if (!(await readProject(ctx, projectId))) throw new AppError('project_not_found');
   const data = documentInputSchema.parse(input);
-  if (data.mode === 'text') return appendDocument(ctx, projectId, kind, id, data.text);
+  if (data.mode === 'text')
+    return appendDocument(ctx, projectId, kind, id, data.text, undefined, queueRouteRefresh);
   const { text, source } = await stageDocumentFile(ctx, projectId, data.file, storage);
   const { id: assetId, storageKey } = source;
   let result;
   try {
-    result = await appendDocument(ctx, projectId, kind, id, text, source);
+    result = await appendDocument(ctx, projectId, kind, id, text, source, queueRouteRefresh);
   } catch (error) {
     // A connection can drop after COMMIT. Keep the bytes if their metadata was published.
     if (await findMediaAsset(ctx, assetId)) return { id, created: true };

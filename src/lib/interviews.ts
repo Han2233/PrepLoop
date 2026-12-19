@@ -36,6 +36,13 @@ export const interviewSettingsFormSchema = z
   .pipe(interviewSettingsSchema);
 export type SettingsResult = { saved?: InterviewSettings; error?: string };
 
+export function limitInterviewSettings(settings: InterviewSettings, availableTopics: number) {
+  return {
+    ...settings,
+    mainQuestionCount: Math.min(settings.mainQuestionCount, availableTopics),
+  };
+}
+
 /** Planning estimate only: 3 minutes per main answer, plus up to 1 minute per follow-up. */
 export function interviewPreview({
   mainQuestionCount: count,

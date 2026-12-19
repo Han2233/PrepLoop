@@ -98,6 +98,7 @@ const session = {
   startedAt: new Date(100),
   endedAt: new Date(300),
   focus: null,
+  earlierRoute: false,
   guidedPractice: false,
   assistedPractice: false,
   reviewStatus: null,

@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, it, vi } from 'vitest';
 import { projectCurriculum, snapshotSchema } from '@/server/services/project-role';
-import { GeneratedRoute, TopicDetails } from './intake-route';
+import { GeneratedRoute, Planning, TopicDetails } from './intake-route';
 
 vi.mock('../intake-actions', () => ({ retryPreparationIntake: vi.fn() }));
 
@@ -61,4 +61,20 @@ it('keeps the assessment criteria behind a closed disclosure for the selected sk
   expect(html).toContain(topic.criteria[0]);
   expect(html).not.toMatch(/<details[^>]* open/);
   expect(html).toContain('/projects/project/skills?skill=open.practice1.topic1#skill-record');
+});
+
+it('keeps simulation, review and history accessible when the updated route needs a retry', () => {
+  const html = renderToStaticMarkup(
+    <Planning
+      id="project"
+      goal=""
+      job={{ id: 'job', status: 'failed', lastError: null }}
+      updating
+    />,
+  );
+  expect(html).toContain('重试更新');
+  expect(html).toContain('href="/projects/project/interviews"');
+  expect(html).toContain('href="/projects/project/reviews"');
+  expect(html).toContain('href="/projects/project/history"');
+  expect(html).not.toContain('开始面试');
 });

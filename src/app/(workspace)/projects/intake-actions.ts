@@ -55,5 +55,5 @@ export async function setPreparationKey(
 }
 export async function retryPreparationIntake(id: string) {
   await retryIntake(await requireOwner(), id);
-  revalidatePath('/projects/' + id);
+  revalidatePath('/projects/' + id, 'layout');
 }

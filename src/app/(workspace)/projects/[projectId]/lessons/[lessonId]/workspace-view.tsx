@@ -148,6 +148,7 @@ export async function LessonContent({
   explain,
   practiceAnswer,
   practiceEnabled,
+  practiceAvailable = true,
   narrationRate = 1,
   view,
   retake,
@@ -156,6 +157,7 @@ export async function LessonContent({
   explain: boolean;
   practiceAnswer?: string | string[];
   practiceEnabled: boolean;
+  practiceAvailable?: boolean;
   narrationRate?: number;
   view: Extract<Workspace, { kind: 'ready' }>;
   retake?: { reviewId: string; qaItemId: string };
@@ -214,6 +216,10 @@ export async function LessonContent({
             <p className="text-meta text-muted-foreground">
               这份资料当前未在本项目启用，你仍然可以回看短课。
             </p>
+          ) : !practiceAvailable ? (
+            <Button asChild variant="secondary" size="sm">
+              <Link href={'/projects/' + projectId}>查看当前准备路线</Link>
+            </Button>
           ) : (
             <>
               <QuickPractice

@@ -246,13 +246,17 @@ export function createReviewHandler(generate?: typeof generateStructured): JobHa
     if (key !== current) throw new JobFailure('review_version_changed', false);
     const { resumeId, jdId } = archive.interview;
     const [role, resume, jd] = await Promise.all([
-      readProjectRole(ctx, projectId),
+      readProjectRole(ctx, projectId, roleConfigVersion),
       resumeId ? readDocument(ctx, projectId, 'resume', resumeId) : null,
       jdId ? readDocument(ctx, projectId, 'job_description', jdId) : null,
     ]);
     if ((resumeId && !resume) || (jdId && !jd))
       throw new JobFailure('review_source_missing', false);
-    if (role.version !== roleConfigVersion || role.rubricVersion !== rubricVersion)
+    if (
+      role.roleId !== roleId ||
+      role.version !== roleConfigVersion ||
+      role.rubricVersion !== rubricVersion
+    )
       throw new JobFailure('review_version_changed', false);
     const report = await ctx.db.transaction(async (db) => {
       const row = await reserveReview(

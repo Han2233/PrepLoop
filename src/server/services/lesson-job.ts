@@ -32,6 +32,7 @@ export function createLessonHandler(generate?: typeof generateStructured): JobHa
         'previousLessonId' in parsed.data ? parsed.data.previousLessonId : undefined,
         'materialCandidates' in parsed.data ? (parsed.data.materialCandidates ?? []) : [],
         parsed.data.version === 5 ? parsed.data.publicCandidates : undefined,
+        parsed.data.roleVersion,
       );
       const inputsMatch = parsed.data.sourceHash
         ? resolved.sourceHash === parsed.data.sourceHash

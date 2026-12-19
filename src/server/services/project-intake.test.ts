@@ -261,6 +261,10 @@ databaseTest(
     });
     expect(await readProject({ db, ownerId: outsider!.id }, emptyId)).toBeUndefined();
 
+    const refreshed = await plan(emptyId, draft(null, null));
+    expect(refreshed.roleConfigVersion).not.toBe(empty.roleConfigVersion);
+    expect(refreshed.currentResumeId).toBe(filled.currentResumeId);
+
     // Excerpts are saved as versions the learner is asked to check for completeness.
     const savedId = randomUUID();
     const saved = await plan(savedId, draft(resume, jd));

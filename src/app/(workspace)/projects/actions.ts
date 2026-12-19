@@ -117,7 +117,6 @@ export async function saveDocument(
   const home = '/projects/' + projectId;
   const path = home + '/documents/' + parsedKind.data;
   revalidatePath('/projects');
-  revalidatePath(home);
-  revalidatePath(path);
+  revalidatePath(home, 'layout');
   redirect(path + '?version=' + id);
 }

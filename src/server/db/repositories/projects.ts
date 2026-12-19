@@ -1,6 +1,6 @@
 import { and, desc, eq, isNull, sql } from 'drizzle-orm';
 import type { ServiceContext } from '../../services/context';
-import { projects } from '../schema';
+import { projects, projectRouteVersions } from '../schema';
 
 const listFields = {
   id: projects.id,
@@ -32,8 +32,12 @@ export function projectScope(ownerId: string, projectId: string) {
   );
 }
 
-export async function readProject({ db, ownerId }: ServiceContext, projectId: string) {
-  const [project] = await db
+export async function readProject(
+  { db, ownerId }: ServiceContext,
+  projectId: string,
+  lock = false,
+) {
+  const query = db
     .select({
       ...listFields,
       intakeGoal: projects.intakeGoal,
@@ -43,6 +47,7 @@ export async function readProject({ db, ownerId }: ServiceContext, projectId: st
     })
     .from(projects)
     .where(projectScope(ownerId, projectId));
+  const [project] = await (lock ? query.for('update') : query);
   return project;
 }
 
@@ -59,4 +64,37 @@ export async function insertProject(
     .onConflictDoNothing({ target: projects.id })
     .returning({ id: projects.id });
   return newProject;
+}
+
+export async function archiveProjectRoute(
+  { db, ownerId }: ServiceContext,
+  project: NonNullable<Awaited<ReturnType<typeof readProject>>>,
+) {
+  if (!project.intakeSnapshot) return;
+  await db.insert(projectRouteVersions).values({
+    ownerId,
+    projectId: project.id,
+    roleConfigVersion: project.roleConfigVersion,
+    intakeSnapshot: project.intakeSnapshot,
+    materialTopics: project.materialTopics,
+  });
+}
+
+export async function archivedProjectRoute(
+  { db, ownerId }: ServiceContext,
+  projectId: string,
+  roleVersion: string,
+) {
+  const versions = projectRouteVersions;
+  const [row] = await db
+    .select({ intakeSnapshot: versions.intakeSnapshot, materialTopics: versions.materialTopics })
+    .from(versions)
+    .where(
+      and(
+        eq(versions.ownerId, ownerId),
+        eq(versions.projectId, projectId),
+        eq(versions.roleConfigVersion, roleVersion),
+      ),
+    );
+  return row;
 }

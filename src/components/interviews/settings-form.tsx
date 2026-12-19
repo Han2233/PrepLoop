@@ -5,6 +5,7 @@ import { Mic } from 'lucide-react';
 import { SubmitButton } from '@/components/common/submit-button';
 import {
   interviewPreview,
+  limitInterviewSettings,
   mainQuestionRange,
   followUpRange,
   type InterviewSettings,
@@ -27,15 +28,19 @@ export function InterviewSettingsForm({
   initial,
   action,
   start,
+  availableTopics,
 }: {
   initial: InterviewSettings;
   action: (previous: SettingsResult, form: FormData) => Promise<SettingsResult>;
   start?: { action: () => Promise<void>; label: string; secondary?: boolean };
+  availableTopics?: number;
 }) {
   const [values, setValues] = useState(initial);
   const [result, submit, pending] = useActionState(action, {});
   const dirty = hasUnsavedInterviewSettings(values, result.saved ?? initial);
   const saved = !!result.saved && !dirty;
+  const preview =
+    availableTopics === undefined ? values : limitInterviewSettings(values, availableTopics);
   return (
     <div className="grid gap-4">
       <form action={submit} className="@container grid gap-4">
@@ -62,10 +67,15 @@ export function InterviewSettingsForm({
             </label>
           ))}
         </div>
-        <p aria-live="polite" className="text-meta text-muted-foreground">
-          {interviewPreview(values)}
-          {!start && '。按主问题 3 分钟、追问 1 分钟估算，不限时。'}
-        </p>
+        {preview.mainQuestionCount > 0 && (
+          <p aria-live="polite" className="text-meta text-muted-foreground">
+            {availableTopics !== undefined && '本场 '}
+            {interviewPreview(preview)}
+            {preview.mainQuestionCount < values.mainQuestionCount
+              ? '。按本项目已备好的考点出题，保留你的设置。'
+              : !start && '。按主问题 3 分钟、追问 1 分钟估算，不限时。'}
+          </p>
+        )}
         {(!start || dirty || pending || saved || result.error) && (
           <div className="flex flex-wrap items-center gap-3">
             {(!start || dirty || pending) && (

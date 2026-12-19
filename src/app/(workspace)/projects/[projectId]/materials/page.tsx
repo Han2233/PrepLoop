@@ -35,7 +35,7 @@ export default async function ProjectMaterialsPage({
         <Card className="grid gap-3">
           <h2 className="text-title flex items-center gap-2 font-semibold">
             <Target aria-hidden className="text-primary size-5" />
-            准备目标
+            最初的准备目标
           </h2>
           <p className="text-body wrap-anywhere whitespace-pre-wrap">
             {project.intakeGoal || '尚未填写准备目标'}

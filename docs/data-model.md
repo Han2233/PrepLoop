@@ -29,7 +29,8 @@
 | `accounts` | `id`, `owner_id`, `provider_id`, `account_id`, `password_hash?`, 凭据字段、时间戳 | Better Auth 的认证凭据。`(provider_id, account_id)` 唯一，邮箱密码方式保存密码哈希。 |
 | `sessions` | `id`, `owner_id`, `token`, `expires_at`, `ip_address?`, `user_agent?`, 时间戳 | `token` 唯一。认证库验证会话后，服务端使用它所属用户的 UUID。退出时撤销当前会话。 |
 | `verifications` | `id`, `identifier`, `value`, `expires_at`, 时间戳 | 认证库内部的临时验证记录，按 `identifier` 检索，可在用户建立前产生。 |
-| `projects` | `id`, `owner_id`, `title`, `role_id`, `role_config_version`, `current_resume_id?`, `current_jd_id?`, `archived_at?`, 时间戳 | 岗位配置版本由服务端从岗位目录读取。对话式项目另存 intake_goal、role_label、intake_snapshot。快照生成后固定，含本次路线、匹配的岗位配置副本、模型和 PromptRef。新路线的 model、promptRef 归属独立规划，matching 的 model、promptRef 记录后置的岗位与技能匹配。旧快照允许缺少 matching。旧项目这三列为空。两个当前版本指针各自指向本项目的一份资料，早期项目的指针初始为空。 |
+| `projects` | `id`, `owner_id`, `title`, `role_id`, `role_config_version`, `current_resume_id?`, `current_jd_id?`, `archived_at?`, 时间戳 | 岗位配置版本由服务端从岗位目录读取。对话式项目另存 intake_goal、role_label、intake_snapshot。当前快照按版本发布，含本次路线、匹配的岗位配置副本、模型和 PromptRef。新路线的 model、promptRef 归属独立规划，matching 的 model、promptRef 记录后置的岗位与技能匹配。旧快照允许缺少 matching。旧项目这三列为空。两个当前版本指针各自指向本项目的一份资料，早期项目的指针初始为空。 |
+| `project_route_versions` | `id`, `owner_id`, `project_id`, `role_config_version`, `intake_snapshot`, `material_topics`, `created_at` | 追加保存被替换的准备路线和当时的手选考点。账户、项目和配置版本联合唯一。与发布新版共用事务。旧面试、复盘和复测依照原配置版本回读，资料版本仍由场次及报告保存。 |
 | `project_documents` | `id`, `owner_id`, `project_id`, `kind`（`resume` / `job_description`）, `version_no`, `text`, `source_asset_id?`, `source_name?`, `created_at` | 每个项目的两类资料分别从 1 编号。上传版本同时保存提取的正文、原文件引用和文件名，粘贴版本只保存正文。 |
 
 保存资料时，事务锁定所属项目行，追加新版本、登记上传原件并移动对应的当前指针。唯一约束覆盖所属用户、项目、资料种类和版本号。指针和原文件引用通过复合外键核对所属用户和项目。同一表单重试会复用已保存的版本。项目主页仅查询当前版本摘要，历史正文按所属用户、项目、种类和版本 ID 查询。

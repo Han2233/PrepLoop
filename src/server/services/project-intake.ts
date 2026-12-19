@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { z } from 'zod';
+import { projectPlanVersion } from '../../lib/config-version';
 import {
   documentTextSchema,
   projectIdSchema,
@@ -12,7 +13,12 @@ import { matchIntake } from '../agents/planner/intake-match';
 import type { generateStructured } from '../ai';
 import { listRoleIds, loadRoleConfig } from '../content/load-role-config';
 import { findJobByKey, retryFailedJob } from '../db/repositories/jobs';
-import { readProject, insertProject, projectScope } from '../db/repositories/projects';
+import {
+  archiveProjectRoute,
+  readProject,
+  insertProject,
+  projectScope,
+} from '../db/repositories/projects';
 import { appendDocument, readDocument } from '../db/repositories/project-documents';
 import { and, eq, sql } from 'drizzle-orm';
 import type { FileStorage } from '../storage/file-storage';
@@ -20,7 +26,7 @@ import { projects, jobs } from '../db/schema';
 import { AppError } from '../errors';
 import type { JobHandler } from '../jobs/worker';
 import { JobFailure } from '../jobs/types';
-import { bankSnapshot, projectCurriculum, snapshotSchema } from './project-role';
+import { bankSnapshot, projectCurriculum, reviseIntakePlan, snapshotSchema } from './project-role';
 import { requestPreparation } from './prep-checklists';
 import { enqueueJob } from './jobs';
 import { requireAccountModelAccess } from './deepseek-keys';
@@ -31,7 +37,8 @@ import { LocalFileStorage } from '../storage/local-file-storage';
 import type { ServiceContext } from './context';
 import { goalRemainder, intakeDocumentStatus } from '../domain/intake-documents';
 
-export const intakeJobType = 'project.intake';
+import { intakeJobType, routeRefreshStatus } from './project-refresh';
+export { intakeJobType };
 const attachment = documentInputSchema.options[1].shape.file;
 export const intakeInputSchema = z
   .strictObject({
@@ -46,6 +53,7 @@ export const intakeInputSchema = z
   );
 const payloadSchema = z.strictObject({
   requestHash: z.string().optional(),
+  refresh: z.literal(true).optional(),
   projectId: projectIdSchema,
   resumeId: z.uuid().nullable(),
   jdId: z.uuid().nullable(),
@@ -123,8 +131,8 @@ export async function beginIntake(
     throw error;
   }
 }
-export const intakeStatus = (ctx: ServiceContext, id: string) =>
-  findJobByKey(ctx, intakeJobType, id);
+export const intakeStatus = async (ctx: ServiceContext, id: string) =>
+  (await routeRefreshStatus(ctx, id)) ?? findJobByKey(ctx, intakeJobType, id);
 
 type IntakeProject = Pick<
   NonNullable<Awaited<ReturnType<typeof readProject>>>,
@@ -167,12 +175,32 @@ const draftCheckpoint = z.strictObject({
 
 export function createIntakeHandler(generate?: typeof generateStructured): JobHandler {
   return async ({ ctx, job, signal, checkpoint }) => {
-    const { projectId, resumeId, jdId } = payloadSchema.parse(job.payload);
+    const { projectId, resumeId, jdId, refresh } = payloadSchema.parse(job.payload);
     const project = await readProject(ctx, projectId);
     if (!project || project.intakeGoal === null) throw new JobFailure('intake_missing', false);
     const saved = { step: 'saved', state: { projectId } };
     const done = { ...saved, status: 'succeeded' as const };
-    if (project.intakeSnapshot) return done;
+    const obsolete = (current: NonNullable<typeof project>) =>
+      current.currentResumeId !== resumeId ||
+      current.currentJdId !== jdId ||
+      (refresh
+        ? current.roleConfigVersion === projectPlanVersion(job.id)
+        : !!current.intakeSnapshot);
+    if (obsolete(project)) return done;
+    // A replacement JD defines a new target. Never feed pasted documents back as
+    // applicant facts after they were replaced. Without a JD keep the user's short goal.
+    const original = project.intakeSnapshot
+      ? snapshotSchema.parse(project.intakeSnapshot).plan
+      : null;
+    const goal = refresh
+      ? jdId
+        ? ''
+        : goalRemainder(project.intakeGoal, [
+            original?.jdExcerpt ?? null,
+            original?.resumeExcerpt ?? null,
+          ])
+      : project.intakeGoal;
+
     const callContext = { ...ctx, related: { type: 'project', id: projectId } };
     async function planRoute(goal: string) {
       await checkpoint({ step: 'planning', state: {} });
@@ -195,17 +223,15 @@ export function createIntakeHandler(generate?: typeof generateStructured): JobHa
       return state;
     }
     const locked =
-      job.step === 'matching'
-        ? draftCheckpoint.parse(job.state)
-        : await planRoute(project.intakeGoal);
+      job.step === 'matching' ? draftCheckpoint.parse(job.state) : await planRoute(goal);
     const roles = await Promise.all((await listRoleIds()).map((id) => loadRoleConfig(id)));
-    const { plan, bank, model, promptRef } = await matchIntake(
-      locked.draft,
-      roles,
-      callContext,
-      signal,
-      generate,
-    );
+    const {
+      plan: draft,
+      bank,
+      model,
+      promptRef,
+    } = await matchIntake(locked.draft, roles, callContext, signal, generate);
+    const plan = refresh ? reviseIntakePlan(draft, project, job.id) : draft;
     const snapshot = {
       plan,
       bank: bank ? bankSnapshot(bank) : null,
@@ -217,11 +243,26 @@ export function createIntakeHandler(generate?: typeof generateStructured): JobHa
     const { role } = projectCurriculum(plan, bank, projectId);
     await ctx.db.transaction(async (db) => {
       const tx = { ...ctx, db };
+      const lockedProject = await readProject(tx, projectId, true);
+      if (!lockedProject) throw new JobFailure('intake_missing', false);
+      if (obsolete(lockedProject)) return;
       await checkpoint(saved, db);
+      if (refresh) await archiveProjectRoute(tx, lockedProject);
+      // Keep explicit electives on a routine edit. A different target with no common
+      // topics starts with a clean selection, leaving the old choices in the archive.
+      const previousTitles = new Set(
+        original?.areas.flatMap((area) => area.topics.map((topic) => topic.title)),
+      );
+      const changedTarget =
+        refresh &&
+        original &&
+        original.roleName !== plan.roleName &&
+        !plan.areas.some((area) => area.topics.some((topic) => previousTitles.has(topic.title)));
       await db
         .update(projects)
         .set({
           intakeSnapshot: snapshot,
+          ...(changedTarget && { materialTopics: [] }),
           title: plan.title,
           roleId: role.roleId,
           roleLabel: role.name,
@@ -235,8 +276,16 @@ export function createIntakeHandler(generate?: typeof generateStructured): JobHa
         quote: string | null,
       ) =>
         id ?? (quote ? (await appendDocument(tx, projectId, kind, randomUUID(), quote)).id : null);
-      const rid = await saveExcerpt('resume', current?.currentResumeId, plan.resumeExcerpt);
-      const jid = await saveExcerpt('job_description', current?.currentJdId, plan.jdExcerpt);
+      const rid = await saveExcerpt(
+        'resume',
+        current?.currentResumeId,
+        refresh ? null : plan.resumeExcerpt,
+      );
+      const jid = await saveExcerpt(
+        'job_description',
+        current?.currentJdId,
+        refresh ? null : plan.jdExcerpt,
+      );
       if (rid && jid)
         await requestPreparation(tx, projectId, {
           resumeId: rid,

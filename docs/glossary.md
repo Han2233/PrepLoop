@@ -187,6 +187,8 @@
 
 **准备路线（intake plan）**：按项目目标生成的分阶段技能、练习任务与评价要点。每个新项目拥有自己的规划快照。
 
+**准备路线版本（project route version）** 记录某次规划的考点、任务与评价依据。首次规划沿用项目 ID 生成版本号。更新后的版本号由服务端按重排任务 ID 生成。
+
 **个人面试资料（personal material）** 来自「补充我的题库」。整理条目的 `kind` 分为 `question`（面试原题）、`concept`（资料知识点）和 `recollection`（作者回答或回忆）。`material.organize` 为后台任务，`planner.organize_material` 和 `planner.match_material` 分别用于整理和选材。
 
 ## 练习入口与进度（O2）

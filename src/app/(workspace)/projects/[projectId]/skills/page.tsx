@@ -21,6 +21,8 @@ import { cn } from '@/lib/utils';
 import { skillIdSchema } from '@/server/content/role-config';
 import { requireOwner } from '@/server/next/auth';
 import { projectSkillMap } from '@/server/services/skill-map';
+import { Planning } from '../intake-route';
+import { routeRefreshStatus } from '@/server/services/project-refresh';
 
 const filters = z.object({ status: skillStatusSchema.optional(), skill: skillIdSchema.optional() });
 type MapView = NonNullable<Awaited<ReturnType<typeof projectSkillMap>>>;
@@ -28,9 +30,11 @@ type MapView = NonNullable<Awaited<ReturnType<typeof projectSkillMap>>>;
 function RecordCard({
   projectId,
   topic,
+  practiceAllowed,
 }: {
   projectId: string;
   topic: NonNullable<MapView['selected']>;
+  practiceAllowed: boolean;
 }) {
   return (
     <Card id="skill-record" aria-label="当前状态依据" className="grid scroll-mt-4 gap-4">
@@ -72,7 +76,7 @@ function RecordCard({
       {!topic.active && topic.skillId.includes('.personal.') && (
         <p className="text-meta text-muted-foreground">这份资料当前未在本项目启用。</p>
       )}
-      {topic.active && (
+      {topic.active && practiceAllowed && (
         <QuickPractice projectId={projectId} skillId={topic.skillId} label="练这一项" />
       )}
       {topic.timeline.length > 1 && (
@@ -141,9 +145,14 @@ export default async function SkillMapPage({
   const query = filters.safeParse(await searchParams);
   if (!id.success || !query.success) notFound();
   const { skill } = query.data;
-  const view = await projectSkillMap(ctx, id.data, skill);
+  const [view, refresh] = await Promise.all([
+    projectSkillMap(ctx, id.data, skill),
+    routeRefreshStatus(ctx, id.data),
+  ]);
   if (!view) notFound();
-  const status = query.data.status && (view.selected?.status ?? query.data.status);
+  if (refresh) return <Planning id={id.data} goal="" job={refresh} updating />;
+  const { selected } = view;
+  const status = query.data.status && (selected?.status ?? query.data.status);
   const topics = view.areas.flatMap((a) => a.topics);
   const sections = skillMapSections(view.areas, view.route, { status, skill });
   const routeTopics = sections.route?.flatMap((s) => s.all) ?? [];
@@ -183,9 +192,7 @@ export default async function SkillMapPage({
             </h2>
             <p className="text-meta text-muted-foreground max-w-prose">
               {restCount
-                ? '路线里的技能排在最前面。其余 ' +
-                  restCount +
-                  ' 项岗位技能收在下方，面试中也可能问到。'
+                ? '路线里的技能排在最前面。其余 ' + restCount + ' 项岗位技能可在下方查阅。'
                 : '这个岗位的技能都在本项目路线里。'}
             </p>
           </div>
@@ -236,7 +243,15 @@ export default async function SkillMapPage({
           完成短课会留下学习记录，学习效果需要通过新的面试回答复测确认。
         </p>
       )}
-      {view.selected && <RecordCard projectId={id.data} topic={view.selected} />}
+      {selected && (
+        <RecordCard
+          projectId={id.data}
+          topic={selected}
+          practiceAllowed={
+            !view.route || view.route.some((area) => area.skillIds.includes(selected.skillId))
+          }
+        />
+      )}
       {routeShown.length > 0 && (
         <section aria-labelledby="route-skills-title" className="grid min-w-0 gap-3">
           <h2 id="route-skills-title" className="text-title flex items-center gap-2 font-semibold">

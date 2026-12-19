@@ -21,16 +21,20 @@ export function Planning({
   id,
   goal,
   job,
+  updating = false,
 }: {
   id: string;
   goal: string;
   job: Awaited<ReturnType<typeof intakeStatus>>;
+  updating?: boolean;
 }) {
   const retry = !job || job.status === 'failed' || job.status === 'cancelled';
   return (
     <Card id="preparation" className="mx-auto grid w-full max-w-2xl gap-5 py-8">
       <Activity aria-hidden className="text-primary size-7" />
-      <h2 className="text-heading font-semibold">正在准备你的练习路线</h2>
+      <h2 className="text-heading font-semibold">
+        {updating ? '更新准备路线' : '正在准备你的练习路线'}
+      </h2>
       {goal && (
         <blockquote className="border-primary-soft text-body line-clamp-4 border-l-2 pl-3">
           {goal}
@@ -41,10 +45,12 @@ export function Planning({
           status="failed"
           step="生成未完成"
           errorCode={job?.lastError}
-          reason="目标和资料已保存，可以从这里重试。"
+          reason={
+            updating ? '新版资料已保存。请重试以开始新练习。' : '目标和资料已保存，可以从这里重试。'
+          }
           action={
             <form action={retryPreparationIntake.bind(null, id)}>
-              <Button type="submit">重新生成</Button>
+              <Button type="submit">{updating ? '重试更新' : '重新生成'}</Button>
             </form>
           }
         />
@@ -53,12 +59,29 @@ export function Planning({
           <JobProgress
             status={job.status === 'queued' ? 'queued' : 'running'}
             step={
-              job.status === 'queued' ? '等待规划任务开始' : '正在梳理岗位方向、练习顺序和评价要点'
+              updating
+                ? '按新资料准备考点'
+                : job.status === 'queued'
+                  ? '等待规划任务开始'
+                  : '正在梳理岗位方向、练习顺序和评价要点'
             }
             waiting={<QueueNote jobId={job.id} />}
           />
-          <RefreshWhilePending />
+          {!updating && <RefreshWhilePending />}
         </>
+      )}
+      {updating && (
+        <div className="flex flex-wrap gap-2">
+          <Button asChild variant="soft">
+            <Link href={'/projects/' + id + '/interviews'}>模拟面试</Link>
+          </Button>
+          <Button asChild variant="ghost">
+            <Link href={'/projects/' + id + '/reviews'}>查看复盘</Link>
+          </Button>
+          <Button asChild variant="ghost">
+            <Link href={'/projects/' + id + '/history'}>练习记录</Link>
+          </Button>
+        </div>
       )}
     </Card>
   );

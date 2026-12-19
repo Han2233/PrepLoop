@@ -44,8 +44,14 @@ function harness(scripts: FakeScripts = {}) {
 it.each(['backend', 'ai_app'] as const)(
   'preserves a targeted route exercise over a broader %s catalog template',
   async (roleId) => {
-    const config = await loadRoleConfig(roleId);
-    const template = config.questionTemplates[0]!;
+    const bank = await loadRoleConfig(roleId);
+    const template = bank.questionTemplates[0]!;
+    const routeCriteria = ['practice-check', 'check'].map((suffix) => ({
+      skillId: template.skillIds[0]!,
+      criterionId: template.skillIds[0]! + '.' + suffix + '1',
+      description: '核实条件如何改变本轮判断。',
+    }));
+    const config = { ...bank, criteria: [...bank.criteria, ...routeCriteria] };
     const { ctx, generate, calls } = harness();
     const routeExercise = '说明条件改变时，为什么原来的结论不再适用。';
     const state = advanceInterview(
@@ -57,19 +63,39 @@ it.each(['backend', 'ai_app'] as const)(
             skillIds: template.skillIds,
             practice: { approach: 'apply', recentQuestions: [], routeExercise },
           },
+          { focus: '另一道路线题', skillIds: [] },
         ],
-        0,
+        1,
       ),
       { type: 'start' },
     );
     const asking = await runInterviewStep(state, config, documents, ctx, undefined, generate);
-    expect(JSON.parse(calls.mock.calls[0]![0].messages[0]!.content)).toMatchObject({
+    const materials = {
       focus: '会改变结论的条件',
       practice: { routeExercise },
       templates: [],
-    });
+      criteria: routeCriteria.map(({ criterionId, description }) => ({ criterionId, description })),
+    };
+    expect(JSON.parse(calls.mock.calls[0]![0].messages[0]!.content)).toMatchObject(materials);
     expect(asking.turns[0]?.questionTemplateId).toBeNull();
     expect(asking.turns[0]?.question).toContain('会改变结论的条件');
+    await runInterviewStep(
+      advanceInterview(asking, { type: 'answer', text: '需要核实要求是否变了。' }),
+      config,
+      documents,
+      ctx,
+      undefined,
+      generate,
+    );
+    for (const [request] of calls.mock.calls) {
+      const input = JSON.parse(request.messages[0]!.content);
+      expect(input).toMatchObject(materials);
+      expect(input.rules).not.toEqual(bank.followUpPolicy.rules);
+    }
+    expect(calls.mock.calls.map(([request]) => request.purpose)).toEqual([
+      'interview.question',
+      'interview.follow_up',
+    ]);
   },
 );
 
@@ -212,4 +238,35 @@ it('finishes the final topic locally when the last permitted answer arrives', as
     override: 'follow_up_limit',
   });
   expect(calls).toHaveBeenCalledTimes(1);
+});
+
+it('keeps an explicit personal topic independent of the public follow-up policy', async () => {
+  const bank = await loadRoleConfig('backend');
+  const { ctx, generate, calls } = harness();
+  const state = advanceInterview(
+    createInterviewState(
+      bank,
+      [
+        {
+          focus: '核对交期',
+          skillIds: [],
+          practice: {
+            personalSkillId: 'backend.personal.delivery',
+            approach: 'baseline',
+            recentQuestions: [],
+          },
+        },
+      ],
+      1,
+    ),
+    { type: 'start' },
+  );
+  await runInterviewStep(state, bank, documents, ctx, undefined, generate);
+  const input = JSON.parse(calls.mock.calls[0]![0].messages[0]!.content);
+  expect(input).toMatchObject({
+    practice: { selectedPersonalTopic: true },
+    templates: [],
+    criteria: [],
+  });
+  expect(input.rules).not.toEqual(bank.followUpPolicy.rules);
 });
