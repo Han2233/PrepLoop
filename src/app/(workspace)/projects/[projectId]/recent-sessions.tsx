@@ -1,11 +1,34 @@
-import { ChevronRight, History, Mic, Repeat2, Upload } from 'lucide-react';
+import {
+  BookOpen,
+  ChevronRight,
+  History,
+  MessageSquareText,
+  Mic,
+  Repeat2,
+  Upload,
+} from 'lucide-react';
 import Link from 'next/link';
 import { ProjectDate } from '@/components/projects/document-meta';
 import { Card } from '@/components/ui/card';
+import { lessonPath } from '@/lib/lesson';
+import { positionLabel, positionPath, type LessonPosition } from '@/lib/lesson-progress';
 import { sessionPath, sessionProgress, type SessionRecord } from '@/lib/session-progress';
-import type { ReviewCounts } from './next-step';
 
-type Session = SessionRecord & { startedAt: Date };
+type Session = SessionRecord & {
+  startedAt: Date;
+  endedAt?: Date | null;
+  focus?: string | null;
+  guidedPractice?: boolean;
+};
+
+type Course = {
+  id: string;
+  title: string;
+  createdAt?: Date;
+  progressAt: Date | null;
+  completedAt: Date | null;
+  openingPosition: LessonPosition | null;
+};
 
 const kinds = {
   mock: { label: '模拟面试', icon: Mic },
@@ -13,68 +36,105 @@ const kinds = {
   upload: { label: '录音转写', icon: Upload },
 } as const;
 
-/** The project's latest interviews and reviews in the sidebar (O1-22). */
 export function RecentSessions({
   sessions,
-  counts,
+  courses,
+  projectId,
 }: {
   sessions: Session[];
-  counts: Map<string, ReviewCounts | null>;
+  courses: Course[];
+  projectId: string;
 }) {
-  if (!sessions.length) return null;
+  const sessionEntries = sessions.map((session) => {
+    const kind =
+      session.guidedPractice && session.source === 'mock'
+        ? { label: '单题练习', icon: MessageSquareText }
+        : (kinds[session.source as keyof typeof kinds] ?? kinds.mock);
+    const { state, label } = sessionProgress(session);
+    return {
+      key: 'interview-' + session.id,
+      date: session.endedAt ?? session.startedAt,
+      title: session.focus || kind.label,
+      kind: kind.label,
+      label: state === 'reviewed' ? '复盘' : state === 'active' ? '继续' : label,
+      href: sessionPath(session),
+      icon: kind.icon,
+      ink:
+        session.source === 'retake'
+          ? 'bg-status-retested-soft text-status-retested'
+          : 'bg-primary-soft text-primary-soft-foreground',
+    };
+  });
+  const courseEntries = courses.flatMap((course) => {
+    const dates = [course.createdAt, course.progressAt, course.completedAt].filter(
+      (date): date is Date => date instanceof Date,
+    );
+    if (!dates.length) return [];
+    const date = new Date(Math.max(...dates.map((value) => value.getTime())));
+    const position = course.openingPosition;
+    return [
+      {
+        key: 'lesson-' + course.id,
+        date,
+        title: course.title,
+        kind: position && !course.completedAt ? '短课 · ' + positionLabel(position) : '短课',
+        label: course.completedAt ? '回看' : position ? '继续' : '开始',
+        href: position
+          ? positionPath(projectId, course.id, position)
+          : lessonPath(projectId, course.id),
+        icon: BookOpen,
+        ink: 'bg-status-studied-soft text-status-studied',
+      },
+    ];
+  });
+  const entries = [...sessionEntries, ...courseEntries]
+    .sort((left, right) => right.date.getTime() - left.date.getTime())
+    .slice(0, 3);
   return (
-    <Card aria-labelledby="recent-title" className="grid gap-2 p-4">
-      <h2 id="recent-title" className="text-title flex items-center gap-2 px-1 font-semibold">
-        <History aria-hidden className="text-primary-soft-foreground size-5" />
-        最近面试与复盘
-      </h2>
-      <ul className="grid gap-1">
-        {sessions.map((session) => {
-          const kind = kinds[session.source as keyof typeof kinds] ?? kinds.mock;
-          const Icon = kind.icon;
-          const { state, label } = sessionProgress(session);
-          const tally =
-            state === 'reviewed' && session.reviewId ? counts.get(session.reviewId) : null;
-          const href = sessionPath(session);
-          return (
-            <li key={session.id}>
+    <Card aria-labelledby="recent-title" className="grid min-w-0 gap-2 p-4">
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-1">
+        <h2 id="recent-title" className="text-title flex items-center gap-2 font-semibold">
+          <History aria-hidden className="text-primary-soft-foreground size-5" />
+          最近练习
+        </h2>
+        <div className="text-caption text-primary flex flex-wrap gap-x-3">
+          <Link href="/learning" className="inline-flex min-h-9 items-center hover:underline">
+            全部短课
+          </Link>
+          <Link href="/interviews" className="inline-flex min-h-9 items-center hover:underline">
+            面试记录
+          </Link>
+        </div>
+      </div>
+      {entries.length ? (
+        <ul className="divide-border-subtle divide-y">
+          {entries.map(({ key, icon: Icon, ink, title, date, kind, label, href }) => (
+            <li key={key} className="min-w-0">
               <Link
                 href={href}
-                className="rounded-item hover:bg-muted flex items-center gap-3 p-2.5"
+                className="rounded-item hover:bg-muted flex min-h-11 items-center gap-2 px-1 py-3 sm:gap-3"
               >
-                <span className="bg-primary-soft text-primary-soft-foreground grid size-9 shrink-0 place-items-center rounded-xl">
+                <span className={`grid size-8 shrink-0 place-items-center rounded-xl ${ink}`}>
                   <Icon aria-hidden className="size-4" />
                 </span>
                 <span className="grid min-w-0 flex-1 gap-0.5">
-                  <span className="text-meta flex flex-wrap items-center gap-2 font-semibold">
-                    {kind.label}
-                    <span className="text-caption text-subtle-foreground font-normal">
-                      <ProjectDate date={session.startedAt} />
-                    </span>
-                  </span>
-                  <span className="text-caption text-muted-foreground flex flex-wrap gap-x-2.5">
-                    <span>{label}</span>
-                    {tally && (
-                      <>
-                        <span className="text-status-demonstrated font-semibold">
-                          已展现 {tally.demonstrated}
-                        </span>
-                        <span className="text-status-gap font-semibold">
-                          待练习 {tally.practice}
-                        </span>
-                        <span className="text-status-unverified font-semibold">
-                          待澄清 {tally.clarify}
-                        </span>
-                      </>
-                    )}
+                  <span className="text-meta font-semibold wrap-anywhere">{title}</span>
+                  <span className="text-caption text-subtle-foreground wrap-anywhere">
+                    <ProjectDate date={date} />
+                    {title === kind ? '' : ' · ' + kind}
                   </span>
                 </span>
-                <ChevronRight aria-hidden className="text-subtle-foreground size-4 shrink-0" />
+                <span className="text-caption text-primary flex max-w-[42%] shrink-0 items-center gap-0.5 text-end wrap-anywhere">
+                  {label}
+                  <ChevronRight aria-hidden className="size-3.5 shrink-0" />
+                </span>
               </Link>
             </li>
-          );
-        })}
-      </ul>
+          ))}
+        </ul>
+      ) : (
+        <p className="text-meta text-muted-foreground px-1 pb-2">还没有练习记录</p>
+      )}
     </Card>
   );
 }

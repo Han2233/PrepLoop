@@ -1,14 +1,23 @@
 'use client';
 import { useActionState, useRef, useState, useEffect } from 'react';
-import { ArrowUp, AudioLines, BriefcaseBusiness, FileText, CornerDownLeft, X } from 'lucide-react';
+import {
+  ArrowUp,
+  AudioLines,
+  BriefcaseBusiness,
+  FileText,
+  CornerDownLeft,
+  Undo2,
+  X,
+} from 'lucide-react';
 import { useRouter } from 'next/navigation';
-import Link from 'next/link';
 import { DeepSeekKeyForm } from '../account/deepseek-key-form';
 import { Button } from '../ui/button';
 import { withPreparationHandoff } from '@/lib/auth-form';
 import { maxDocumentBytes } from '@/lib/project-documents';
 import {
+  readGuestGoal,
   recoverIntakeDraft,
+  saveGuestGoal,
   saveGuestIntake,
   saveIntakeDraft,
   type IntakeLaunchResult,
@@ -34,11 +43,13 @@ type IntakeComposerProps =
 export function IntakeComposer({ accountId, needsKey, action, keyAction }: IntakeComposerProps) {
   const router = useRouter();
   const [goal, setGoal] = useState('');
+  const [beforeExample, setBeforeExample] = useState<string | null>(null);
   const [files, setFiles] = useState<Partial<Record<'resume' | 'jd', File | null>>>({});
   const [inlineKey, setInlineKey] = useState<boolean | null>(null);
   const [resumeRequest, setResumeRequest] = useState(false);
   const [submitted, setSubmitted] = useState(false);
   const missingKey = inlineKey ?? needsKey;
+  const Heading = action ? 'h1' : 'h2';
   const area = useRef<HTMLTextAreaElement>(null);
   const formRef = useRef<HTMLFormElement>(null);
   const requestId = useRef<string | null>(null);
@@ -46,9 +57,9 @@ export function IntakeComposer({ accountId, needsKey, action, keyAction }: Intak
   const canPrepare = (!!goal.trim() || !!total) && total <= maxDocumentBytes;
 
   function persistGoal(value: string, retryId?: string) {
-    if (!accountId) return;
     try {
-      saveIntakeDraft(sessionStorage, accountId, value, retryId);
+      if (accountId) saveIntakeDraft(sessionStorage, accountId, value, retryId);
+      else saveGuestGoal(sessionStorage, value);
     } catch {
       // The active form is still usable when browser storage is unavailable.
     }
@@ -114,11 +125,15 @@ export function IntakeComposer({ accountId, needsKey, action, keyAction }: Intak
   );
 
   useEffect(() => {
-    if (!accountId) return;
     let active = true;
     queueMicrotask(() => {
       if (!active) return;
+      setBeforeExample(null);
       try {
+        if (!accountId) {
+          setGoal(readGuestGoal(sessionStorage));
+          return;
+        }
         const handoff = new URLSearchParams(window.location.search).get('prepare');
         const draft = recoverIntakeDraft(sessionStorage, accountId, handoff);
         setGoal(draft.goal);
@@ -153,12 +168,9 @@ export function IntakeComposer({ accountId, needsKey, action, keyAction }: Intak
         <span className="bg-primary-soft text-primary-soft-foreground grid size-12 place-items-center rounded-full">
           <AudioLines aria-hidden className="size-6" />
         </span>
-        <h1 id="intake-heading" className="text-heading font-semibold">
+        <Heading id="intake-heading" className="text-heading font-semibold">
           这次想准备什么面试？
-        </h1>
-        <p className="text-body text-muted-foreground">
-          告诉我目标岗位和想练的内容。我会为你安排练习路线，再陪你模拟面试。
-        </p>
+        </Heading>
       </header>
       <form
         ref={formRef}
@@ -174,7 +186,10 @@ export function IntakeComposer({ accountId, needsKey, action, keyAction }: Intak
           id="intake-goal"
           name="goal"
           value={goal}
-          onChange={(e) => changeGoal(e.target.value)}
+          onChange={(event) => {
+            setBeforeExample(null);
+            changeGoal(event.target.value);
+          }}
           disabled={pending || submitted}
           maxLength={100000}
           placeholder="例如：下周面试推荐算法岗，我想练召回、排序，还有怎么讲清项目取舍……"
@@ -233,7 +248,7 @@ export function IntakeComposer({ accountId, needsKey, action, keyAction }: Intak
         <p className="text-caption text-subtle-foreground">
           {action
             ? '目标和资料正文将交给 DeepSeek 规划。可直接粘贴，或添加 PDF、DOCX。'
-            : '目标会保留在此标签页。登录并配置个人 Key 后即可生成路线。'}
+            : '目标仅暂存在当前标签页'}
         </p>
         {(error || total > maxDocumentBytes) && (
           <p role="alert" className="text-meta text-error-foreground">
@@ -262,7 +277,10 @@ export function IntakeComposer({ accountId, needsKey, action, keyAction }: Intak
             variant="ghost"
             disabled={pending || submitted}
             onClick={() => {
-              changeGoal(value!);
+              if (goal !== value) {
+                setBeforeExample((previous) => previous ?? goal);
+                changeGoal(value!);
+              }
               area.current?.focus();
             }}
           >
@@ -270,12 +288,22 @@ export function IntakeComposer({ accountId, needsKey, action, keyAction }: Intak
             <CornerDownLeft aria-hidden />
           </Button>
         ))}
-      </div>
-      <div className="flex flex-wrap items-center justify-center gap-2">
-        <Button asChild variant="secondary" size="sm">
-          <Link href="/demo">先试用示例</Link>
-        </Button>
-        <span className="text-caption text-muted-foreground">无需登录或填写 Key</span>
+        {beforeExample !== null && (
+          <Button
+            type="button"
+            size="sm"
+            variant="secondary"
+            disabled={pending || submitted}
+            onClick={() => {
+              changeGoal(beforeExample);
+              setBeforeExample(null);
+              area.current?.focus();
+            }}
+          >
+            <Undo2 aria-hidden />
+            撤销填入
+          </Button>
+        )}
       </div>
     </section>
   );

@@ -217,6 +217,7 @@ export async function LessonContent({
             <QuickPractice
               projectId={projectId}
               skillId={view.course.skillId}
+              primary
               label="练一道相关题"
             />
           )

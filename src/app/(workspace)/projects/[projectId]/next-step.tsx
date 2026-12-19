@@ -1,3 +1,4 @@
+import { ReviewReminder } from '@/components/projects/review-reminder';
 import { recordingPath, uploadRecordingPath } from '@/lib/recordings';
 import { randomUUID } from 'node:crypto';
 import { ArrowRight, BookOpen, Mic, Play, ScanText } from 'lucide-react';
@@ -43,6 +44,9 @@ export function StartInterview({
 export function NextStepCard({
   projectId,
   step,
+  finishedReview,
+  focus,
+  alternative,
   statuses,
   reviewCounts,
   settings,
@@ -57,6 +61,9 @@ export function NextStepCard({
   completedLessons?: number;
   preview?: string;
   step: NextStep;
+  finishedReview?: string;
+  focus?: string | null;
+  alternative?: ReactNode;
   /** The route's skills, for the ring; empty when the project has no route. */
   statuses: SkillStatus[];
   reviewCounts?: ReviewCounts;
@@ -77,16 +84,16 @@ export function NextStepCard({
       const noSpeech = step.state === 'transcription_empty';
       view = {
         icon: <ScanText aria-hidden className="size-4" />,
-        kicker: step.uploaded ? '下一步 · 面试录音' : '下一步 · 面试复盘',
+        kicker: step.uploaded ? '面试录音' : '回答已保存',
         title: step.label,
         chips: [],
         body: noSpeech
-          ? '原录音已保留。请重新上传一段能清楚听到人声的录音。'
+          ? '原录音已保留，请上传一段人声清楚的录音。'
           : proofread
-            ? '核对一下谁在提问、谁在回答。确认后就能生成复盘。'
+            ? '确认提问人和回答人后生成复盘。'
             : step.pending
-              ? '可以先离开，稍后在面试记录里查看。这一页也会自动更新。'
-              : '记录已保留。打开这次记录，查看原因和可以继续的操作。',
+              ? '可以离开，稍后在面试记录里查看。'
+              : '记录已保留，可查看原因。',
         primary: (
           <Button asChild size="lg">
             <Link
@@ -103,7 +110,9 @@ export function NextStepCard({
                 : proofread
                   ? '校对转写'
                   : step.pending
-                    ? '查看进度'
+                    ? step.uploaded
+                      ? '查看进度'
+                      : '回看刚才的回答'
                     : '查看记录'}
             </Link>
           </Button>
@@ -119,19 +128,19 @@ export function NextStepCard({
     case 'continue_interview':
       view = {
         icon: <Mic aria-hidden className="size-4" />,
-        kicker: step.retake ? '下一步 · 继续原题复测' : '下一步 · 继续面试',
-        title: step.retake ? '原题复测还在进行' : '上一场面试还在进行',
-        chips: ['面试中不显示评价'],
-        body: '从上次停下的地方继续作答，结束后自动生成逐题复盘。',
+        kicker: step.retake ? '原题复测' : '上次还没答完',
+        title: focus || (step.retake ? '原题复测进行中' : '面试进行中'),
+        chips: [],
+        body: '',
         primary: (
           <Button asChild size="lg">
             <Link href={interviewPath(projectId, step.interviewId)}>
               <Play aria-hidden />
-              {step.retake ? '继续复测' : '继续面试'}
+              {step.retake ? '继续复测' : '继续回答'}
             </Link>
           </Button>
         ),
-        secondary: settings,
+        secondary: null,
       };
       break;
     case 'continue_lesson':
@@ -140,7 +149,7 @@ export function NextStepCard({
         kicker: '下一步 · 继续短课',
         title: step.title,
         chips: [positionLabel(step.position)],
-        body: '从上次读到的地方接着学。学完可以练一道相关题，也可以先看下一课。',
+        body: '',
         primary: (
           <Button asChild size="lg">
             <Link href={positionPath(projectId, step.lessonId, step.position)}>
@@ -149,22 +158,24 @@ export function NextStepCard({
             </Link>
           </Button>
         ),
-        secondary: <StartInterview projectId={projectId} variant="ghost" label="开始模拟面试" />,
+        secondary: alternative,
       };
       break;
     case 'view_review':
       view = {
         icon: <ScanText aria-hidden className="size-4" />,
         kicker: '下一步 · 查看复盘',
-        title: formatDate(step.interviewAt) + '的面试已复盘',
-        chips: reviewCounts
-          ? [
-              '已展现 ' + reviewCounts.demonstrated,
-              '待练习 ' + reviewCounts.practice,
-              '待澄清 ' + reviewCounts.clarify,
-            ]
-          : [],
-        body: '逐题查看反馈和对应原话，找到想重新回答的那一题。',
+        title: focus || formatDate(step.interviewAt) + '的面试已复盘',
+        chips:
+          reviewCounts &&
+          (reviewCounts.demonstrated || reviewCounts.practice || reviewCounts.clarify)
+            ? [
+                '已展现 ' + reviewCounts.demonstrated,
+                '待练习 ' + reviewCounts.practice,
+                '待澄清 ' + reviewCounts.clarify,
+              ]
+            : [],
+        body: '',
         primary: (
           <Button asChild size="lg">
             <Link href={reviewPath(projectId, step.reviewId)}>
@@ -173,9 +184,10 @@ export function NextStepCard({
             </Link>
           </Button>
         ),
-        secondary: <StartInterview projectId={projectId} variant="ghost" label="开始新一场" />,
+        secondary: null,
       };
       break;
+    case 'practice_lesson':
     case 'start_interview':
       view = {
         icon: <Mic aria-hidden className="size-4" />,
@@ -185,54 +197,65 @@ export function NextStepCard({
           ...(statuses.length ? ['路线中 ' + pending + ' 项待验证'] : []),
           '面试中不显示评价',
         ],
-        body: '按岗位方向出题，面试官会根据你的回答决定是否追问。结束后自动生成逐题复盘。',
+        body: preview ?? '',
         primary: <StartInterview projectId={projectId} variant="primary" label="开始面试" />,
         secondary: settings,
       };
       break;
   }
+
+  const content = (
+    <div className="flex min-w-0 flex-wrap items-center gap-3">
+      <p className="text-meta text-primary-soft-foreground flex w-full items-center gap-1.5 font-semibold">
+        {view.icon}
+        {view.kicker}
+      </p>
+      <h2 className="text-feature sm:text-heading w-full leading-snug font-bold wrap-anywhere">
+        {view.title}
+      </h2>
+      {view.chips.length > 0 && (
+        <ul className="flex w-full flex-wrap gap-1.5">
+          {view.chips.map((chip) => (
+            <li
+              key={chip}
+              className="text-caption bg-card text-muted-foreground border-border rounded-full border px-2.5 py-0.5 font-semibold tabular-nums"
+            >
+              {chip}
+            </li>
+          ))}
+        </ul>
+      )}
+      {view.body && <p className="text-meta text-muted-foreground w-full">{view.body}</p>}
+      {view.primary}
+      {view.secondary}
+    </div>
+  );
+  const plan = today || content;
   return (
     <Card
       variant="raised"
-      aria-labelledby={today && step.kind === 'start_interview' ? undefined : 'next-title'}
-      className="grid gap-6 p-5 sm:p-7 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)] lg:items-center"
+      aria-label="下一步"
+      className="grid gap-5 p-4 sm:p-7 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)] lg:items-center"
     >
-      {today && step.kind === 'start_interview' ? (
-        today
+      {step.kind === 'start_interview' || step.kind === 'practice_lesson' ? (
+        plan
+      ) : step.kind === 'view_review' && today ? (
+        <ReviewReminder
+          key={step.reviewId}
+          projectId={projectId}
+          reviewId={step.reviewId}
+          finished={finishedReview === step.reviewId}
+          fallback={today}
+          allowLater
+        >
+          {content}
+        </ReviewReminder>
       ) : (
-        <div className="grid min-w-0 content-start gap-2.5">
-          <p className="text-meta text-primary-soft-foreground flex items-center gap-1.5 font-semibold">
-            {view.icon}
-            {view.kicker}
-          </p>
-          <h2 id="next-title" className="text-heading leading-snug font-bold text-balance">
-            {view.title}
-          </h2>
-          {view.chips.length > 0 && (
-            <ul className="flex flex-wrap gap-1.5">
-              {view.chips.map((chip) => (
-                <li
-                  key={chip}
-                  className="text-caption bg-card text-muted-foreground border-border rounded-full border px-2.5 py-0.5 font-semibold tabular-nums"
-                >
-                  {chip}
-                </li>
-              ))}
-            </ul>
-          )}
-          <p className="text-body text-muted-foreground max-w-[56ch]">{view.body}</p>
-          {preview && step.kind !== 'continue_interview' && step.kind !== 'session_task' && (
-            <p className="text-caption text-subtle-foreground">新面试 · {preview}</p>
-          )}
-          <div className="mt-1 flex flex-wrap gap-2">
-            {view.primary}
-            {view.secondary}
-          </div>
-        </div>
+        content
       )}
       {statuses.length > 0 && (
-        <div className="min-w-0 lg:justify-self-end">
-          <RouteProgressRing completedLessons={completedLessons} statuses={statuses} />
+        <div className="w-full max-w-[20rem] min-w-0 justify-self-center">
+          <RouteProgressRing compact completedLessons={completedLessons} statuses={statuses} />
         </div>
       )}
     </Card>

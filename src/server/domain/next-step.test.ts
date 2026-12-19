@@ -65,3 +65,27 @@ describe('chooseNextStep', () => {
     expect(chooseNextStep({ task, latestReview: review('2026-11-23T10:00Z') })).toEqual(task);
   });
 });
+
+it('offers practice on the completed course before older unfinished reading or feedback', () => {
+  const completedLesson = {
+    lessonId: 'done',
+    title: '缓存重试',
+    completedAt: new Date('2026-11-25T10:00Z'),
+  };
+  const records = {
+    completedLesson,
+    lastLesson: reading(2, '2026-11-23T10:00Z'),
+    latestReview: review('2026-11-24T10:00Z'),
+  };
+  expect(chooseNextStep(records)).toEqual({
+    kind: 'practice_lesson',
+    lessonId: 'done',
+    title: '缓存重试',
+  });
+  expect(chooseNextStep({ ...records, latestReview: review('2026-11-26T10:00Z') })).toMatchObject({
+    kind: 'view_review',
+  });
+  expect(chooseNextStep({ ...records, lastLesson: reading(1, '2026-11-26T10:00Z') })).toMatchObject(
+    { kind: 'continue_lesson' },
+  );
+});

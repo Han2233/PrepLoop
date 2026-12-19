@@ -46,10 +46,13 @@ export interface InterviewTurn extends MainQuestion {
   answer: string | null;
   answerAudioId?: string;
   answeredAt?: string;
+  skipped?: true;
+  hintLevel?: 1 | 2;
   decision: DecisionRecord | null;
 }
 export interface InterviewState {
   status: InterviewStatus;
+  guidedPractice?: true;
   retake?: {
     supplements?: SupplementSource[];
     reviewId: string;
@@ -93,7 +96,7 @@ export function createInterviewState(
 }
 
 type InterviewEvent =
-  | { type: 'start' | 'abandon' | 'present_follow_up' | 'apply_limit' }
+  | { type: 'start' | 'abandon' | 'present_follow_up' | 'apply_limit' | 'skip' }
   | { type: 'present_main'; draft: MainQuestion; call: InterviewCall }
   | { type: 'answer'; text: string; answeredAt?: string; answerAudioId?: string }
   | { type: 'decision'; proposal: InterviewDecision; call: InterviewCall };
@@ -148,6 +151,15 @@ export function advanceInterview(state: InterviewState, event: InterviewEvent): 
       };
       return { ...state, status: 'awaiting_answer', turns: [...state.turns, turn] };
     }
+    case 'skip':
+      if (state.status !== 'awaiting_answer' || !latest) break;
+      return {
+        ...state,
+        turns: [...state.turns.slice(0, -1), { ...latest, skipped: true }],
+        ...(state.mainIndex + 1 === state.plan.length
+          ? { status: 'completed' as const }
+          : { status: 'asking' as const, mainIndex: state.mainIndex + 1, followUpIndex: 0 }),
+      };
     case 'answer':
       if (state.status !== 'awaiting_answer' || !latest) break;
       if (!event.text.trim() || event.text.includes('\0'))

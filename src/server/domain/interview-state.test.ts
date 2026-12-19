@@ -148,3 +148,10 @@ it('applies the chosen follow-up cap separately to each main question', () => {
     else expect(next.status).toBe('completed');
   }
 });
+
+it('moves past a skipped question without manufacturing an answer or follow-up', () => {
+  const skipped = advance(waiting, { type: 'skip' });
+  expect(skipped).toMatchObject({ status: 'asking', mainIndex: 1, followUpIndex: 0 });
+  expect(skipped.turns[0]).toMatchObject({ answer: null, skipped: true });
+  expect(advance(advance(skipped, main), { type: 'skip' }).status).toBe('completed');
+});

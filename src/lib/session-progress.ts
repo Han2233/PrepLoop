@@ -12,6 +12,7 @@ export type SessionRecord = {
   reviewStatus?: JobStatus | null;
   transcriptionStatus?: JobStatus | null;
   emptyTranscription?: boolean;
+  assistedPractice?: boolean;
 };
 export const sessionLabels = {
   active: '进行中',
@@ -52,7 +53,9 @@ export function sessionProgress(row: SessionRecord) {
       ? '复盘排队中'
       : state === 'transcribing' && row.transcriptionStatus === 'queued'
         ? '转写排队中'
-        : sessionLabels[state];
+        : state === 'ended' && row.assistedPractice
+          ? '已结束 · 看过提示'
+          : sessionLabels[state];
   return { state, label, pending: state === 'reviewing' || state === 'transcribing' };
 }
 

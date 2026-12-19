@@ -1,3 +1,4 @@
+import { projectCaption } from '@/lib/project-heading';
 import { PageHeader } from '../common/page-header';
 import { ArrowUpRight, CheckCheck, AlignLeft, ListChecks, Info } from 'lucide-react';
 import Link from 'next/link';
@@ -9,6 +10,7 @@ import { versionLabel } from '@/lib/config-version';
 import { reviewPath, type ReportFinding } from '@/lib/review-detail';
 
 import { SkillStatusBadge } from '@/components/skills/skill-status-badge';
+import { Button } from '@/components/ui/button';
 import type { alignAnswers } from '@/lib/answer-comparison';
 
 function Feedback({ entries, reportUrl }: { entries: ReportFinding[]; reportUrl: string }) {
@@ -50,10 +52,34 @@ export function AnswerComparison({
   const changed = view.questionChanged || view.rubricChanged;
   const noted = view.rows.filter((r) => r.before.findings.length || r.after.findings.length);
   const others = view.rows.filter((r) => !r.before.findings.length && !r.after.findings.length);
+  const verified = (findings: ReportFinding[], side: typeof view.before) =>
+    findings.filter(
+      (f) =>
+        (f.verdict === 'keep' || f.verdict === 'revise') &&
+        f.evidence.some(
+          (e) =>
+            side.answerIds.includes(e.utteranceId) &&
+            e.quote.trim() &&
+            side.answer.includes(e.quote),
+        ),
+    );
+  const improvement = !changed
+    ? noted.flatMap((row) => {
+        const before = verified(row.before.findings, view.before);
+        const after = verified(row.after.findings, view.after);
+        const priorGap = before.find((f) => f.issueType && f.issueType !== 'insufficient_context');
+        const demonstration = after.find((f) => f.issueType === null);
+        return priorGap &&
+          demonstration &&
+          !row.after.findings.some((f) => f.verdict !== 'withdraw' && f.issueType)
+          ? [{ row, priorGap, demonstration }]
+          : [];
+      })[0]
+    : undefined;
   return (
     <div className="grid min-w-0 gap-6">
       <PageHeader
-        eyebrow={view.projectTitle}
+        eyebrow={projectCaption(view.projectTitle)}
         title="回答对比"
         actions={lessons}
         meta={
@@ -76,6 +102,23 @@ export function AnswerComparison({
           </div>
         }
       />
+      {improvement && (
+        <Card variant="raised" className="grid gap-3">
+          <h2 className="text-title flex items-center gap-2 font-semibold">
+            <CheckCheck aria-hidden className="text-success size-5" />
+            这次讲清了什么
+          </h2>
+          <h3 className="text-body font-semibold">{improvement.row.after.description}</h3>
+          <div className="grid gap-3 md:grid-cols-2">
+            {[improvement.priorGap, improvement.demonstration].map((entry, i) => (
+              <div key={i} className="grid gap-2">
+                <h4 className="text-meta text-muted-foreground">{titles[i]}</h4>
+                <Feedback entries={[entry]} reportUrl={reviewPath(projectId, sides[i]!.reportId)} />
+              </div>
+            ))}
+          </div>
+        </Card>
+      )}
       <section className="grid gap-3" aria-label="两次回答">
         {!view.questionChanged && (
           <div className="border-border-subtle grid gap-2 border-b pb-4">
@@ -196,6 +239,20 @@ export function AnswerComparison({
           </details>
         )}
       </section>
+      <div className="flex justify-end">
+        <Button asChild variant="secondary">
+          <Link
+            href={
+              '/projects/' +
+              projectId +
+              '?finishedReview=' +
+              encodeURIComponent(view.after.reportId)
+            }
+          >
+            今天先到这
+          </Link>
+        </Button>
+      </div>
     </div>
   );
 }

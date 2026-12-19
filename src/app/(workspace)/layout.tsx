@@ -20,7 +20,7 @@ export default async function WorkspaceLayout({ children }: { children: ReactNod
       />
       <main
         id="workspace-content"
-        className="mx-auto grid w-full max-w-[1240px] content-start gap-4 px-6 py-6"
+        className="mx-auto grid w-full max-w-[1240px] content-start gap-3 px-3 py-3 sm:gap-5 sm:px-6 sm:py-5"
       >
         {children}
       </main>

@@ -1,3 +1,5 @@
+import { projectCaption } from '@/lib/project-heading';
+import { ReviewReminder } from '@/components/projects/review-reminder';
 import { ArrowRight, ChevronRight, FolderOpen } from 'lucide-react';
 import Link from 'next/link';
 import { ProjectDate } from '@/components/projects/document-meta';
@@ -15,6 +17,8 @@ export function nextStepText(step: NextStep) {
       return step.retake ? '继续原题复测' : '继续进行中的面试';
     case 'continue_lesson':
       return '继续短课「' + step.title + '」· ' + positionLabel(step.position);
+    case 'practice_lesson':
+      return '练一题「' + step.title + '」';
     case 'view_review':
       return '查看 ' + formatDate(step.interviewAt) + '面试的复盘';
     case 'start_interview':
@@ -42,10 +46,12 @@ export function ProjectRow({
         <FolderOpen aria-hidden className="size-5" />
       </span>
       <div className="grid min-w-0 flex-1 gap-1">
-        <span className="text-title font-semibold wrap-anywhere group-hover:underline">
+        <span className="text-title line-clamp-2 font-semibold wrap-anywhere group-hover:underline">
           {project.title}
         </span>
-        <span className="text-meta text-muted-foreground">{role}</span>
+        {projectCaption(role) && !project.title.includes(role) && (
+          <span className="text-meta text-muted-foreground">{role}</span>
+        )}
         {project.planning && (
           <span className="text-meta text-muted-foreground">
             正在规划练习路线，完成后可以开始准备
@@ -54,7 +60,19 @@ export function ProjectRow({
         {context && (
           <span className="text-meta text-primary-soft-foreground flex items-start gap-1.5 font-medium wrap-anywhere">
             <ArrowRight aria-hidden className="mt-0.5 size-4 shrink-0" />
-            下一步：{nextStepText(context.step)}
+            下一步：
+            {context.step.kind === 'view_review' ? (
+              <ReviewReminder
+                key={context.step.reviewId}
+                projectId={project.id}
+                reviewId={context.step.reviewId}
+                fallback="查看今天的练习建议"
+              >
+                {nextStepText(context.step)}
+              </ReviewReminder>
+            ) : (
+              nextStepText(context.step)
+            )}
           </span>
         )}
         <span className="text-caption text-subtle-foreground flex flex-wrap gap-x-3 gap-y-0.5">

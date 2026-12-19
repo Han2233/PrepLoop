@@ -6,6 +6,7 @@ const before: ReturnType<typeof comparisonSide> = {
   qaId: 'first',
   question: '如何核对结果？',
   answer: '查流水',
+  answerIds: ['a1'],
   findings: [],
   criteria: [{ criterionId: 'a', description: '说明查询依据' }],
   rubric: '1',

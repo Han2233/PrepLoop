@@ -7,7 +7,7 @@ import type { ClipTarget } from '@/lib/answer-clips';
 import { narrationUrl, type NarrationResult, type NarrationSettings } from '@/lib/narration';
 import { stageButton } from '../common/stage-avatar';
 import { Card } from '../ui/card';
-import { AnswerForm } from './answer-form';
+import { AnswerForm, type PracticeGuide } from './answer-form';
 import { InterviewStage, type StageExchange } from './interview-stage';
 import { useNarrationPlayer } from './use-narration-player';
 
@@ -18,6 +18,10 @@ export function SpokenQuestion({
   answer,
   end,
   hasAnswers,
+  skip,
+  hint,
+  hintLevel,
+  guide,
   earlier = [],
   context,
   settingsAction,
@@ -27,6 +31,10 @@ export function SpokenQuestion({
   settings: NarrationSettings;
   end: () => Promise<void>;
   hasAnswers: boolean;
+  skip?: () => Promise<string>;
+  hint?: (level: 1 | 2) => Promise<string>;
+  hintLevel?: 1 | 2;
+  guide?: PracticeGuide;
   answer: (previous: string, form: FormData) => Promise<string>;
   /** Earlier exchanges of this question (O1-24), shown above it on the stage. */
   earlier?: StageExchange[];
@@ -124,6 +132,10 @@ export function SpokenQuestion({
           action={answer}
           end={end}
           hasAnswers={hasAnswers}
+          skip={skip}
+          hint={hint}
+          hintLevel={hintLevel}
+          guide={guide}
           draftKey={'preploop:answer:' + target.interviewId + ':' + target.seq}
           onCapture={onCapture}
           onSubmitAnswer={stop}

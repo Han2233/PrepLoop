@@ -1,10 +1,18 @@
+import { projectCaption } from '@/lib/project-heading';
 import { PageHeader } from '@/components/common/page-header';
 import { comparisonPath } from '@/lib/answer-comparison';
 import { reportComparisons } from '@/server/services/retakes';
 import { Check } from 'lucide-react';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
-import { answer, end, retry, retryInterviewReview } from '@/app/(workspace)/interviews/actions';
+import {
+  answer,
+  end,
+  retry,
+  retryInterviewReview,
+  showPracticeHint,
+  skipQuestion,
+} from '@/app/(workspace)/interviews/actions';
 import { JobProgress } from '@/components/common/job-progress';
 import { QueueNote } from '@/app/(workspace)/queue-note';
 import { updateNarrationSettings } from '@/app/(workspace)/account/actions';
@@ -12,6 +20,7 @@ import { personalKeyErrorMessage } from '@/lib/deepseek-key';
 import { RefreshWhilePending } from '@/components/common/refresh-while-pending';
 import { SubmitButton } from '@/components/common/submit-button';
 import { getNarrationSettings } from '@/server/services/account';
+import { QuickPractice } from '@/components/interviews/quick-practice';
 import { SpokenQuestion } from '@/components/interviews/spoken-question';
 import { InterviewStage } from '@/components/interviews/interview-stage';
 import { EndControl } from '@/components/interviews/answer-form';
@@ -45,9 +54,19 @@ export default async function InterviewPage({
   return (
     <div className="mx-auto grid w-full max-w-[720px] gap-4">
       <PageHeader
-        eyebrow={view.projectTitle}
+        eyebrow={projectCaption(view.projectTitle)}
         title={
-          view.retake ? (ended ? '原题复测已结束' : '重新回答') : ended ? '面试已结束' : '模拟面试'
+          view.retake
+            ? ended
+              ? '原题复测已结束'
+              : '重新回答'
+            : view.guidedPractice
+              ? ended
+                ? '单题练习已结束'
+                : '单题练习'
+              : ended
+                ? '面试已结束'
+                : '模拟面试'
         }
       />
       {ended ? (
@@ -58,17 +77,22 @@ export default async function InterviewPage({
               已提交 {count} 个回答
             </h2>
             <p className="text-body text-muted-foreground">
-              {view.reviewId
-                ? '复盘已完成，可以逐题查看反馈和回答原话。'
-                : reviewFailed
-                  ? (personalKeyErrorMessage(view.reviewJob?.lastError) ??
-                    '复盘生成失败，你的回答已保存。')
-                  : count
-                    ? view.reviewJob?.status === 'running'
-                      ? '正在复盘。可以先离开，稍后在面试记录中查看。'
-                      : '问答记录已保存，复盘排队中。可以先离开，稍后在面试记录中查看。'
-                    : '本场未作答。你可以回到项目重新开始。'}
+              {view.assistedPractice
+                ? '已看提示 · 回答已保存到练习记录。'
+                : view.reviewId
+                  ? '复盘已完成。'
+                  : reviewFailed
+                    ? (personalKeyErrorMessage(view.reviewJob?.lastError) ??
+                      '复盘生成失败，你的回答已保存。')
+                    : count
+                      ? view.reviewJob?.status === 'running'
+                        ? '回答已保存 · 正在复盘，可以离开。'
+                        : '回答已保存 · 复盘排队中，可以离开。'
+                      : '本场未作答。你可以回到项目重新开始。'}
             </p>
+            {view.assistedPractice && (
+              <QuickPractice projectId={projectId} label="再独立练一题" primary />
+            )}
             {comparison && (
               <Button asChild className="justify-self-start">
                 <Link href={comparisonPath(projectId, comparison.qaItemId, comparison.reviewId)}>
@@ -111,8 +135,9 @@ export default async function InterviewPage({
                     </p>
                     <h3 className="text-body font-semibold wrap-anywhere">{t.question}</h3>
                     <p className="text-body text-muted-foreground wrap-anywhere whitespace-pre-wrap">
-                      {t.answer ?? '未作答'}
+                      {t.answer ?? (t.skipped ? '未作答 · 已跳过' : '未作答')}
                     </p>
+                    {t.hintLevel && <p className="text-meta text-muted-foreground">看过提示</p>}
                     {t.answerAudioId && (
                       <audio
                         controls
@@ -145,6 +170,18 @@ export default async function InterviewPage({
               settingsAction={updateNarrationSettings}
               end={end.bind(null, projectId, id)}
               hasAnswers={count > 0}
+              skip={
+                !view.retake && !view.guidedPractice
+                  ? skipQuestion.bind(null, projectId, id, current.seq)
+                  : undefined
+              }
+              hint={
+                view.guidedPractice
+                  ? showPracticeHint.bind(null, projectId, id, current.seq)
+                  : undefined
+              }
+              hintLevel={current.hintLevel}
+              guide={view.practiceGuide}
               answer={answer.bind(null, projectId, id, current.seq)}
               context={
                 view.retake?.context.length ? (

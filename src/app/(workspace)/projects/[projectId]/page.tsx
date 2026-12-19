@@ -7,16 +7,31 @@ import { reportComparisons } from '@/server/services/retakes';
 import { Growth } from './growth';
 import { PageHeader } from '@/components/common/page-header';
 import { randomUUID } from 'node:crypto';
-import { begin } from '@/app/(workspace)/interviews/actions';
+import { begin, beginRetake } from '@/app/(workspace)/interviews/actions';
 import { SubmitButton } from '@/components/common/submit-button';
 import { lessonPath } from '@/lib/lesson';
-import { continueBySkill, projectLessons, lessonGenerationList } from '@/server/services/classroom';
+import {
+  pendingLessonRetake,
+  continueBySkill,
+  projectLessons,
+  lessonGenerationList,
+} from '@/server/services/classroom';
 import { positionLabel, positionPath } from '@/lib/lesson-progress';
 import { ContinueLesson, type LessonResume } from '@/components/lessons/continue-lesson';
 import { recordingPath } from '@/lib/recordings';
-import { interviewPath, interviewPreview } from '@/lib/interviews';
+import { projectHeading } from '@/lib/project-heading';
+import { interviewPreview } from '@/lib/interviews';
 import { listInterviews, recommendInterviewPractice } from '@/server/services/interviews';
-import { BriefcaseBusiness, FileText, Plus, Map as MapIcon, ChevronDown, Mic } from 'lucide-react';
+import {
+  BriefcaseBusiness,
+  FileText,
+  Plus,
+  Map as MapIcon,
+  ChevronDown,
+  Mic,
+  Repeat2,
+  Target,
+} from 'lucide-react';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { ProjectDate } from '@/components/projects/document-meta';
@@ -35,7 +50,11 @@ import {
 } from '@/server/services/project-role';
 import { skillStates } from '@/server/services/skill-map';
 import { reviewGroupCounts } from '@/server/services/review-detail';
-import { activeInterview, projectNextStep } from '@/server/services/project-next-step';
+import {
+  activeInterview,
+  projectNextStep,
+  recentPractice,
+} from '@/server/services/project-next-step';
 import { formatDate } from '@/lib/date-format';
 import { NextStepCard, StartInterview } from './next-step';
 import { SettingsDialog } from '@/components/common/settings-dialog';
@@ -110,12 +129,13 @@ export default async function ProjectPage({
     lessonGenerationList(ctx, project.id),
     inactivePersonalSkills(ctx, project),
   ]);
-  const selected = z.uuid().safeParse((await searchParams).practice);
+  const query = await searchParams;
+  const selected = z.uuid().safeParse(query.practice);
   const topic = selected.success
     ? project.materialTopics.find((t) => t.itemId === selected.data)
     : undefined;
   const selectedSkill = topic && personalTopicArea(project.roleId, [topic]).topics[0];
-  const recommendation =
+  const candidate =
     selectedSkill && !inactive.has(selectedSkill.skillId) && !sessions.length
       ? {
           skillId: selectedSkill.skillId,
@@ -155,19 +175,33 @@ export default async function ProjectPage({
   const recording = sessions.find((row) => row.source === 'upload');
   const active = activeInterview(sessions);
   const step = projectNextStep(sessions, courses);
-  // Review counts for the next step and the three most recent sessions, from kept findings.
-  const recent = sessions.slice(0, 3);
-  const counts = new Map(
-    await Promise.all(
-      [...new Set(recent.flatMap((r) => (r.reviewId ? [r.reviewId] : [])))].map(
-        async (reviewId) => [reviewId, await reviewGroupCounts(ctx, project.id, reviewId)] as const,
-      ),
-    ),
-  );
+  const recent = recentPractice(sessions).slice(0, 3);
   const nextCounts =
-    step.kind === 'view_review'
-      ? (counts.get(step.reviewId) ?? (await reviewGroupCounts(ctx, project.id, step.reviewId)))
+    step.kind === 'view_review' ? await reviewGroupCounts(ctx, project.id, step.reviewId) : null;
+  const course =
+    step.kind === 'practice_lesson' || step.kind === 'continue_lesson'
+      ? courses.find((c) => c.id === step.lessonId && !inactive.has(c.skillId))
+      : undefined;
+  const target =
+    course?.source.kind === 'finding' && course.completedAt
+      ? await pendingLessonRetake(ctx, project.id, course.source)
       : null;
+  const recommendation =
+    course && (course.source.kind !== 'finding' || target || !course.completedAt)
+      ? { skillId: course.skillId, title: titles.get(course.skillId) ?? course.title }
+      : candidate;
+  const topicExercise = routeTopics.find((t) => t.skillId === recommendation?.skillId)?.exercise;
+  const heading = project.intakeSnapshot
+    ? projectHeading(
+        project.title,
+        project.roleLabel,
+        roles.map((r) => r.name),
+      )
+    : project.title;
+  const nextFocus =
+    step.kind === 'view_review'
+      ? sessions.find((s) => s.reviewId === step.reviewId)?.focus
+      : active?.focus;
   const routeStates = Object.fromEntries(
     routeTopics.map((t) => {
       const state = states.get(t.skillId);
@@ -198,13 +232,48 @@ export default async function ProjectPage({
       <InterviewSettingsForm initial={interviewSettings} action={updateInterviewSettings} />
     </SettingsDialog>
   );
-  const quickLesson = recommendation ? resume[recommendation.skillId] : undefined;
+  const quickLesson =
+    course?.openingPosition && course.skillId === recommendation?.skillId
+      ? {
+          projectId: project.id,
+          lessonId: course.id,
+          position: course.openingPosition,
+          completedAt: course.completedAt,
+        }
+      : recommendation
+        ? resume[recommendation.skillId]
+        : undefined;
+  const direct = recommendation && (
+    <QuickPractice projectId={project.id} skillId={recommendation.skillId} label="直接练一题" />
+  );
+  const lesson = (primary: boolean) =>
+    recommendation &&
+    (quickLesson ? (
+      <ContinueLesson compact primary={primary} resume={quickLesson} />
+    ) : (
+      <StartLesson
+        primary={primary}
+        projectId={project.id}
+        source={{ kind: 'skill', skillId: recommendation.skillId }}
+        label={primary ? '开始短课' : '先看短课'}
+      />
+    ));
   const today = recommendation && (
     <TodayPlan
       key={recommendation.skillId}
-      title={recommendation.title}
-      reason={recommendation.reason}
+      title={
+        !target && topicExercise && topicExercise.length <= 32 && /[？?]$/.test(topicExercise)
+          ? topicExercise
+          : recommendation.title
+      }
       studied={!!quickLesson?.completedAt}
+      initialMinutes={
+        !sessions.length &&
+        !courses.length &&
+        /(?:只有|只剩|仅有|就剩)\s*(?:5|五)\s*分钟/.test(project.intakeGoal ?? '')
+          ? 5
+          : 15
+      }
       settings={interviewSettings}
       quick={
         <QuickPractice
@@ -214,17 +283,28 @@ export default async function ProjectPage({
           label="练这一题"
         />
       }
-      lesson={
-        quickLesson ? (
-          <ContinueLesson resume={quickLesson} />
-        ) : (
-          <StartLesson
-            projectId={project.id}
-            source={{ kind: 'skill', skillId: recommendation.skillId }}
-          />
+      retake={
+        target && (
+          <form
+            action={beginRetake.bind(
+              null,
+              project.id,
+              target.reviewId,
+              target.qaItemId,
+              randomUUID(),
+            )}
+          >
+            <SubmitButton size="lg" pendingLabel="正在准备…">
+              <Repeat2 aria-hidden />
+              重新答原题
+            </SubmitButton>
+          </form>
         )
       }
-      interview={<StartInterview projectId={project.id} variant="primary" label="开始面试" />}
+      lesson={lesson(true)}
+      replay={lesson(false)}
+      alternative={direct}
+      interview={<StartInterview projectId={project.id} variant="primary" label="开始模拟面试" />}
       preferences={settingsDialog('sm')}
     />
   );
@@ -233,23 +313,21 @@ export default async function ProjectPage({
       {(jobs.some((j) => j.status === 'queued' || j.status === 'running') ||
         sessions.some((r) => sessionProgress(r).pending)) && <RefreshWhilePending />}
       <PageHeader
-        eyebrow={
-          (role?.name ?? project.roleId) +
-          ' · ' +
-          (project.intakeSnapshot ? '按本次目标规划' : '准备项目')
-        }
-        title={project.title}
+        title={heading}
         actions={
           <Button asChild size="sm" variant="secondary">
             <Link href={'/projects/' + project.id + '/skills'}>
               <MapIcon aria-hidden />
-              查看技能地图
+              技能地图
             </Link>
           </Button>
         }
       />
       <NextStepCard
         today={today}
+        focus={nextFocus}
+        finishedReview={typeof query.finishedReview === 'string' ? query.finishedReview : undefined}
+        alternative={course && direct}
         preview={interviewPreview(interviewSettings)}
         completedLessons={completed}
         projectId={project.id}
@@ -284,7 +362,6 @@ export default async function ProjectPage({
               ))}
             </Card>
           )}
-          {step.kind !== 'start_interview' && !active && today && <Card>{today}</Card>}
           {intake?.needsReview && sessions.length === 0 && (
             <IntakeDocumentsReview
               projectId={project.id}
@@ -379,7 +456,8 @@ export default async function ProjectPage({
           )}
         </div>
         <aside className="grid min-w-0 gap-3 lg:sticky lg:top-4">
-          <Card id="interview" className="grid gap-3">
+          <RecentSessions sessions={recent} courses={courses} projectId={project.id} />
+          <Card id="interview" className="grid scroll-mt-4 gap-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="text-title flex items-center gap-2 font-semibold">
                 <Mic aria-hidden className="text-primary-soft-foreground size-5" />
@@ -387,22 +465,8 @@ export default async function ProjectPage({
               </h2>
               {settingsDialog('sm')}
             </div>
-            <p className="text-meta text-muted-foreground">
-              {active?.source === 'retake'
-                ? '原题复测还在进行，可以继续作答，也可以另开一场。'
-                : active
-                  ? '上一场面试还在进行，可以继续，也可以另开一场。'
-                  : '按岗位方向练习，面试官会根据你的回答决定是否追问。'}
-            </p>
             <p className="text-meta text-muted-foreground">{interviewPreview(interviewSettings)}</p>
             <div className="flex flex-wrap items-center gap-2">
-              {active && (
-                <Button asChild size="sm" variant="secondary">
-                  <Link href={interviewPath(project.id, active.id)}>
-                    {active.source === 'retake' ? '继续原题复测' : '继续面试'}
-                  </Link>
-                </Button>
-              )}
               <form action={begin.bind(null, project.id, randomUUID())}>
                 <SubmitButton
                   size="sm"
@@ -412,9 +476,24 @@ export default async function ProjectPage({
                   {active ? '另开一场' : '开始面试'}
                 </SubmitButton>
               </form>
-              <QuickPractice projectId={project.id} />
+              {!today && <QuickPractice projectId={project.id} />}
             </div>
           </Card>
+          {!!project.intakeGoal && (
+            <details className="group border-card-border bg-card shadow-card rounded-card min-w-0 border p-4">
+              <summary className="text-title flex cursor-pointer list-none items-center gap-2 font-medium">
+                <Target aria-hidden className="text-primary size-5" />
+                准备目标
+                <ChevronDown
+                  aria-hidden
+                  className="text-muted-foreground ml-auto size-4 group-open:rotate-180"
+                />
+              </summary>
+              <p className="text-body mt-3 wrap-anywhere whitespace-pre-wrap">
+                {project.intakeGoal}
+              </p>
+            </details>
+          )}
           <Growth
             projectId={project.id}
             milestones={milestones}
@@ -422,14 +501,9 @@ export default async function ProjectPage({
             completed={completed}
             reviewed={sessions.filter((s) => s.reviewId).length}
           />
-          <RecentSessions sessions={recent} counts={counts} />
+
           <Card className="flex flex-wrap items-center justify-between gap-3">
-            <div className="grid gap-1">
-              <h2 className="text-title font-semibold">面试录音</h2>
-              <p className="text-meta text-muted-foreground">
-                上传已有录音，查看按说话人分段的转写。
-              </p>
-            </div>
+            <h2 className="text-title font-semibold">面试录音</h2>
             <div className="flex flex-wrap gap-2">
               {recording && (
                 <Button asChild variant="ghost" size="sm">

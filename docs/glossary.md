@@ -56,6 +56,7 @@
 | 问答 | QA item | `qa_items` | 一个问题及其回答；追问通过 `parentQaItemId` 关联主问题 |
 | 主问题 | main question | `parentQaItemId = null` | |
 | 追问 | follow-up | `followUpIndex` 1..N | |
+| 跳过 | skip | `turns[].skipped` | 完整模拟中的主动跳题，保留题面并记为未作答 |
 | 面试状态 | interview status | `InterviewStatus` | 未开始 `not_started`、出题中 `asking`、等待回答 `awaiting_answer`、判断中 `deciding`、正常结束 `completed`、用户放弃 `abandoned` |
 | 朗读偏好 | narration settings | `NarrationSettings` | `voice` 是百炼音色 ID，`speed` 取 slow、standard 或 fast，`autoRead` 控制新题自动播放 |
 | 面试设置 | interview settings | `InterviewSettings` | `mainQuestionCount` 为每场主问题总数，`maxFollowUps` 为每道主问题的追问上限 |
@@ -193,6 +194,8 @@
 | 名称 | 中文 | 含义 |
 | --- | --- | --- |
 | `QuickPractice` | 只练一题 | 属于 `mock`，单场 1 道主问题、无追问，可指定考点。与回到原题的 `retake` 分开 |
+| `guidedPractice` | 单题练习 | 新单题场次的可选标记，启用两级提示 |
+| `hintLevel` | 已查看提示级别 | 当前轮次已公开的最高级别，1 为「给点提示」，2 为「看答题思路」。提交后问答记录显示「看过提示」 |
 | `TodayPlan` | 今天的练习建议 | 依据本次选择的可用时间和已有记录提供入口，不写账户设置 |
 | `sessionProgress` | 场次处理进度 | 由面试、转写与复盘任务推导的展示状态，非持久化状态机 |
 | `practice` | 主问题出题上下文 | 当次计划的可选信息，包含提问角度、近期问题、可选的路线练习要求和私人考点标识 |

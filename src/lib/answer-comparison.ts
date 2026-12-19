@@ -20,6 +20,7 @@ export function comparisonSide(
     qaId: qa.id,
     question: text(qa.questionIds),
     answer: text(qa.answerIds),
+    answerIds: qa.answerIds,
     findings: qa.findings,
     criteria: qa.criteria ?? [],
     rubric: report.rubric,

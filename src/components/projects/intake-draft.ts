@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { preparationHandoffSchema } from '@/lib/auth-form';
 
+const guestGoalKey = 'preploop:guest-goal';
 const guestDraftKey = 'preploop:guest-intake';
 const guestDraft = z.object({ handoff: preparationHandoffSchema, goal: z.string().max(100000) });
 
@@ -11,6 +12,15 @@ function draftKey(ownerId: string) {
 type DraftStorage = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
 
 export type IntakeLaunchResult = { projectId: string } | { error: string; requiresKey?: boolean };
+
+export function readGuestGoal(storage: DraftStorage) {
+  return storage.getItem(guestGoalKey) ?? '';
+}
+
+export function saveGuestGoal(storage: DraftStorage, goal: string) {
+  if (goal) storage.setItem(guestGoalKey, goal);
+  else storage.removeItem(guestGoalKey);
+}
 
 export function saveGuestIntake(storage: DraftStorage, handoff: string, goal: string) {
   storage.setItem(guestDraftKey, JSON.stringify({ handoff, goal }));
@@ -29,6 +39,7 @@ export function recoverIntakeDraft(
       if (guest.success && guest.data.handoff === handoff) {
         saveIntakeDraft(storage, ownerId, guest.data.goal);
         storage.removeItem(guestDraftKey);
+        if (readGuestGoal(storage) === guest.data.goal) saveGuestGoal(storage, '');
         return { goal: guest.data.goal, requestId: null, handedOff: true };
       }
     } catch {

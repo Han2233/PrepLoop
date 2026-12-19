@@ -33,7 +33,7 @@ export function PracticePath({
           ? 1
           : 0;
   const steps = [
-    { label: '面试准备', icon: BookOpen, href: home + '#preparation' },
+    { label: '面试准备', icon: BookOpen, href: home },
     { label: '模拟面试', icon: MessagesSquare, href: interview ?? home + '#interview' },
     { label: '回答复盘', icon: ScanText, href: path.includes('/reviews/') ? path : review },
     {
@@ -70,7 +70,7 @@ export function PracticePath({
                 <ChevronRight
                   aria-hidden
                   className={cn(
-                    'text-subtle-foreground size-3 shrink-0',
+                    'text-subtle-foreground size-3 shrink-0 max-[360px]:hidden',
                     studio && 'max-sm:hidden',
                   )}
                 />

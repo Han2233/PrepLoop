@@ -15,3 +15,12 @@ it('shows the question budget before starting, including the no-follow-up case',
     '1 道主问题 · 不追问 · 约 3 分钟',
   );
 });
+
+it('starts with the lesson, then moves to the same question after remediation', () => {
+  expect(todayPlan(15, false, settings).path).toEqual(['看短课', '答一题', '看复盘']);
+  expect(todayPlan(5, false, settings).path).toEqual(['1 道主问题', '答完看复盘']);
+  expect(todayPlan(15, true, settings, true).action).toBe('retake');
+  expect(todayPlan(30, true, { mainQuestionCount: 10, maxFollowUps: 5 }, true).action).toBe(
+    'retake',
+  );
+});

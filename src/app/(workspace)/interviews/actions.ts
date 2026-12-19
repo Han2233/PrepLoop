@@ -14,6 +14,8 @@ import {
   finishInterview,
   interviewView,
   retryInterview,
+  revealInterviewHint,
+  skipInterviewQuestion,
 } from '@/server/services/interviews';
 
 export async function beginRetake(
@@ -43,7 +45,6 @@ function throwActionError(error: unknown): never {
 function answerError(error: unknown) {
   const { status, message } = publicError(error);
   if (status === 404) notFound();
-  if (status >= 500) throw error;
   return message;
 }
 export async function begin(projectId: string, id: string) {
@@ -106,6 +107,33 @@ export async function answer(
   revalidatePath('/interviews');
   return '';
 }
+export async function showPracticeHint(projectId: string, id: string, seq: number, level: 1 | 2) {
+  const ctx = await requireOwner();
+  checkIds(projectId, id);
+  if (!interviewSeq.safeParse(seq).success || (level !== 1 && level !== 2)) notFound();
+  try {
+    await revealInterviewHint(ctx, projectId, id, seq, level);
+  } catch (error) {
+    return answerError(error);
+  }
+  revalidatePath(interviewPath(projectId, id));
+  return '';
+}
+
+export async function skipQuestion(projectId: string, id: string, seq: number) {
+  const ctx = await requireOwner();
+  checkIds(projectId, id);
+  if (!interviewSeq.safeParse(seq).success) notFound();
+  try {
+    await skipInterviewQuestion(ctx, projectId, id, seq);
+  } catch (error) {
+    return answerError(error);
+  }
+  revalidatePath('/projects/' + projectId, 'layout');
+  revalidatePath('/interviews');
+  return '';
+}
+
 export async function end(projectId: string, id: string) {
   const ctx = await requireOwner();
   checkIds(projectId, id);

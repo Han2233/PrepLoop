@@ -1,6 +1,8 @@
 import { renderToStaticMarkup as render } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import type { ReportFinding, ReportQuestion, ReviewActionItem } from '@/lib/review-detail';
+import { alignAnswers, type comparisonSide } from '@/lib/answer-comparison';
+import { AnswerComparison } from './answer-comparison';
 import { FindingCard } from './finding-card';
 import { QuestionNav, questionStatusText } from './question-nav';
 import { ReportOverview } from './report-overview';
@@ -56,6 +58,15 @@ const questions = [
 ];
 
 describe('ReportOverview', () => {
+  it('keeps the answer count but removes empty tiles and actions when there is no kept feedback', () => {
+    const html = render(
+      <ReportOverview questions={[question('one', 1, 0, [])]} onSelect={() => {}} />,
+    );
+    expect(html).toContain('已回答 1 道');
+    expect(html).not.toContain('待练习 0 条');
+    expect(html).not.toContain('本场后续行动');
+    expect(html).toContain('本场没有保留的反馈');
+  });
   it('counts kept feedback into tiles that open their first finding', () => {
     const html = render(<ReportOverview questions={questions} onSelect={() => {}} />);
     expect(html.match(/data-variant="raised"/g)).toHaveLength(1);
@@ -92,7 +103,8 @@ describe('ReportOverview', () => {
       />,
     );
     expect(html).toContain('本场后续行动');
-    expect(html.indexOf('重新回答')).toBeLessThan(html.indexOf('开始短课'));
+    expect(html.indexOf('重新回答')).toBeLessThan(html.indexOf('针对性学习'));
+    expect(html).toContain('看反馈');
     expect(html).toContain('主问题 1 · 追问 1 · 线上问题排查');
     expect(html).toContain('先整理批大小的说法。');
     expect(html).toContain('主问题 1 · 缓存一致性');
@@ -133,6 +145,46 @@ describe('ReportOverview', () => {
       '本场没有需要跟进的行动。',
     );
   });
+});
+
+it('places an actionable verified quote above the full review and offers a return to the project', () => {
+  const original = finding('lead', {
+    verdict: 'revise',
+    issueType: 'knowledge_gap',
+    action: learn,
+    evidence: [
+      {
+        revisionId: utterance,
+        utteranceId: utterance,
+        charStart: 0,
+        charEnd: 6,
+        quote: '先删缓存再写库',
+      },
+    ],
+  });
+  const html = render(
+    <ReportReader
+      projectId="p1"
+      reviewId="r1"
+      questions={[{ ...question('q1', 1, 0, [original]), answerIds: [utterance] }]}
+      speech={[{ id: utterance, role: 'candidate', text: '先删缓存再写库' }]}
+      actions={[
+        {
+          key: 'learn:cache',
+          activity: 'learn',
+          findingIds: ['lead'],
+          questionIds: ['q1'],
+          state: 'pending',
+          reason: null,
+        },
+      ]}
+    />,
+  );
+  expect(html).toContain('先补这一点');
+  expect(html.indexOf('先补这一点')).toBeLessThan(html.indexOf('已回答 1 道'));
+  expect(html).toContain('先删缓存再写库');
+  expect(html).toContain('今天先到这');
+  expect(html).toContain('/projects/p1?finishedReview=r1');
 });
 
 describe('QuestionNav', () => {
@@ -245,8 +297,9 @@ describe('ReportReader actions on feedback cards', () => {
     );
   it('offers one lesson per skill and points the merged suggestion to it', () => {
     const html = render2('pending');
-    // One in the overview list, one on the first card.
-    expect(html.match(/开始短课/g)).toHaveLength(2);
+    // The overview locates feedback. Only the action on the finding starts the course.
+    expect(html.match(/开始短课/g)).toHaveLength(1);
+    expect(html).toContain('看反馈 · 针对性学习');
     expect(html).toContain('与主问题 1 合并为一节短课');
     expect(html).not.toContain('复测已补上');
   });
@@ -255,4 +308,82 @@ describe('ReportReader actions on feedback cards', () => {
     expect(html.match(/复测已补上/g)).toHaveLength(2);
     expect(html).toContain('本场的行动都已完成。');
   });
+});
+
+describe('AnswerComparison', () => {
+  const criteria = [{ criterionId: 'cache', description: '解释重试后何时读取新价' }];
+  const evidence = [
+    {
+      revisionId: utterance,
+      utteranceId: utterance,
+      charStart: 1,
+      charEnd: 3,
+      quote: '缓存',
+    },
+  ];
+  const side: ReturnType<typeof comparisonSide> = {
+    reportId: 'before',
+    qaId: 'qa1',
+    question: '何时能读取新价？',
+    answer: '等缓存过期',
+    answerIds: [utterance],
+    criteria,
+    findings: [finding('f-before', { criterionId: 'cache', evidence, issueType: 'knowledge_gap' })],
+    rubric: '1',
+    questionsVersion: '1',
+    completedAt: null,
+  };
+  const after = {
+    ...side,
+    reportId: 'after',
+    answer: '重试成功后读主库',
+    findings: [
+      finding('f-after', {
+        criterionId: 'cache',
+        evidence: [{ ...evidence[0]!, charStart: 0, charEnd: 4, quote: '重试成功' }],
+      }),
+    ],
+  };
+  const show = (current: typeof after) =>
+    render(
+      <AnswerComparison
+        projectId="p1"
+        view={{ ...alignAnswers(side, current), projectTitle: '缓存' }}
+      />,
+    );
+  it('surfaces a verified change for the same question and rubric', () => {
+    const html = show(after);
+    expect(html).toContain('这次讲清了什么');
+    expect(html.indexOf('这次讲清了什么')).toBeLessThan(html.indexOf('面试原题'));
+    expect(html).toContain('/projects/p1/reviews/after#f-f-after');
+    expect(html).toContain('/projects/p1?finishedReview=after');
+  });
+  it('avoids implying improvement when versions or evidence do not support a comparison', () => {
+    expect(show({ ...after, answerIds: ['different-utterance'] })).not.toContain('这次讲清了什么');
+    expect(show({ ...after, answer: '另一段回答' })).not.toContain('这次讲清了什么');
+    expect(show({ ...after, rubric: '2' })).not.toContain('这次讲清了什么');
+    expect(show({ ...after, findings: [] })).not.toContain('这次讲清了什么');
+    expect(
+      show({
+        ...after,
+        findings: [finding('withdrawn', { criterionId: 'cache', verdict: 'withdraw', evidence })],
+      }),
+    ).not.toContain('这次讲清了什么');
+  });
+});
+
+it('opens the answered question when a full interview started with a skip', () => {
+  const html = render(
+    <ReportReader
+      projectId="p"
+      reviewId="r"
+      questions={[
+        question('skipped', 1, 0, [], false),
+        { ...question('answered', 2, 0, []), answerIds: [utterance] },
+      ]}
+      speech={[{ id: utterance, role: 'candidate', text: '重试沿用同一个请求号。' }]}
+    />,
+  );
+  expect(html).toContain('重试沿用同一个请求号。');
+  expect(html).toContain('主问题 1，未作答');
 });

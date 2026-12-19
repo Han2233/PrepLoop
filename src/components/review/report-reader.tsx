@@ -80,7 +80,9 @@ export function ReportReader({
       (q) =>
         fragment === 'q-' + q.id ||
         q.findings.some((f) => fragment === 'f-' + f.id || fragment === 's-' + f.id),
-    ) ?? questions[0];
+    ) ??
+    questions.find((q) => q.answered) ??
+    questions[0];
   const anchoredFinding = anchor?.findings.find((f) => fragment === 'f-' + f.id);
   const index = Number(number ?? 0);
   const evidence = anchoredFinding?.evidence[index] ?? anchoredFinding?.evidence[0];
@@ -190,6 +192,42 @@ export function ReportReader({
   const retakeOnCard = visible.some((f) => f.action?.type === 're_answer');
   const retake = retakeControls?.[question.id];
   const comparisons = comparisonControls?.[question.id];
+  const lead = actions.flatMap((item) => {
+    if (item.state !== 'pending') return [];
+    const id = item.findingIds[0];
+    const owner = questions.find((q) => q.answered && q.findings.some((f) => f.id === id));
+    const entry = owner?.findings.find((f) => f.id === id);
+    const quote = entry?.evidence.find((part) => {
+      const utterance = byId.get(part.utteranceId);
+      return (
+        owner?.answerIds.includes(part.utteranceId) &&
+        utterance?.role === 'candidate' &&
+        part.quote.trim() &&
+        utterance.text.includes(part.quote)
+      );
+    });
+    if (
+      !owner ||
+      !entry ||
+      !quote ||
+      !entry.issueType ||
+      !entry.action ||
+      (entry.verdict !== 'keep' && entry.verdict !== 'revise') ||
+      entry.action.type !== item.activity
+    )
+      return [];
+    return [{ owner, entry, quote }];
+  })[0];
+  const leadAction = !lead ? null : lead.entry.action?.type === 'learn' ? (
+    <StartLesson
+      primary
+      projectId={projectId}
+      source={{ kind: 'finding', reviewId, findingId: lead.entry.id }}
+    />
+  ) : lead.entry.action?.type === 're_answer' ? (
+    retakeControls?.[lead.owner.id]
+  ) : null;
+  const finishUrl = '/projects/' + projectId + '?finishedReview=' + encodeURIComponent(reviewId);
   return (
     <>
       <ReportOverview
@@ -197,6 +235,35 @@ export function ReportReader({
         actions={actions}
         ranking={ranking}
         onSelect={openFinding}
+        lead={
+          lead && (
+            <div className="border-border grid gap-3 border-b pb-5">
+              <div className="grid gap-1">
+                <h2 className="text-title font-semibold">先补这一点</h2>
+                {lead.owner.questionIds.length > 0 && (
+                  <p className="text-meta text-muted-foreground wrap-anywhere">
+                    {lead.owner.questionIds.map((id) => byId.get(id)?.text).join(' ')}
+                  </p>
+                )}
+                <p className="text-body wrap-anywhere">{lead.entry.claim}</p>
+              </div>
+              <blockquote className="bg-card/75 text-body rounded-item p-3 wrap-anywhere">
+                “{lead.quote.quote}”
+              </blockquote>
+              <p className="text-body wrap-anywhere">{lead.entry.action?.instruction}</p>
+              <div className="flex flex-wrap items-center gap-2">
+                {leadAction}
+                <Button
+                  size="sm"
+                  variant={leadAction ? 'ghost' : 'primary'}
+                  onClick={() => openFinding(lead.entry.id)}
+                >
+                  看反馈和依据
+                </Button>
+              </div>
+            </div>
+          )
+        }
       />
       {recordingId && (
         <AudioTimeline
@@ -332,6 +399,17 @@ export function ReportReader({
           onSeek={recordingId ? seek : undefined}
         />
       </div>
+      <Card className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 className="text-title font-semibold">今天练到这里</h2>
+          <p className="text-meta text-muted-foreground">
+            本场已回答 {questions.filter((q) => q.answered).length} 道
+          </p>
+        </div>
+        <Button asChild variant="secondary">
+          <Link href={finishUrl}>今天先到这</Link>
+        </Button>
+      </Card>
     </>
   );
 }

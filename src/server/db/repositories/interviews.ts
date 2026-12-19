@@ -94,6 +94,13 @@ export function listInterviews({ db, ownerId }: ServiceContext, projectId?: stri
       source: interviews.source,
       status: interviews.status,
       startedAt: interviews.startedAt,
+      endedAt: interviews.endedAt,
+      focus: sql<string | null>`case
+        when ${interviews.endedAt} is null then ${interviews.state}->'plan'->coalesce((${interviews.state}->>'mainIndex')::int,0)->>'focus'
+        when jsonb_array_length(${interviews.state}->'plan') = 1 then ${interviews.state}#>>'{plan,0,focus}'
+        end`,
+      guidedPractice: sql<boolean>`coalesce(${interviews.state}->>'guidedPractice' = 'true',false)`,
+      assistedPractice: sql<boolean>`jsonb_path_exists(${interviews.state}, '$.turns[*] ? (exists (@.hintLevel) && @.answer != null)')`,
       reviewStatus: latestStatus('review.generate'),
       transcriptionStatus: latestStatus('recording.transcribe'),
       emptyTranscription: emptyRawRecording(ownerId, interviews.id),
@@ -156,7 +163,7 @@ export async function archiveMockTranscript(
   const revisionId = randomUUID();
   const common = { ownerId, interviewId, revisionId };
   const { turns, plan } = interview.state;
-  const hasAnswers = turns.some((turn) => turn.answer !== null);
+  const hasAnswers = turns.some((turn) => turn.answer !== null && !turn.hintLevel);
   await db.insert(transcriptRevisions).values({
     id: revisionId,
     ownerId,

@@ -8,6 +8,7 @@ import { reviewPath } from '@/lib/review-detail';
 import { projectIdSchema } from '@/lib/project-documents';
 import { requireOwner } from '@/server/next/auth';
 import { remediationLessonIds } from '@/server/services/lessons';
+import { recentPractice } from '@/server/services/project-next-step';
 import { listInterviews } from '@/server/services/interviews';
 
 export default async function ProjectLayout({
@@ -24,8 +25,12 @@ export default async function ProjectLayout({
     listInterviews(ctx, id.data),
     remediationLessonIds(ctx, id.data),
   ]);
-  const last = sessions.find((s) => s.source === 'mock');
-  const report = sessions.find((s) => s.source !== 'retake' && s.reviewId)?.reviewId;
+  const last = sessions.find(
+    (s) => s.source === 'mock' && s.status !== 'completed' && s.status !== 'abandoned',
+  );
+  const report = recentPractice(sessions).find(
+    (s) => s.source !== 'retake' && s.reviewId,
+  )?.reviewId;
   const target = report ? reviewPath(id.data, report) : null;
   const retakes = sessions.filter((s) => s.source === 'retake');
   const active = retakes.find((s) => s.status !== 'completed' && s.status !== 'abandoned');

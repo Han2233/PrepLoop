@@ -8,6 +8,10 @@ import { listInterviews } from './interviews';
 type Sessions = Awaited<ReturnType<typeof listInterviews>>;
 type Courses = Awaited<ReturnType<typeof projectLessons>>;
 
+export function recentPractice(sessions: Sessions) {
+  return [...sessions].sort((a, b) => +(b.endedAt ?? b.startedAt) - +(a.endedAt ?? a.startedAt));
+}
+
 /** A project's interview still waiting for answers, if any. */
 export function activeInterview(sessions: Sessions) {
   return sessions.find(
@@ -21,11 +25,18 @@ export function activeInterview(sessions: Sessions) {
  */
 export function projectNextStep(sessions: Sessions, courses: Courses): NextStep {
   const active = activeInterview(sessions);
-  const reviewed = sessions.find((s) => sessionProgress(s).state === 'reviewed');
   const lastRead = latestUnfinishedLesson(courses);
-  const latest = sessions[0];
+  const latest = recentPractice(sessions)[0];
+  const lastSubmission = latest?.endedAt ?? latest?.startedAt;
   const progress = latest && sessionProgress(latest);
+  const reviewed = progress?.state === 'reviewed' ? latest : undefined;
+  const completed = courses
+    .filter((c) => c.completedAt && (!lastSubmission || c.completedAt >= lastSubmission))
+    .sort((a, b) => +b.completedAt! - +a.completedAt!)[0];
+  const reading = lastRead && (!lastSubmission || lastRead.at >= lastSubmission) ? lastRead : null;
   const task =
+    !completed &&
+    !reading &&
     progress &&
     progress.state !== 'active' &&
     progress.state !== 'ended' &&
@@ -45,12 +56,19 @@ export function projectNextStep(sessions: Sessions, courses: Courses): NextStep 
     ...(active && {
       activeInterview: { id: active.id, source: active.source === 'retake' ? 'retake' : 'mock' },
     }),
-    ...(lastRead && {
+    ...(completed?.completedAt && {
+      completedLesson: {
+        lessonId: completed.id,
+        title: completed.title,
+        completedAt: completed.completedAt,
+      },
+    }),
+    ...(reading && {
       lastLesson: {
-        lessonId: lastRead.lessonId,
-        title: lastRead.title,
-        position: lastRead.position,
-        readAt: lastRead.at,
+        lessonId: reading.lessonId,
+        title: reading.title,
+        position: reading.position,
+        readAt: reading.at,
       },
     }),
     ...(reviewed?.reviewId && {
@@ -76,7 +94,7 @@ export async function projectListContext(ctx: ServiceContext, projectIds: readon
       projectIds.map(async (id) => {
         const sessions = allSessions.filter((s) => s.projectId === id);
         const courses = await projectLessons(ctx, id);
-        const latest = sessions[0];
+        const latest = recentPractice(sessions)[0];
         const lessonTask = tasks.find((t) => t.projectId === id);
         const refreshing =
           sessions.some((s) => sessionProgress(s).pending) ||

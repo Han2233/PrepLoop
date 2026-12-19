@@ -61,3 +61,19 @@ it('offers reupload and the original recording when transcription found no speec
   expect(html).toContain('href="/projects/p/recordings/r"');
   expect(html).not.toContain('校对转写');
 });
+
+it('returns to the plan when the learner explicitly finishes this report, never a newer one', () => {
+  const card = (finishedReview: string) =>
+    renderToStaticMarkup(
+      <NextStepCard
+        projectId="p"
+        step={{ kind: 'view_review', reviewId: 'new', interviewAt: new Date() }}
+        statuses={[]}
+        today={<span>练习建议</span>}
+        finishedReview={finishedReview}
+      />,
+    );
+  expect(card('old')).toContain('稍后再看');
+  expect(card('new')).toContain('练习建议');
+  expect(card('new')).not.toContain('查看复盘');
+});

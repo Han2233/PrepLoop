@@ -104,7 +104,7 @@ it('renders the requested step with reloadable links and its previously submitte
   expect(markup).toContain('?step=step-2&amp;explain=1#lesson-diagram');
 });
 
-it('puts the teacher, the subtitle and the controls on the stage', () => {
+it('starts in reading mode, keeps listening mounted and places navigation after content', () => {
   const markup = renderToStaticMarkup(
     <LessonReader
       chapters={stageSteps.map(({ id, title }) => ({ id, title }))}
@@ -123,7 +123,10 @@ it('puts the teacher, the subtitle and the controls on the stage', () => {
   expect(markup).toContain('老师 · 第 1 步 / 共 2 步 · 问题');
   expect(markup).toContain('先看问题。');
   expect(markup).toContain('开始讲解');
-  expect(markup.indexOf('开始讲解')).toBeLessThan(markup.indexOf('aria-label="图示"'));
+  expect(markup).toMatch(/aria-pressed="true"[^>]*>.*?看图文<\/button>/);
+  expect(markup).toMatch(/data-listening-controls="true"[^>]*hidden/);
+  expect(markup.indexOf('aria-label="图示"')).toBeLessThan(markup.indexOf('切换学习步骤'));
+  expect(markup.indexOf('正文')).toBeLessThan(markup.indexOf('切换学习步骤'));
   expect(markup).toContain('重听本步');
   expect(markup).toContain('aria-pressed="true"');
   expect(markup).toContain('自动翻页');
@@ -132,7 +135,7 @@ it('puts the teacher, the subtitle and the controls on the stage', () => {
   // The chat stays mounted behind its tab so an answer in progress is not cut off.
   expect(markup).toMatch(/id="stage-panel-chat"[^>]*hidden/);
   expect(markup).toContain('问答区');
-  expect(markup).toContain('再看解释。');
+  expect(markup).not.toContain('再看解释。');
 });
 
 it('shows the whole diagram before playback and lists the current step sentence by sentence', () => {

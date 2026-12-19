@@ -10,10 +10,12 @@ export function StartLesson({
   projectId,
   source,
   label = '开始短课',
+  primary = false,
 }: {
   projectId: string;
   source: LessonSource;
   label?: string;
+  primary?: boolean;
 }) {
   const [error, submit, pending] = useActionState(async () => {
     try {
@@ -33,7 +35,12 @@ export function StartLesson({
   }, '');
   return (
     <form action={submit} className="grid justify-items-start gap-1">
-      <Button type="submit" size="sm" variant="soft" disabled={pending}>
+      <Button
+        type="submit"
+        size={primary ? 'lg' : 'sm'}
+        variant={primary ? 'primary' : 'soft'}
+        disabled={pending}
+      >
         <BookOpen aria-hidden />
         {pending ? '正在打开…' : label}
       </Button>

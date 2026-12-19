@@ -9,6 +9,8 @@ import { SpeechSubmissionRejected } from '../speech/transport';
 import { createReviewHandler } from './review-job';
 import { reviewJobType } from './reviews';
 import { reviewDetail } from './review-detail';
+import { prepareInterviewPractice } from './interview-practice';
+import { readProject } from '../db/repositories/projects';
 import { getMediaDownload } from './media';
 import { pollAnswerClip, uploadAnswerClip } from './answer-clips';
 import { createModelAdapter } from '../ai/model';
@@ -36,6 +38,8 @@ import {
   listInterviews,
   recommendInterviewPractice,
   retryInterview,
+  revealInterviewHint,
+  skipInterviewQuestion,
   startInterview,
   submitInterviewAnswer,
 } from './interviews';
@@ -188,6 +192,70 @@ databaseTest(
     expect(await step()).toBe(false);
     expect(await db.select().from(transcriptRevisions)).toHaveLength(1);
     expect(await db.select().from(jobs).where(eq(jobs.type, 'review.generate'))).toHaveLength(1);
+  },
+);
+
+databaseTest(
+  'skipping is owner-scoped, idempotent and leaves no answer evidence',
+  async ({ db }) => {
+    const { ctx, other, project, id, step, view } = await setup(db);
+    await startInterview(ctx, project, id);
+    await step();
+    await expect(skipInterviewQuestion(other, project, id, 1)).rejects.toMatchObject({
+      code: 'not_found',
+    });
+    await expect(revealInterviewHint(ctx, project, id, 1, 1)).rejects.toMatchObject({
+      code: 'conflict',
+    });
+    await skipInterviewQuestion(ctx, project, id, 1);
+    await skipInterviewQuestion(ctx, project, id, 1);
+    await step();
+    await submitInterviewAnswer(ctx, project, id, 2, '我会验证重复请求的处理。', undefined, true);
+    expect(await view()).toMatchObject({
+      ended: true,
+      turns: [{ answer: null, skipped: true }, { answer: '我会验证重复请求的处理。' }],
+      reviewJob: { status: 'queued' },
+    });
+    const items = await db.select().from(qaItems).orderBy(qaItems.seq);
+    expect(items.map((item) => item.answerUtteranceIds.length)).toEqual([0, 1]);
+  },
+);
+
+databaseTest(
+  'assisted practice survives reload and retains answers without review evidence',
+  async ({ db }) => {
+    const { ctx, other, project, id, step, view } = await setup(db);
+    await startInterview(ctx, project, id, { quick: true });
+    await step();
+    await expect(revealInterviewHint(other, project, id, 1, 1)).rejects.toMatchObject({
+      code: 'not_found',
+    });
+    await expect(skipInterviewQuestion(ctx, project, id, 1)).rejects.toMatchObject({
+      code: 'conflict',
+    });
+    await revealInterviewHint(ctx, project, id, 1, 1);
+    await revealInterviewHint(ctx, project, id, 1, 2);
+    await revealInterviewHint(ctx, project, id, 1, 1);
+    expect(await view()).toMatchObject({
+      turns: [{ hintLevel: 2 }],
+      practiceGuide: { focus: expect.any(String) },
+    });
+    const answer = '我会验证提交以后查询到的订单结果。';
+    await submitInterviewAnswer(ctx, project, id, 1, answer);
+    expect(await view()).toMatchObject({
+      ended: true,
+      assistedPractice: true,
+      turns: [{ answer }],
+      reviewJob: undefined,
+    });
+    expect(await listInterviews(ctx, project)).toMatchObject([{ assistedPractice: true }]);
+    const savedProject = await readProject(ctx, project);
+    expect((await prepareInterviewPractice(ctx, savedProject!)).record.size).toBe(0);
+    expect(await db.select().from(transcriptRevisions)).toMatchObject([
+      { confirmedForReviewAt: null },
+    ]);
+    expect(await db.select().from(jobs).where(eq(jobs.type, reviewJobType))).toEqual([]);
+    expect(await db.select().from(skillObservations)).toEqual([]);
   },
 );
 

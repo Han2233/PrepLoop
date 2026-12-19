@@ -17,6 +17,7 @@ import { lessonPosition, storedStepIds, type LessonPosition } from '../../lib/le
 import { lessonSourceSchema, type LessonSource } from '../../lib/lesson';
 import {
   jobs,
+  learningTasks,
   lessonStepAnswers,
   lessonMessages,
   lessonProgress,
@@ -142,6 +143,7 @@ export async function projectLessons(ctx: ServiceContext, projectId: string) {
   const rows = await ctx.db
     .select({
       ...lessonListFields,
+      createdAt: lessons.createdAt,
       questions: ctx.db.$count(
         lessonMessages,
         and(
@@ -255,6 +257,28 @@ export function latestUnfinishedLesson(courses: Awaited<ReturnType<typeof projec
     position: latest.position,
     at: latest.progressAt,
   };
+}
+
+// Old lessons remain readable after a retake. Only a still-open task should lead the home card.
+export async function pendingLessonRetake(
+  ctx: ServiceContext,
+  projectId: string,
+  source: Extract<LessonSource, { kind: 'finding' }>,
+) {
+  const [open] = await ctx.db
+    .select({ id: learningTasks.id })
+    .from(learningTasks)
+    .where(
+      and(
+        eq(learningTasks.ownerId, ctx.ownerId),
+        eq(learningTasks.projectId, projectId),
+        eq(learningTasks.origin, 'finding'),
+        eq(learningTasks.originFindingId, source.findingId),
+        eq(learningTasks.status, 'pending'),
+      ),
+    )
+    .limit(1);
+  return open ? lessonRetakeTarget(ctx, projectId, source) : null;
 }
 
 /** Resolve a remedial lesson back to its saved source question, including repeated retakes. */

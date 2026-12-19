@@ -5,7 +5,7 @@ import { createModelAdapter } from '../ai/model';
 import { FakeLLM } from '../ai/fake';
 import { createInterviewHandler } from './interview-job';
 import { randomUUID } from 'node:crypto';
-import { expect } from 'vitest';
+import { expect, it } from 'vitest';
 import { databaseTest } from '../db/testing/database-test';
 import { users } from '../db/schema';
 import {
@@ -16,7 +16,7 @@ import {
 } from './interviews';
 import { createProject } from './projects';
 import { saveProjectDocument } from './project-documents';
-import { projectListContext } from './project-next-step';
+import { projectListContext, projectNextStep } from './project-next-step';
 
 databaseTest('summarizes each project for its owner only', async ({ db }) => {
   const [owner, visitor] = await db
@@ -87,4 +87,53 @@ databaseTest('returns to a queued review after a manual finish', async ({ db }) 
     step: { kind: 'session_task', state: 'review_failed' },
     latest: { state: 'review_failed' },
   });
+});
+
+const session = {
+  id: 'session',
+  projectId: 'project',
+  projectTitle: '缓存',
+  source: 'mock',
+  status: 'completed',
+  startedAt: new Date(100),
+  endedAt: new Date(300),
+  focus: null,
+  guidedPractice: false,
+  assistedPractice: false,
+  reviewStatus: null,
+  transcriptionStatus: null,
+  emptyTranscription: false,
+  reviewId: 'report',
+} as const;
+const course = {
+  id: 'lesson',
+  title: '缓存重试',
+  skillId: 'skill',
+  source: { kind: 'skill', skillId: 'skill' },
+  createdAt: new Date(150),
+  progressAt: null,
+  position: null,
+  openingPosition: null,
+  completedAt: new Date(200),
+  questions: 0,
+  attempts: 0,
+} as const;
+it('uses the latest submission, including a session resumed after a lesson', () => {
+  expect(projectNextStep([session], [course]).kind).toBe('view_review');
+  const later = { ...course, completedAt: new Date(400) };
+  expect(projectNextStep([session], [later]).kind).toBe('practice_lesson');
+  expect(projectNextStep([{ ...session, reviewStatus: 'failed' }], [later]).kind).toBe(
+    'practice_lesson',
+  );
+});
+it('never revives an older report after assisted practice', () => {
+  const newer = {
+    ...session,
+    id: 'later',
+    startedAt: new Date(400),
+    endedAt: new Date(500),
+    reviewId: null,
+    assistedPractice: true,
+  };
+  expect(projectNextStep([newer, session], [course]).kind).toBe('start_interview');
 });

@@ -3,7 +3,8 @@ import { Brand } from '@/components/common/brand';
 import { DemoExperience } from '@/components/demo/demo-experience';
 import { Button } from '@/components/ui/button';
 
-export default function DemoPage() {
+export default async function DemoPage({ searchParams }: PageProps<'/demo'>) {
+  const startAtQuestion = (await searchParams).step === 'question';
   return (
     <>
       <header className="border-border-subtle border-b">
@@ -15,7 +16,7 @@ export default function DemoPage() {
         </div>
       </header>
       <main className="mx-auto max-w-[1240px] px-4 py-6 sm:px-6">
-        <DemoExperience />
+        <DemoExperience startAtQuestion={startAtQuestion} />
       </main>
     </>
   );

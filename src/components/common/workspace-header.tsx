@@ -20,7 +20,10 @@ export function WorkspaceHeader({ keyNotice }: { keyNotice?: 'demo' | 'missing' 
   );
   const account = path === '/account';
   const [, , projectId, resource, kind] = path.split('/');
-  const studio = resource === 'lessons' || resource === 'interviews';
+  const projectPage = section?.href === '/projects' && !!projectId && projectId !== 'new';
+  const studio =
+    projectPage &&
+    (!resource || ['lessons', 'interviews', 'reviews', 'compare'].includes(resource));
   const documentKind = documentKindSchema.safeParse(kind);
   const crumbs = [
     { label: '工作区', href: '/projects' },
@@ -49,7 +52,8 @@ export function WorkspaceHeader({ keyNotice }: { keyNotice?: 'demo' | 'missing' 
       <div
         className={cn(
           'mx-auto flex max-w-[1240px] flex-wrap items-center justify-between gap-x-4 gap-y-2 px-6 py-3',
-          studio && 'max-sm:gap-x-1 max-sm:px-4 max-sm:py-2',
+          studio &&
+            'max-[360px]:[&>a]:text-meta max-sm:gap-x-1 max-sm:px-3 max-sm:py-2 max-[360px]:[&>a]:gap-1',
         )}
       >
         <Brand />
@@ -68,7 +72,7 @@ export function WorkspaceHeader({ keyNotice }: { keyNotice?: 'demo' | 'missing' 
               className={cn(
                 'text-meta text-muted-foreground hover:bg-muted inline-flex min-h-9 items-center gap-1.5 rounded-full px-3 font-medium',
                 section?.href === href && 'bg-muted text-foreground',
-                studio && 'max-sm:px-2.5',
+                studio && 'max-sm:px-1.5',
               )}
             >
               <Icon aria-hidden className="size-4" />
@@ -76,60 +80,56 @@ export function WorkspaceHeader({ keyNotice }: { keyNotice?: 'demo' | 'missing' 
             </Link>
           ))}
         </nav>
-        <Link
-          href="/account"
-          aria-current={account ? 'page' : undefined}
-          className={cn(
-            'text-meta hover:bg-muted inline-flex min-h-9 items-center gap-2 rounded-full px-3',
-            account && 'bg-muted',
-            studio && 'max-sm:px-2.5',
+        <div className="flex items-center gap-1 max-[360px]:gap-0">
+          {keyNotice && !account && (
+            <Link
+              href="/account#deepseek-key"
+              aria-label={
+                keyNotice === 'demo'
+                  ? '离线演示，设置个人 DeepSeek Key'
+                  : '使用 AI 前需设置个人 DeepSeek Key'
+              }
+              className="text-caption text-primary-soft-foreground bg-primary-soft inline-flex min-h-7 items-center rounded-full px-2 font-medium hover:underline max-[360px]:px-1"
+            >
+              {keyNotice === 'demo' ? '离线演示' : '设置 Key'}
+            </Link>
           )}
-        >
-          <UserRound aria-hidden className="size-4" />
-          <span className={studio ? 'max-sm:sr-only' : undefined}>我的账户</span>
-        </Link>
-      </div>
-      <nav
-        aria-label="面包屑"
-        className={cn('border-border-subtle border-t', studio && 'max-sm:hidden')}
-      >
-        <ol className="text-caption mx-auto flex max-w-[1240px] flex-wrap items-center gap-2 px-6 py-1.5">
-          {crumbs.map((crumb, index) => (
-            <li key={crumb.label} className="flex items-center gap-2">
-              {index > 0 && (
-                <ChevronRight aria-hidden className="text-subtle-foreground size-3.5" />
-              )}
-              {index === crumbs.length - 1 ? (
-                <span aria-current="page">{crumb.label}</span>
-              ) : (
-                <Link
-                  className="text-muted-foreground inline-flex min-h-6 items-center hover:underline"
-                  href={crumb.href}
-                >
-                  {crumb.label}
-                </Link>
-              )}
-            </li>
-          ))}
-        </ol>
-      </nav>
-      {keyNotice && !account && (
-        <p
-          className={cn(
-            'text-meta border-border-subtle mx-auto flex max-w-[1240px] flex-wrap items-baseline gap-x-2 border-t px-6 py-2',
-            studio && 'max-sm:text-caption max-sm:px-4 max-sm:py-1',
-          )}
-        >
-          {keyNotice === 'missing'
-            ? '使用 AI 功能前，请先添加你自己的 DeepSeek Key。'
-            : '当前使用离线演示。添加个人 Key 即可使用 DeepSeek。'}
           <Link
-            className="text-primary relative font-medium underline underline-offset-2 after:absolute after:-inset-x-1 after:-inset-y-1.5"
-            href="/account#deepseek-key"
+            href="/account"
+            aria-current={account ? 'page' : undefined}
+            className={cn(
+              'text-meta hover:bg-muted inline-flex min-h-9 items-center gap-2 rounded-full px-3',
+              account && 'bg-muted',
+              studio && 'max-sm:px-1.5',
+            )}
           >
-            设置个人 Key
+            <UserRound aria-hidden className="size-4" />
+            <span className={studio ? 'max-sm:sr-only' : undefined}>我的账户</span>
           </Link>
-        </p>
+        </div>
+      </div>
+      {!studio && (
+        <nav aria-label="面包屑" className="border-border-subtle border-t">
+          <ol className="text-caption mx-auto flex max-w-[1240px] flex-wrap items-center gap-2 px-6 py-1.5">
+            {crumbs.map((crumb, index) => (
+              <li key={crumb.label} className="flex items-center gap-2">
+                {index > 0 && (
+                  <ChevronRight aria-hidden className="text-subtle-foreground size-3.5" />
+                )}
+                {index === crumbs.length - 1 ? (
+                  <span aria-current="page">{crumb.label}</span>
+                ) : (
+                  <Link
+                    className="text-muted-foreground inline-flex min-h-6 items-center hover:underline"
+                    href={crumb.href}
+                  >
+                    {crumb.label}
+                  </Link>
+                )}
+              </li>
+            ))}
+          </ol>
+        </nav>
       )}
     </header>
   );

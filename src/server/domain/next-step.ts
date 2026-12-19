@@ -14,6 +14,7 @@ export type NextStep =
   | SessionTask
   | { kind: 'continue_interview'; interviewId: string; retake: boolean }
   | { kind: 'continue_lesson'; lessonId: string; title: string; position: LessonPosition }
+  | { kind: 'practice_lesson'; lessonId: string; title: string }
   | { kind: 'view_review'; reviewId: string; interviewAt: Date }
   | { kind: 'start_interview' };
 
@@ -23,6 +24,7 @@ export interface NextStepRecords {
   task?: SessionTask;
   /** The lesson position the learner saved most recently (O1-26). */
   lastLesson?: { lessonId: string; title: string; position: LessonPosition; readAt: Date };
+  completedLesson?: { lessonId: string; title: string; completedAt: Date };
   /** The newest interview that has a completed review. */
   latestReview?: { reviewId: string; interviewAt: Date };
 }
@@ -30,8 +32,7 @@ export interface NextStepRecords {
 /**
  * Picks one next step. An interview in progress is waited on, so it comes first. Otherwise the
  * learner's latest thread wins: a lesson read after the latest reviewed interview continues, while
- * a review newer than any lesson reading is opened first. A finished lesson leaves the review or a
- * new interview as the next step.
+ * a review newer than any lesson reading is opened first. A later explicit completion leads to practice on that lesson.
  */
 export function chooseNextStep(records: NextStepRecords): NextStep {
   const { activeInterview, lastLesson, latestReview } = records;
@@ -43,6 +44,13 @@ export function chooseNextStep(records: NextStepRecords): NextStep {
     };
   if (records.task) return records.task;
   // Course completion is an observation. Reaching the practice tab is just a location.
+  const done = records.completedLesson;
+  if (
+    done &&
+    (!lastLesson || done.completedAt >= lastLesson.readAt) &&
+    (!latestReview || done.completedAt >= latestReview.interviewAt)
+  )
+    return { kind: 'practice_lesson', lessonId: done.lessonId, title: done.title };
   const reading = lastLesson;
   if (reading && (!latestReview || reading.readAt >= latestReview.interviewAt))
     return {

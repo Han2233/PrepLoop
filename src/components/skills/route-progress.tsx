@@ -42,9 +42,11 @@ export const confirmedCount = (counts: Record<SkillStatus, number>) =>
 export function RouteProgressRing({
   statuses,
   completedLessons,
+  compact = false,
 }: {
   statuses: readonly SkillStatus[];
   completedLessons?: number;
+  compact?: boolean;
 }) {
   const counts = countStatuses(statuses);
   const total = statuses.length;
@@ -58,7 +60,7 @@ export function RouteProgressRing({
       start: all.slice(0, i).reduce((sum, s) => sum + s.length, 0),
     }));
   return (
-    <div className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-5 gap-y-2">
+    <div className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3 gap-y-2 sm:gap-x-6">
       <div
         role="img"
         aria-label={
@@ -67,7 +69,7 @@ export function RouteProgressRing({
           ' 项技能，' +
           legendOrder.map((s) => skillStatusLabel(s) + ' ' + counts[s]).join('，')
         }
-        className="relative grid size-32 shrink-0 place-items-center"
+        className="relative grid size-28 shrink-0 place-items-center sm:size-36"
       >
         <svg viewBox="0 0 120 120" aria-hidden className="absolute inset-0 size-full -rotate-90">
           <circle cx="60" cy="60" r="52" className="stroke-track fill-none" strokeWidth="11" />
@@ -95,14 +97,14 @@ export function RouteProgressRing({
       </div>
       <ul className="grid min-w-0 gap-1" aria-label="技能状态">
         {legendOrder.map((status) => (
-          <li key={status} className="text-meta flex items-center gap-2">
+          <li key={status} className="text-caption sm:text-meta flex items-center gap-1.5">
             <SkillStatusIcon status={status} decorative />
             <span className="flex-1">{skillStatusLabel(status)}</span>
             <span className="font-semibold tabular-nums">{counts[status]}</span>
           </li>
         ))}
       </ul>
-      <p className="text-caption text-subtle-foreground col-span-full">
+      <p className={compact ? 'sr-only' : 'text-caption text-subtle-foreground col-span-full'}>
         {!!completedLessons && (
           <span className="text-foreground mb-1 block font-medium">
             已学完 {completedLessons} 节短课

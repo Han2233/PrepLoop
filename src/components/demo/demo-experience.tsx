@@ -20,13 +20,13 @@ import {
 
 const stages = ['看一节短课', '答一道面试题', '看一份复盘'] as const;
 
-export function DemoExperience() {
-  const [stage, setStage] = useState(0);
+export function DemoExperience({ startAtQuestion = false }: { startAtQuestion?: boolean }) {
+  const [stage, setStage] = useState(startAtQuestion ? 1 : 0);
   const [selectedOrder, setSelectedOrder] = useState<DemoOrder>(demoOrders[0].id);
   const [answer, setAnswer] = useState<DemoAnswer | null>(null);
   const [reason, setReason] = useState('');
   const stageRef = useRef<HTMLDivElement>(null);
-  const previousStage = useRef(0);
+  const previousStage = useRef(stage);
   const order = demoOrders.find(({ id }) => id === selectedOrder) ?? demoOrders[0];
 
   useEffect(() => {
@@ -37,10 +37,7 @@ export function DemoExperience() {
 
   return (
     <div className="mx-auto grid w-full max-w-3xl gap-5">
-      <PageHeader
-        title="试用示例"
-        description="用一个缓存问题走完短课、模拟面试和复盘。这里使用预设内容，作答只留在当前页面。"
-      />
+      <PageHeader title="试用示例" description="这里使用预设内容，作答只留在当前页面。" />
       <ol
         aria-label="试用步骤"
         className="text-meta text-muted-foreground flex flex-wrap items-center gap-x-3 gap-y-2"
@@ -149,7 +146,7 @@ export function DemoExperience() {
                     提交并查看复盘 <ArrowRight aria-hidden />
                   </Button>
                   <Button type="button" variant="ghost" onClick={() => setStage(0)}>
-                    回到短课
+                    先看短课
                   </Button>
                 </div>
               </form>

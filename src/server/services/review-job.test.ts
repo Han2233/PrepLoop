@@ -7,7 +7,7 @@ import {
   supplementJobType,
 } from './fact-supplements';
 import { startRetake, answerComparison, reportComparisons } from './retakes';
-import { lessonRetakeTarget } from './classroom';
+import { lessonRetakeTarget, pendingLessonRetake } from './classroom';
 import { readInterview } from '../db/repositories/interviews';
 import { uploadAnswerClip, pollAnswerClip } from './answer-clips';
 import { pcmWav } from '../../lib/answer-recording';
@@ -334,6 +334,10 @@ databaseTest(
       qaItemId: first.id,
     });
     expect(await lessonRetakeTarget(other, source.projectId, lessonSource)).toBeNull();
+    expect(await pendingLessonRetake(ctx, source.projectId, lessonSource)).toMatchObject({
+      qaItemId: first.id,
+    });
+    expect(await pendingLessonRetake(other, source.projectId, lessonSource)).toBeNull();
     expect(
       await lessonRetakeTarget(ctx, source.projectId, {
         ...lessonSource,
@@ -667,6 +671,10 @@ databaseTest(
     );
     const closer = (await latestReportId(ctx, projectId, again))!;
     const closed = await db.select().from(learningTasks);
+    expect(await pendingLessonRetake(ctx, projectId, lessonSource)).toBeNull();
+    expect(await lessonRetakeTarget(ctx, projectId, lessonSource)).toMatchObject({
+      qaItemId: first.id,
+    });
     expect(closed.map((t) => [t.status, t.resolvedByReviewId])).toEqual(
       closed.map(() => ['resolved', closer]),
     );

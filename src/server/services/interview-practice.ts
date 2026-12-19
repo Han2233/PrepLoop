@@ -50,7 +50,7 @@ export async function prepareInterviewPractice(ctx: ServiceContext, project: Pro
   for (const { state, endedAt } of history) {
     const counted = new Set<string>();
     for (const turn of state.turns) {
-      if (!turn.answer || turn.followUpIndex !== 0) continue;
+      if (!turn.answer || turn.hintLevel || turn.followUpIndex !== 0) continue;
       const topic = state.plan[turn.mainIndex];
       if (!topic) continue;
       const skillIds = topic.practice?.personalSkillId

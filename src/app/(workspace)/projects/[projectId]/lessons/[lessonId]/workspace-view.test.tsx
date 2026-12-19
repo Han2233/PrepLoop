@@ -185,7 +185,7 @@ it('lets the classroom save the chapter the learner is on for this lesson', asyn
   );
 });
 
-it('opens a lesson in reading mode with its diagram, narration and explanation up front', async () => {
+it('opens a lesson with its diagram and explanation, with narration available on request', async () => {
   const html = await readPage();
   expect(html).toContain('aria-checked="false"');
   expect(html).toContain(step.diagram.caption);
@@ -193,7 +193,8 @@ it('opens a lesson in reading mode with its diagram, narration and explanation u
   expect(html).toContain('aria-label="课堂舞台"');
   expect(html).toContain('开始讲解');
   expect(html).toContain(step.narration);
-  expect(html.indexOf(step.narration)).toBeLessThan(html.indexOf('<figure'));
+  expect(html.indexOf('<figure')).toBeLessThan(html.indexOf(step.narration));
+  expect(html).toMatch(/data-listening-controls="true"[^>]*hidden/);
   expect(html).toContain(step.body);
   expect(html).not.toContain(question.prompt);
   expect(html).not.toContain('给我一点提示');
@@ -266,7 +267,7 @@ it('shows the saved route exercise and the prediction before prose, audio or ans
   expect(html).not.toContain(step.body);
   expect(html).not.toContain(step.narration);
   expect(html).toContain('先想一想这一步的问题');
-  expect(html).toContain('先作答，再听讲解。');
+  expect(html).toContain('直接看讲解');
 });
 
 it.each([{ answered: true }, { explain: true }])(

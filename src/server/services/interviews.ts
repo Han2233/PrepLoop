@@ -19,6 +19,7 @@ import {
 } from '../domain/interview-state';
 import { AppError } from '../errors';
 import type { ServiceContext } from './context';
+import { readProjectRole } from './project-role';
 import { enqueueJob } from './jobs';
 import { queueReview, reviewJob } from './reviews';
 import { chooseInterviewPracticeTopic, prepareInterviewPractice } from './interview-practice';
@@ -92,7 +93,10 @@ export async function startInterview(
           },
         );
   const state = advanceInterview(
-    createInterviewState(role, topics, single ? 0 : settings.maxFollowUps),
+    {
+      ...createInterviewState(role, topics, single ? 0 : settings.maxFollowUps),
+      ...(single ? { guidedPractice: true as const } : {}),
+    },
     {
       type: 'start',
     },
@@ -155,6 +159,74 @@ export async function submitInterviewAnswer(
   });
 }
 
+export async function skipInterviewQuestion(
+  ctx: ServiceContext,
+  projectId: string,
+  id: string,
+  seq: number,
+) {
+  await ctx.db.transaction(async (db) => {
+    const tx = { ...ctx, db };
+    const row = await readInterview(tx, projectId, id, true);
+    if (!row) throw new AppError('not_found');
+    if (row.source !== 'mock' || row.state.guidedPractice) throw new AppError('conflict');
+    if (row.state.turns[seq - 1]?.skipped) return;
+    if (row.status !== 'awaiting_answer' || row.state.turns.at(-1)?.seq !== seq)
+      throw new AppError('conflict');
+    await persistTransition(tx, row, advanceInterview(row.state, { type: 'skip' }));
+  });
+}
+
+type PracticeGuide = { focus: string; points: string[] };
+async function practiceGuide(
+  ctx: ServiceContext,
+  projectId: string,
+  state: InterviewState,
+): Promise<PracticeGuide> {
+  const topic = state.plan[state.mainIndex]!;
+  const current = state.turns.at(-1)!;
+  const role = await readProjectRole(ctx, projectId);
+  const criteria = role.criteria
+    .filter((c) => !c.deprecated && current.targetCriterionIds.includes(c.criterionId))
+    .map((c) => c.description);
+  return {
+    focus: topic.focus,
+    points: criteria.length
+      ? criteria
+      : topic.practice?.routeExercise
+        ? [topic.practice.routeExercise]
+        : [],
+  };
+}
+
+export async function revealInterviewHint(
+  ctx: ServiceContext,
+  projectId: string,
+  id: string,
+  seq: number,
+  level: 1 | 2,
+) {
+  await ctx.db.transaction(async (db) => {
+    const tx = { ...ctx, db };
+    const row = await readInterview(tx, projectId, id, true);
+    if (!row) throw new AppError('not_found');
+    const current = row.state.turns.at(-1);
+    if (
+      !row.state.guidedPractice ||
+      row.source !== 'mock' ||
+      row.status !== 'awaiting_answer' ||
+      current?.seq !== seq
+    )
+      throw new AppError('conflict');
+    if ((current.hintLevel ?? 0) >= level) return;
+    const state = {
+      ...row.state,
+      turns: [...row.state.turns.slice(0, -1), { ...current, hintLevel: level }],
+    };
+    await persistTransition(tx, row, state);
+  });
+}
+
 export async function finishInterview(ctx: ServiceContext, projectId: string, id: string) {
   await ctx.db.transaction(async (db) => {
     const tx = { ...ctx, db };
@@ -187,20 +259,27 @@ export async function interviewView(ctx: ServiceContext, projectId: string, id: 
   const pending = row.status === 'asking' || row.status === 'deciding';
   const job = pending ? await findJobByKey(ctx, interviewJobType, key(id, row.version)) : null;
   const turns = row.state.turns.map(
-    ({ seq, mainIndex, followUpIndex, question, answer, answerAudioId }) => ({
+    ({ seq, mainIndex, followUpIndex, question, answer, answerAudioId, skipped, hintLevel }) => ({
       seq,
       mainIndex,
       followUpIndex,
       question,
       answer,
       answerAudioId,
+      skipped,
+      hintLevel,
     }),
   );
+  const hintLevel = row.state.turns.at(-1)?.hintLevel;
   return {
+    guidedPractice: row.state.guidedPractice,
+    assistedPractice: turns.some((turn) => turn.answer !== null && turn.hintLevel),
+    practiceGuide:
+      hintLevel && !row.endedAt ? await practiceGuide(ctx, projectId, row.state) : undefined,
     projectTitle: project.title,
     retake: row.state.retake,
     reviewJob:
-      row.endedAt && row.state.turns.some((t) => t.answer !== null)
+      row.endedAt && row.state.turns.some((t) => t.answer !== null && !t.hintLevel)
         ? await reviewJob(ctx, projectId, id)
         : undefined,
     reviewId: row.endedAt ? await latestReportId(ctx, projectId, id) : null,

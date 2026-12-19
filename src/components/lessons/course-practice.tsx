@@ -187,7 +187,7 @@ export function CompleteCourse({
             已完成本课
           </p>
         ) : (
-          <Button type="submit" variant="secondary" size="sm" disabled={pending}>
+          <Button type="submit" size="sm" disabled={pending}>
             <Check aria-hidden />
             {pending ? '正在保存…' : '完成学习'}
           </Button>
@@ -200,9 +200,6 @@ export function CompleteCourse({
       </form>
       {finished && (
         <>
-          <p className="text-caption text-muted-foreground">
-            学习记录已保存。想试试刚学的内容，可以再答一道题。
-          </p>
           <div className="flex flex-wrap items-center gap-2">
             {next}
             <Button asChild variant="ghost" size="sm">

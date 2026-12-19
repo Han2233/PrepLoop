@@ -1,3 +1,4 @@
+import { projectCaption } from '@/lib/project-heading';
 import { PageHeader } from '@/components/common/page-header';
 import { RefreshWhilePending } from '@/components/common/refresh-while-pending';
 import { requestedSupplement } from '@/lib/fact-supplement';
@@ -45,7 +46,7 @@ export default async function ReportPage({
   return (
     <div className="grid min-w-0 gap-6">
       <PageHeader
-        eyebrow={report.projectTitle}
+        eyebrow={projectCaption(report.projectTitle)}
         title="面试复盘"
         actions={
           <Button asChild variant="secondary" size="sm">

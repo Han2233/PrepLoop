@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { recoverIntakeDraft, saveGuestIntake, saveIntakeDraft } from './intake-draft';
+import {
+  readGuestGoal,
+  recoverIntakeDraft,
+  saveGuestGoal,
+  saveGuestIntake,
+  saveIntakeDraft,
+} from './intake-draft';
 
 function tabStorage() {
   const items = new Map<string, string>();
@@ -48,4 +54,30 @@ describe('intake draft in a browser tab', () => {
     saveIntakeDraft(storage, 'alice', '分布式缓存');
     expect(recoverIntakeDraft(storage, 'alice').requestId).toBeNull();
   });
+});
+
+it('restores the guest text after a visit to the demo and consumes it only for the matching handoff', () => {
+  const storage = tabStorage();
+  const goal = '准备缓存一致性面试';
+  const handoff = 'abcdef0123456789abcdef0123456789';
+  saveGuestGoal(storage, goal);
+  expect(readGuestGoal(storage)).toBe(goal);
+  expect(recoverIntakeDraft(storage, 'bob').goal).toBe('');
+  saveGuestIntake(storage, handoff, goal);
+  expect(readGuestGoal(storage)).toBe(goal);
+  expect(recoverIntakeDraft(storage, 'bob', 'other').goal).toBe('');
+  expect(recoverIntakeDraft(storage, 'alice', handoff).goal).toBe(goal);
+  expect(readGuestGoal(storage)).toBe('');
+  expect(recoverIntakeDraft(storage, 'bob', handoff).goal).toBe('');
+});
+
+it('leaves newer guest text in the tab when a previous handoff completes', () => {
+  const storage = tabStorage();
+  const handoff = 'abcdef0123456789abcdef0123456789';
+  saveGuestGoal(storage, '准备事务隔离');
+  saveGuestIntake(storage, handoff, '准备事务隔离');
+  saveGuestGoal(storage, '准备接口重试');
+  expect(recoverIntakeDraft(storage, 'alice', handoff).goal).toBe('准备事务隔离');
+  expect(readGuestGoal(storage)).toBe('准备接口重试');
+  expect(recoverIntakeDraft(storage, 'bob', handoff).goal).toBe('');
 });
