@@ -3,9 +3,13 @@
 import { Fragment, useState, type ReactNode } from 'react';
 import {
   ArrowRight,
+  ClipboardList,
+  Search,
+  Split,
   BookOpen,
   CheckCircle2,
   Clock3,
+  Layers3,
   MessageSquareText,
   Repeat2,
   ScanText,
@@ -39,9 +43,61 @@ export function todayPlan(
   return { action: 'learn', path: ['看短课', '答一题', '看复盘'] } as const;
 }
 
+/** Use only complete clauses already present in the prompt. Never infer a sequence or answer. */
+export function scenarioParts(exercise: string) {
+  if (!/^[^?？\n]+[?？]$/u.test(exercise)) return null;
+  const parts = exercise.split(/(?<=[，。；])/u);
+  if (
+    parts.length < 2 ||
+    parts.length > 3 ||
+    parts.some((part) => part.trim().length < 4 || part.length > 25)
+  )
+    return null;
+  return parts;
+}
+
+function Exercise({ text }: { text: string }) {
+  const parts = scenarioParts(text);
+  if (!parts)
+    return <p className="text-body text-muted-foreground max-w-prose wrap-anywhere">{text}</p>;
+  return (
+    <ol aria-label="题目情境" className="mt-2 flex gap-2 max-[500px]:flex-col md:gap-3">
+      {parts.map((part, i) => {
+        const question = i === parts.length - 1;
+        const Icon = question
+          ? Search
+          : /分钟|小时|秒|时刻|时间/.test(part)
+            ? Clock3
+            : i
+              ? Split
+              : ClipboardList;
+        return (
+          <li key={i} className="flex min-w-0 flex-1 items-center gap-2 md:gap-3">
+            <div className="bg-card/75 rounded-item shadow-card text-meta md:text-body flex h-full min-w-0 flex-1 flex-col items-start gap-3 p-3 font-medium wrap-anywhere max-[500px]:flex-row lg:p-5">
+              <Icon aria-hidden className="text-primary-soft-foreground size-5 shrink-0" />
+              <span>{part.replace(/[，。；]$/u, '')}</span>
+            </div>
+            {!question && (
+              <ArrowRight
+                aria-hidden
+                className="text-subtle-foreground size-3.5 shrink-0 max-[500px]:hidden"
+              />
+            )}
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
 /** The duration only changes today's primary action, never the saved interview settings. */
 export function TodayPlan({
   title,
+  area,
+  exercise,
+  details,
+  progress,
+  followUp,
   studied,
   settings,
   quick,
@@ -49,11 +105,15 @@ export function TodayPlan({
   alternative,
   replay,
   interview,
-  preferences,
   retake,
   initialMinutes = 15,
 }: {
   title: string;
+  area?: string;
+  exercise?: string;
+  details?: ReactNode;
+  progress?: ReactNode;
+  followUp?: ReactNode;
   studied: boolean;
   settings: InterviewSettings;
   quick: ReactNode;
@@ -61,18 +121,28 @@ export function TodayPlan({
   alternative: ReactNode;
   replay: ReactNode;
   interview: ReactNode;
-  preferences: ReactNode;
   retake?: ReactNode;
   initialMinutes?: Budget;
 }) {
   const [minutes, setMinutes] = useState<Budget>(initialMinutes);
   const plan = todayPlan(minutes, studied, settings, !!retake);
+  const useFollowUp = followUp && plan.action !== 'retake' && plan.action !== 'mock';
+  const prompt = exercise && exercise !== title ? exercise : null;
   return (
-    <section aria-label="今天的练习建议" className="grid min-w-0 gap-4">
-      <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
+    <section aria-label="今天的练习建议" className="grid min-w-0 gap-6 lg:gap-8">
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
         <span className="text-primary-soft-foreground text-meta inline-flex items-center gap-1.5 font-semibold">
-          <Clock3 aria-hidden className="size-4" />
-          今天能练多久？
+          {area ? (
+            <>
+              <Layers3 aria-hidden className="size-4 shrink-0" />
+              {area}
+            </>
+          ) : (
+            <>
+              <Clock3 aria-hidden className="size-4" />
+              今天能练多久？
+            </>
+          )}
         </span>
         <div
           role="group"
@@ -93,33 +163,44 @@ export function TodayPlan({
           ))}
         </div>
       </div>
-      <div className="grid gap-2.5" aria-live="polite" aria-atomic="true">
-        <h2 className="text-feature sm:text-heading leading-snug font-bold wrap-anywhere">
-          {plan.action === 'mock' ? '综合模拟面试' : title}
+      <div className="grid gap-3" aria-live="polite" aria-atomic="true">
+        {progress}
+        <h2 className="text-feature md:text-heading leading-snug font-bold wrap-anywhere">
+          {title}
         </h2>
+        {prompt && <Exercise text={prompt} />}
         {plan.action === 'mock' ? (
-          <p className="text-meta text-muted-foreground">{interviewPreview(settings)}</p>
+          <p className="text-meta text-muted-foreground">综合模拟 · {interviewPreview(settings)}</p>
         ) : (
-          <div className="text-meta text-muted-foreground flex flex-wrap items-center gap-2">
-            {plan.path.map((step, index) => {
-              const Icon = icons[step];
-              return (
-                <Fragment key={step}>
-                  {index > 0 && (
-                    <ArrowRight aria-hidden className="text-subtle-foreground size-3.5" />
-                  )}
-                  <span className="inline-flex items-center gap-1.5">
-                    <Icon aria-hidden className="size-4" />
-                    {step}
-                  </span>
-                </Fragment>
-              );
-            })}
-          </div>
+          !prompt &&
+          !useFollowUp && (
+            <div className="text-meta text-muted-foreground mt-2 flex items-center gap-1.5 md:gap-3">
+              {plan.path.map((step, index) => {
+                const Icon = icons[step];
+                return (
+                  <Fragment key={step}>
+                    {index > 0 && (
+                      <ArrowRight aria-hidden className="text-subtle-foreground size-3.5" />
+                    )}
+                    <span className="text-caption sm:text-meta inline-flex items-center gap-1.5">
+                      <Icon aria-hidden className="text-primary size-5 shrink-0" />
+                      {step}
+                    </span>
+                  </Fragment>
+                );
+              })}
+            </div>
+          )
         )}
       </div>
-      <div className="flex flex-wrap items-center gap-2">
-        {plan.action === 'learn' ? (
+      <div className="flex flex-wrap items-center gap-3">
+        {useFollowUp ? (
+          <>
+            {followUp}
+            {replay}
+            {alternative}
+          </>
+        ) : plan.action === 'learn' ? (
           <>
             {lesson}
             {alternative}
@@ -127,7 +208,7 @@ export function TodayPlan({
         ) : plan.action === 'mock' ? (
           <>
             {interview}
-            {preferences}
+            {replay}
           </>
         ) : (
           <>
@@ -136,6 +217,7 @@ export function TodayPlan({
           </>
         )}
       </div>
+      {details}
     </section>
   );
 }

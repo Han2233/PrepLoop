@@ -8,7 +8,8 @@ import { readProject } from '../db/repositories/projects';
 import { readSkillObservations } from '../db/repositories/skill-observations';
 import {
   practiceTopic,
-  planInterviewTopics,
+  hasNewLesson,
+  recommendPracticeTopic,
   type InterviewPracticeRecord,
   type RouteItem,
 } from '../domain/interview-plan';
@@ -145,28 +146,8 @@ export async function chooseInterviewPracticeTopic(
 export async function recommendInterviewPractice(ctx: ServiceContext, projectId: string) {
   const project = await readProject(ctx, projectId);
   if (!project || (project.intakeGoal !== null && !project.intakeSnapshot)) return null;
-  const { role, skills, checklist, record, routeAreas } = await prepareInterviewPractice(
-    ctx,
-    project,
-  );
-  const candidates = checklist.length
-    ? checklist
-    : skills.map(({ skillId, title }) => ({
-        skillId,
-        skillTitle: title,
-        priority: 'high' as const,
-      }));
-  const pending = candidates.filter(({ skillId }) => {
-    const progress = record.get(skillId);
-    // Give new feedback a turn. A subsequent mock lets other topics rotate in
-    // without resolving the original finding or replacing a same-question retake.
-    return (progress?.gapAt ?? 0) > (progress?.latest ?? 0) || hasNewLesson(progress);
-  });
-  const [next] = planInterviewTopics(role, pending.length ? pending : checklist, 1, 0, {
-    memory: record,
-    routeAreas,
-    routeOnly: true,
-  });
+  const { role, checklist, record, routeAreas } = await prepareInterviewPractice(ctx, project);
+  const next = recommendPracticeTopic(role, checklist, record, routeAreas);
   const skillId = next?.skillIds[0];
   if (!skillId) return null;
   const progress = record.get(skillId);
@@ -179,8 +160,4 @@ export async function recommendInterviewPractice(ctx: ServiceContext, projectId:
           ? '近期的模拟面试还没练到这项准备内容。'
           : '这次换个条件，看看你的结论会不会变。';
   return { skillId, title: next.focus, reason };
-}
-
-function hasNewLesson(progress?: InterviewPracticeRecord) {
-  return (progress?.recentLessonAt ?? 0) > (progress?.latest ?? 0);
 }

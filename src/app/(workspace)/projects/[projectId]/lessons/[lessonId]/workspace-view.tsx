@@ -19,6 +19,7 @@ import { StepQuestion } from '@/components/lessons/step-question';
 import { StartLesson } from '@/components/lessons/start-lesson';
 import { ReviewNotes } from '@/components/lessons/review-notes';
 import { LessonGenerationProgress } from '@/components/lessons/lesson-generation-progress';
+import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { reviewPath } from '@/lib/review-detail';
 import { currentDiagram, type Lesson, type LessonSource, type ReviewNote } from '@/lib/lesson';
@@ -38,11 +39,11 @@ function Origin({ projectId, source }: { projectId: string; source: LessonSource
       href={
         source.kind === 'finding'
           ? reviewPath(projectId, source.reviewId) + '#f-' + source.findingId
-          : '/projects/' + projectId + '#preparation'
+          : '/projects/' + projectId + '?skill=' + encodeURIComponent(source.skillId)
       }
     >
       <ArrowLeft aria-hidden className="size-4" />
-      {source.kind === 'finding' ? '返回复盘原话' : '返回准备清单'}
+      {source.kind === 'finding' ? '返回复盘原话' : '返回面试准备'}
     </Link>
   );
 }
@@ -214,12 +215,17 @@ export async function LessonContent({
               这份资料当前未在本项目启用，你仍然可以回看短课。
             </p>
           ) : (
-            <QuickPractice
-              projectId={projectId}
-              skillId={view.course.skillId}
-              primary
-              label="练一道相关题"
-            />
+            <>
+              <QuickPractice
+                projectId={projectId}
+                skillId={view.course.skillId}
+                primary
+                label="练一道相关题"
+              />
+              <Button asChild variant="secondary" size="sm">
+                <Link href={'/projects/' + projectId + '/interviews'}>去模拟面试</Link>
+              </Button>
+            </>
           )
         }
       />

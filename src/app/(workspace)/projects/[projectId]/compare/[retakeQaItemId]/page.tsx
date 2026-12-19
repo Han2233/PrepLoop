@@ -24,8 +24,7 @@ export default async function ComparePage({
   const { projectId, retakeQaItemId } = parsed.data;
   const view = await answerComparison(ctx, projectId, retakeQaItemId, search.data.review);
   if (!view) notFound();
-  // One lesson per skill the original answer was asked to study: the newest one if it exists,
-  // otherwise start it from the first suggestion for that skill (O1-19).
+  // Prefer the course from this feedback over other courses about the same skill.
   const study = [
     ...new Map(
       view.before.findings
@@ -35,9 +34,21 @@ export default async function ComparePage({
   ];
   const courses = study.length ? await projectLessons(ctx, projectId) : [];
   const lessons = study.map((f) => {
-    const course = courses.find((c) => c.skillId === f.skillId);
+    const course =
+      courses.find(
+        (c) =>
+          c.source.kind === 'finding' &&
+          c.source.reviewId === view.before.reportId &&
+          c.skillId === f.skillId,
+      ) ?? courses.find((c) => c.skillId === f.skillId);
     return course ? (
-      <Button key={f.id} asChild size="sm" variant="soft">
+      <Button
+        key={f.id}
+        asChild
+        size="sm"
+        variant="soft"
+        className="h-auto max-w-full py-1.5 wrap-anywhere"
+      >
         <Link
           href={
             course.position
@@ -46,7 +57,7 @@ export default async function ComparePage({
           }
         >
           <BookOpen aria-hidden />
-          {course.position && !course.position.finished ? '继续短课' : '回看短课'}
+          {course.completedAt ? '回看短课' : course.position ? '继续短课' : '开始短课'}
           {course.title ? ' · ' + course.title : ''}
         </Link>
       </Button>

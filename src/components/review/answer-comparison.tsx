@@ -1,4 +1,3 @@
-import { projectCaption } from '@/lib/project-heading';
 import { PageHeader } from '../common/page-header';
 import { ArrowUpRight, CheckCheck, AlignLeft, ListChecks, Info } from 'lucide-react';
 import Link from 'next/link';
@@ -43,7 +42,7 @@ export function AnswerComparison({
   lessons,
 }: {
   projectId: string;
-  view: ReturnType<typeof alignAnswers> & { projectTitle: string };
+  view: ReturnType<typeof alignAnswers>;
   /** The lessons for the original answer's study suggestions (O1-19). */
   lessons?: React.ReactNode;
 }) {
@@ -72,14 +71,13 @@ export function AnswerComparison({
         return priorGap &&
           demonstration &&
           !row.after.findings.some((f) => f.verdict !== 'withdraw' && f.issueType)
-          ? [{ row, priorGap, demonstration }]
+          ? [row]
           : [];
       })[0]
     : undefined;
   return (
     <div className="grid min-w-0 gap-6">
       <PageHeader
-        eyebrow={projectCaption(view.projectTitle)}
         title="回答对比"
         actions={lessons}
         meta={
@@ -102,107 +100,57 @@ export function AnswerComparison({
           </div>
         }
       />
-      {improvement && (
-        <Card variant="raised" className="grid gap-3">
-          <h2 className="text-title flex items-center gap-2 font-semibold">
-            <CheckCheck aria-hidden className="text-success size-5" />
-            这次讲清了什么
-          </h2>
-          <h3 className="text-body font-semibold">{improvement.row.after.description}</h3>
-          <div className="grid gap-3 md:grid-cols-2">
-            {[improvement.priorGap, improvement.demonstration].map((entry, i) => (
-              <div key={i} className="grid gap-2">
-                <h4 className="text-meta text-muted-foreground">{titles[i]}</h4>
-                <Feedback entries={[entry]} reportUrl={reviewPath(projectId, sides[i]!.reportId)} />
-              </div>
-            ))}
-          </div>
-        </Card>
-      )}
-      <section className="grid gap-3" aria-label="两次回答">
-        {!view.questionChanged && (
-          <div className="border-border-subtle grid gap-2 border-b pb-4">
-            <h2 className="text-meta text-muted-foreground flex items-center gap-2 font-medium">
-              <AlignLeft aria-hidden className="size-4" />
-              面试原题
-            </h2>
-            <p className="text-title font-medium wrap-anywhere whitespace-pre-wrap">
-              {view.before.question}
-            </p>
-          </div>
-        )}
-        <div className="grid min-w-0 gap-3 md:grid-cols-2">
-          {sides.map((side, i) => (
-            <Card key={side.reportId} className="grid min-w-0 content-start gap-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <h2 className="text-title font-semibold">{titles[i]}</h2>
-                {side.completedAt && (
-                  <span className="text-caption text-muted-foreground">
-                    <ProjectDate date={side.completedAt} />
-                  </span>
-                )}
-              </div>
-              {changed && (
-                <p className="text-caption text-muted-foreground">
-                  {versionLabel('questions', side.questionsVersion)} ·{' '}
-                  {versionLabel('rubric', side.rubric)}
-                </p>
-              )}
-              {view.questionChanged && (
-                <p className="text-body font-medium wrap-anywhere">{side.question}</p>
-              )}
-              <p className="text-body leading-relaxed wrap-anywhere whitespace-pre-wrap">
-                {side.answer}
-              </p>
-              <Link
-                className="text-meta text-primary relative w-fit after:absolute after:-inset-y-1 hover:underline"
-                href={reviewPath(projectId, side.reportId) + '#q-' + side.qaId}
-              >
-                查看这次复盘 <ArrowUpRight aria-hidden className="inline size-3.5" />
-              </Link>
-            </Card>
-          ))}
-        </div>
-      </section>
       <section className="grid gap-3">
         <h2 className="text-title flex items-center gap-2 font-semibold">
           <ListChecks aria-hidden className="text-primary size-5" />
           按评价要点对照
         </h2>
-        {noted.map((r) => (
-          <Card key={r.id} className="grid gap-4">
-            <h3 className="text-body font-semibold">
-              {r.before.description === r.after.description
-                ? r.before.description
-                : '有变化的评价要点'}
-            </h3>
-            <div className="grid gap-4 md:grid-cols-2">
-              {[r.before, r.after].map((cell, i) => (
-                <div key={i} className="grid min-w-0 content-start gap-3">
-                  <h4 className="text-caption text-muted-foreground font-medium">{titles[i]}</h4>
-                  {r.before.description !== r.after.description && (
-                    <p className="text-meta">{cell.description ?? '本版未采用此要点'}</p>
-                  )}
-                  {cell.findings.length ? (
-                    <Feedback
-                      entries={cell.findings}
-                      reportUrl={reviewPath(projectId, sides[i]!.reportId)}
-                    />
-                  ) : (
-                    <p className="text-meta text-muted-foreground">本次没有针对该要点的评价。</p>
-                  )}
-                </div>
-              ))}
-            </div>
-          </Card>
-        ))}
+        {(improvement ? [improvement, ...noted.filter((r) => r !== improvement)] : noted).map(
+          (r) => (
+            <Card
+              key={r.id}
+              variant={r === improvement ? 'raised' : 'default'}
+              className="grid gap-4"
+            >
+              {r === improvement && (
+                <p className="text-success text-meta flex items-center gap-2 font-semibold">
+                  <CheckCheck aria-hidden className="size-4" />
+                  这次讲清了什么
+                </p>
+              )}
+              <h3 className="text-body font-semibold">
+                {r.before.description === r.after.description
+                  ? r.before.description
+                  : '有变化的评价要点'}
+              </h3>
+              <div className="grid gap-4 min-[580px]:grid-cols-2">
+                {[r.before, r.after].map((cell, i) => (
+                  <div key={i} className="grid min-w-0 content-start gap-3">
+                    <h4 className="text-caption text-muted-foreground font-medium">{titles[i]}</h4>
+                    {r.before.description !== r.after.description && (
+                      <p className="text-meta">{cell.description ?? '本版未采用此要点'}</p>
+                    )}
+                    {cell.findings.length ? (
+                      <Feedback
+                        entries={cell.findings}
+                        reportUrl={reviewPath(projectId, sides[i]!.reportId)}
+                      />
+                    ) : (
+                      <p className="text-meta text-muted-foreground">本次没有针对该要点的评价。</p>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </Card>
+          ),
+        )}
         {!noted.length && (
           <p className="text-meta text-muted-foreground">两份复盘均无可按要点对照的已核验反馈。</p>
         )}
         {view.unassigned.some((f) => f.length) && (
           <Card className="grid gap-3">
             <h3 className="text-body font-semibold">其他核验记录</h3>
-            <div className="grid gap-4 md:grid-cols-2">
+            <div className="grid gap-4 min-[580px]:grid-cols-2">
               {view.unassigned.map((entries, i) => (
                 <div key={i} className="grid content-start gap-2">
                   <h4 className="text-caption text-muted-foreground">{titles[i]}</h4>
@@ -239,6 +187,53 @@ export function AnswerComparison({
           </details>
         )}
       </section>
+      <details open={!noted.length} className="rounded-item border-border border p-4">
+        <summary className="text-meta cursor-pointer font-medium">查看完整回答</summary>
+        {!view.questionChanged && (
+          <div className="border-border-subtle mt-4 grid gap-2 border-b pb-4">
+            <h2 className="text-meta text-muted-foreground flex items-center gap-2 font-medium">
+              <AlignLeft aria-hidden className="size-4" />
+              面试原题
+            </h2>
+            <p className="text-title font-medium wrap-anywhere whitespace-pre-wrap">
+              {view.before.question}
+            </p>
+          </div>
+        )}
+        <div className="mt-4 grid min-w-0 gap-3 min-[580px]:grid-cols-2">
+          {sides.map((side, i) => (
+            <Card key={side.reportId} className="grid min-w-0 content-start gap-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="text-title font-semibold">{titles[i]}</h2>
+                {side.completedAt && (
+                  <span className="text-caption text-muted-foreground">
+                    <ProjectDate date={side.completedAt} />
+                  </span>
+                )}
+              </div>
+              {changed && (
+                <p className="text-caption text-muted-foreground">
+                  {versionLabel('questions', side.questionsVersion)} ·{' '}
+                  {versionLabel('rubric', side.rubric)}
+                </p>
+              )}
+              {view.questionChanged && (
+                <p className="text-body font-medium wrap-anywhere">{side.question}</p>
+              )}
+              <p className="text-body leading-relaxed wrap-anywhere whitespace-pre-wrap">
+                {side.answer}
+              </p>
+              <Link
+                className="text-meta text-primary relative w-fit after:absolute after:-inset-y-1 hover:underline"
+                href={reviewPath(projectId, side.reportId) + '#q-' + side.qaId}
+              >
+                {i === 0 ? '查看原场复盘' : '查看本次复测复盘'}{' '}
+                <ArrowUpRight aria-hidden className="inline size-3.5" />
+              </Link>
+            </Card>
+          ))}
+        </div>
+      </details>
       <div className="flex justify-end">
         <Button asChild variant="secondary">
           <Link

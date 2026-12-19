@@ -63,7 +63,6 @@ export default async function DocumentPage({
   return (
     <>
       <PageHeader
-        eyebrow={project.title}
         title={label}
         actions={
           !editing && (

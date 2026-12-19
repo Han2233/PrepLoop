@@ -73,3 +73,19 @@ it('keeps both history destinations reachable in the empty state', () => {
   expect(html).toContain('href="/interviews"');
   expect(html).toContain('href="/learning"');
 });
+
+it('shows complete project history and filters recordings without exposing other sessions', () => {
+  const records = [
+    { ...session, id: 'upload', focus: '外部录音', source: 'upload' },
+    ...[1, 2, 3, 4].map((i) => ({ ...session, id: String(i), focus: '模拟场次' + i })),
+  ];
+  const complete = renderToStaticMarkup(
+    <RecentSessions projectId="p" sessions={records} courses={[]} history="all" />,
+  );
+  expect(complete).toContain('模拟场次4');
+  const filtered = renderToStaticMarkup(
+    <RecentSessions projectId="p" sessions={records} courses={[]} history="recordings" />,
+  );
+  expect(filtered).toContain('外部录音');
+  expect(filtered).not.toContain('模拟场次');
+});

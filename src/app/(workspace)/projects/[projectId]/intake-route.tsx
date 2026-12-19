@@ -1,11 +1,12 @@
-import { QuickPractice } from '@/components/interviews/quick-practice';
-import type { MaterialHint } from '@/lib/personal-materials';
-import { Activity, Waypoints, ChevronDown } from 'lucide-react';
+import { Activity, ChevronRight, Map as MapIcon, History, ChevronDown } from 'lucide-react';
 import Link from 'next/link';
-import { StartLesson } from '@/components/lessons/start-lesson';
-import { ContinueLesson, type LessonResume } from '@/components/lessons/continue-lesson';
-import { SkillStatusBadge } from '@/components/skills/skill-status-badge';
-import { confirmedCount, countStatuses, SkillSegmentBar } from '@/components/skills/route-progress';
+import { SkillStatusIcon } from '@/components/skills/skill-status-badge';
+import {
+  confirmedCount,
+  countStatuses,
+  RouteProgressRing,
+} from '@/components/skills/route-progress';
+import { cn } from '@/lib/utils';
 import type { SkillStatus } from '@/lib/review-status';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -13,7 +14,7 @@ import { RefreshWhilePending } from '@/components/common/refresh-while-pending';
 import { JobProgress } from '@/components/common/job-progress';
 import { QueueNote } from '@/app/(workspace)/queue-note';
 import type { intakeStatus } from '@/server/services/project-intake';
-import { projectCurriculum, snapshotSchema } from '@/server/services/project-role';
+import type { projectCurriculum, snapshotSchema } from '@/server/services/project-role';
 import { retryPreparationIntake } from '../intake-actions';
 
 export function Planning({
@@ -29,7 +30,7 @@ export function Planning({
   return (
     <Card id="preparation" className="mx-auto grid w-full max-w-2xl gap-5 py-8">
       <Activity aria-hidden className="text-primary size-7" />
-      <h1 className="text-heading font-semibold">正在准备你的练习路线</h1>
+      <h2 className="text-heading font-semibold">正在准备你的练习路线</h2>
       {goal && (
         <blockquote className="border-primary-soft text-body line-clamp-4 border-l-2 pl-3">
           {goal}
@@ -63,164 +64,143 @@ export function Planning({
   );
 }
 
+type Topic = ReturnType<typeof projectCurriculum>['areas'][number]['topics'][number];
+
+export function TopicDetails({
+  projectId,
+  topic,
+  note,
+}: {
+  projectId: string;
+  topic: Topic;
+  note?: string;
+}) {
+  return (
+    <footer className="border-raised-border text-meta text-muted-foreground flex flex-wrap items-start justify-between gap-3 border-t pt-4">
+      <details key={topic.skillId} className="group min-w-0">
+        <summary className="hover:text-primary flex w-fit cursor-pointer list-none items-center gap-1">
+          查看评价要点
+          <span className="sr-only">（可能含参考答案）</span>
+          <ChevronDown aria-hidden className="size-4 group-open:rotate-180" />
+        </summary>
+        <ul className="mt-2 list-disc space-y-1 pl-5 wrap-anywhere">
+          {topic.criteria.map((c, k) => (
+            <li key={k}>{c}</li>
+          ))}
+        </ul>
+      </details>
+      <Link
+        className="hover:text-primary inline-flex items-center gap-1"
+        href={
+          '/projects/' +
+          projectId +
+          '/skills?skill=' +
+          encodeURIComponent(topic.skillId) +
+          '#skill-record'
+        }
+      >
+        <History aria-hidden className="size-4" />
+        {note || '查看技能记录'}
+      </Link>
+    </footer>
+  );
+}
+
 export function GeneratedRoute({
   projectId,
   snapshot,
-  personalTopics = [],
-  resume = {},
+  areas,
   recommendedSkill,
   states,
+  completedLessons,
 }: {
   projectId: string;
-  snapshot: unknown;
-  personalTopics?: MaterialHint[];
-  /** Per skill, the lesson the learner last read and where they are in it (O1-26). */
-  resume?: Record<string, LessonResume>;
-  /** Per skill, its verified status and the record behind it (O1-22). */
+  snapshot: ReturnType<typeof snapshotSchema.parse>;
+  areas: ReturnType<typeof projectCurriculum>['areas'];
   recommendedSkill?: string;
-  states?: Record<string, { status: SkillStatus; note: string; unavailable?: boolean }>;
+  states: Record<string, { status: SkillStatus; unavailable?: boolean }>;
+  completedLessons?: number;
 }) {
-  const { plan, bank, matching } = snapshotSchema.parse(snapshot);
+  const { plan, bank, matching } = snapshot;
   const source = bank
     ? matching
       ? '先按目标规划，再匹配' + bank.name + '资料'
       : '参考' + bank.name + '题库'
     : '由 AI 按目标独立规划';
-  const { areas } = projectCurriculum(plan, bank, projectId, personalTopics);
+  const status = (t: Topic) => states[t.skillId]?.status ?? 'unverified';
+  const home = '/projects/' + projectId;
   return (
     <Card
       id="preparation"
       aria-labelledby="route-title"
-      className="grid min-w-0 scroll-mt-4 gap-2 p-4 sm:p-5"
+      className="grid min-w-0 scroll-mt-4 gap-2 p-3 lg:p-5"
     >
-      <header className="flex flex-wrap items-center justify-between gap-2">
-        <h2 id="route-title" className="text-title flex items-center gap-2 font-semibold">
-          <Waypoints aria-hidden className="text-primary size-5" />
-          你的准备路线
-        </h2>
-        <span className="text-caption text-subtle-foreground">
-          {areas.length} 个方向 · {areas.reduce((n, a) => n + a.topics.length, 0)} 个考点
-        </span>
+      <header className="flex items-center justify-between gap-1">
+        <div className="grid gap-1">
+          <h2 id="route-title" className="text-title font-bold">
+            准备路线
+          </h2>
+          <Link
+            href={home + '/skills'}
+            className="text-primary-soft-foreground text-meta inline-flex min-h-6 items-center gap-1 hover:underline"
+          >
+            <MapIcon aria-hidden className="size-4" />
+            技能地图
+          </Link>
+        </div>
+        <RouteProgressRing summaryOnly statuses={areas.flatMap((a) => a.topics.map(status))} />
       </header>
-      <ol className="divide-border-subtle divide-y">
-        {areas.map((a, i) => {
-          const skills = a.topics.map((t) => ({
-            title: t.title,
-            status: states?.[t.skillId]?.status ?? ('unverified' as const),
-          }));
-          const count = confirmedCount(countStatuses(skills.map((t) => t.status)));
-          const current = a.topics.some((t) => t.skillId === recommendedSkill);
-          return (
-            <li key={a.areaId} id={a.areaId === 'personal' ? 'personal-topics' : undefined}>
-              <details className="group/area">
-                <summary className="hover:bg-muted rounded-item flex cursor-pointer list-none items-center gap-2.5 py-3 sm:gap-4 sm:px-1">
-                  <span
-                    aria-hidden
-                    className="bg-primary-soft text-primary-soft-foreground text-meta grid size-8 shrink-0 place-items-center rounded-full font-semibold"
+      <nav aria-labelledby="route-title">
+        <ol className="divide-border-subtle divide-y">
+          {areas.map((area) => (
+            <li
+              key={area.areaId}
+              className="grid gap-1 py-2"
+              id={area.areaId === 'personal' ? 'personal-topics' : undefined}
+            >
+              <div className="text-caption text-subtle-foreground flex items-center justify-between gap-2 px-1 pb-1">
+                <h3 className="font-semibold wrap-anywhere">{area.title}</h3>
+                <span className="shrink-0 tabular-nums">
+                  {confirmedCount(countStatuses(area.topics.map(status)))} / {area.topics.length}
+                  <span className="sr-only"> 项已展现或已复测</span>
+                </span>
+              </div>
+              {area.topics.map((t) => {
+                const current = t.skillId === recommendedSkill;
+                return (
+                  <Link
+                    key={t.skillId}
+                    href={home + '?skill=' + encodeURIComponent(t.skillId)}
+                    aria-current={current ? 'true' : undefined}
+                    className={cn(
+                      'rounded-item text-meta lg:text-body flex min-h-10 items-center gap-2 px-2 py-2 lg:px-3',
+                      current
+                        ? 'bg-primary-soft text-primary-soft-foreground font-semibold'
+                        : 'hover:bg-muted font-medium',
+                    )}
                   >
-                    {i + 1}
-                  </span>
-                  <span className="grid min-w-0 flex-1 gap-0.5">
-                    <span className="text-body font-semibold wrap-anywhere">{a.title}</span>
-                    <span className="text-caption text-subtle-foreground tabular-nums">
-                      {current && (
-                        <span className="text-primary-soft-foreground font-medium">
-                          今天建议 ·{' '}
-                        </span>
-                      )}
-                      {count} / {skills.length} 项<span className="sr-only">已展现或已复测</span>
+                    <span className="shrink-0">
+                      <SkillStatusIcon status={status(t)} />
                     </span>
-                  </span>
-                  <SkillSegmentBar skills={skills} className="w-14 sm:w-24" />
-                  <ChevronDown
-                    aria-hidden
-                    className="text-muted-foreground size-4 shrink-0 group-open/area:rotate-180"
-                  />
-                </summary>
-                <div className="grid gap-1 pb-2 sm:pl-12">
-                  {a.topics.map((t) => (
-                    <details
-                      key={t.skillId}
-                      open={t.skillId === recommendedSkill}
-                      className="group border-border-subtle border-t py-1"
-                    >
-                      <summary className="text-meta hover:text-primary-soft-foreground flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 font-medium">
-                        <span className="min-w-0 flex-1 wrap-anywhere">{t.title}</span>
-                        {states && (
-                          <SkillStatusBadge status={states[t.skillId]?.status ?? 'unverified'} />
-                        )}
-                        <ChevronDown
-                          aria-hidden
-                          className="text-muted-foreground size-4 shrink-0 group-open:rotate-180"
-                        />
-                      </summary>
-                      <div className="grid gap-2 py-2">
-                        <p className="text-body text-muted-foreground wrap-anywhere">
-                          {t.exercise}
-                        </p>
-                        {states?.[t.skillId]?.note && (
-                          <span className="text-caption text-subtle-foreground">
-                            {states[t.skillId]!.note}
-                          </span>
-                        )}
-                        <details className="text-meta text-muted-foreground">
-                          <summary className="w-fit cursor-pointer">
-                            查看评价要点（可能含参考答案）
-                          </summary>
-                          <ul className="mt-2 list-disc space-y-1 pl-5">
-                            {t.criteria.map((c, k) => (
-                              <li key={k}>{c}</li>
-                            ))}
-                          </ul>
-                        </details>
-                        <div className="flex flex-wrap items-center gap-3">
-                          {resume[t.skillId] ? (
-                            <ContinueLesson resume={resume[t.skillId]!} />
-                          ) : (
-                            !states?.[t.skillId]?.unavailable && (
-                              <StartLesson
-                                projectId={projectId}
-                                source={{ kind: 'skill', skillId: t.skillId }}
-                              />
-                            )
-                          )}
-                          {states?.[t.skillId]?.unavailable ? (
-                            <p className="text-meta text-muted-foreground">
-                              这份资料当前未在本项目启用。
-                            </p>
-                          ) : (
-                            <QuickPractice
-                              projectId={projectId}
-                              skillId={t.skillId}
-                              label="练这一项"
-                            />
-                          )}
-                          <Link
-                            className="text-meta text-primary hover:underline"
-                            href={
-                              '/projects/' +
-                              projectId +
-                              '/skills?skill=' +
-                              t.skillId +
-                              '#skill-record'
-                            }
-                          >
-                            查看技能记录
-                          </Link>
-                        </div>
-                      </div>
-                    </details>
-                  ))}
-                </div>
-              </details>
+                    <span className="min-w-0 flex-1 wrap-anywhere">
+                      {t.title}
+                      {states[t.skillId]?.unavailable && (
+                        <span className="text-caption">（未启用）</span>
+                      )}
+                    </span>
+                    {current && <ChevronRight aria-hidden className="size-4 shrink-0" />}
+                  </Link>
+                );
+              })}
             </li>
-          );
-        })}
-      </ol>
-      <details className="text-caption text-subtle-foreground">
+          ))}
+        </ol>
+      </nav>
+      <details className="text-caption text-subtle-foreground border-border-subtle border-t pt-2">
         <summary className="w-fit cursor-pointer py-1">路线依据</summary>
         <p className="text-meta mt-1">{source}</p>
         <p className="text-meta mt-1 wrap-anywhere">{plan.summary}</p>
+        {!!completedLessons && <p>已学完 {completedLessons} 节短课</p>}
       </details>
     </Card>
   );

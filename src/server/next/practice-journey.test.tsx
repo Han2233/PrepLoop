@@ -2,6 +2,8 @@ import { randomUUID } from 'node:crypto';
 import { renderToStaticMarkup as render } from 'react-dom/server';
 import { expect, vi } from 'vitest';
 import ProjectPage from '@/app/(workspace)/projects/[projectId]/page';
+import ProjectInterviewsPage from '@/app/(workspace)/projects/[projectId]/interviews/page';
+import HistoryPage from '@/app/(workspace)/projects/[projectId]/history/page';
 import LearningPage from '@/app/(workspace)/learning/page';
 import InterviewsPage from '@/app/(workspace)/interviews/page';
 import { answer, beginQuick } from '@/app/(workspace)/interviews/actions';
@@ -46,11 +48,11 @@ databaseTest(
     ]);
     const run = () => runNextJob(db, 'practice', handlers);
     const projectId = randomUUID();
-    const project = async () =>
+    const project = async (query: Record<string, string> = {}) =>
       render(
         await ProjectPage({
           params: Promise.resolve({ projectId }),
-          searchParams: Promise.resolve({}),
+          searchParams: Promise.resolve(query),
         }),
       );
     await beginIntake(ctx, projectId, { goal: '数据分析岗位面试' });
@@ -61,13 +63,24 @@ databaseTest(
     const first = await project();
     expect(first).toContain('今天的练习建议');
     expect(first).toContain('5 分钟');
-    expect(first).toContain('每题最多追问');
+    expect(first).not.toContain('每题最多追问');
+    expect(first).not.toContain('我的成长记录');
+    const props = { params: Promise.resolve({ projectId }), searchParams: Promise.resolve({}) };
+    expect(render(await ProjectInterviewsPage(props))).toContain('每题最多追问');
+    const links = [...first.matchAll(/href="[^"]*\?skill=([^"#]+)"/g)];
+    const second = links.find(([, skill]) => skill !== skillId)?.[1];
+    expect(second).toBeTruthy();
+    expect(await project({ skill: second! })).toContain('skill=' + second + '#skill-record');
+    expect(await project({ skill: 'other.invalid' })).not.toContain('other.invalid');
     const lessonId = await requestLesson(ctx, projectId, { kind: 'skill', skillId });
     expect(await project()).toContain('短课排队中');
     await run();
     const last = (await readLesson(ctx, projectId, lessonId))!.content.steps.at(-1)!.id;
     await recordLessonProgress(ctx, { projectId, lessonId }, last);
     expect(render(await LearningPage())).toContain('接着上次学');
+    const reading = await project({ skill: skillId });
+    expect(reading).toContain('继续短课');
+    expect(reading).toContain('/lessons/' + lessonId + '?step=' + last);
     await completeLesson(ctx, { projectId, lessonId });
     await recordLessonProgress(ctx, { projectId, lessonId }, last);
     const home = await project();
@@ -89,10 +102,12 @@ databaseTest(
     expect(render(await InterviewsPage())).toContain('复盘排队中');
     await run();
     expect(render(await InterviewsPage())).toContain('查看复盘');
-    expect(await project()).toContain('我的成长记录');
+    expect(render(await HistoryPage(props))).toContain('我的成长记录');
     vi.mocked(requireOwner).mockResolvedValue({ db, ownerId: other!.id });
     expect(render(await InterviewsPage())).not.toContain(projectId);
     expect(render(await LearningPage())).not.toContain(lessonId);
     await expect(project()).rejects.toThrow('404');
+    await expect(ProjectInterviewsPage(props)).rejects.toThrow('404');
+    await expect(HistoryPage(props)).rejects.toThrow('404');
   },
 );

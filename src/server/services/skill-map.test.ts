@@ -9,7 +9,7 @@ import { startInterview } from './interviews';
 import { createProject } from './projects';
 import { bankSnapshot } from './project-role';
 import { saveProjectDocument } from './project-documents';
-import { projectSkillMap, skillStates } from './skill-map';
+import { projectSkillMap, skillFollowUp, skillStates } from './skill-map';
 
 databaseTest(
   'maps both role catalogs without a checklist and keeps preparation evidence pinned to its owner and document version',
@@ -118,13 +118,34 @@ databaseTest("reports each route skill status from the owner's own records", asy
     sourceId: randomUUID(),
     summary: '完成短课《多步写入》。',
   });
+  await db.insert(skillObservations).values({
+    ownerId: ctx.ownerId,
+    projectId,
+    skillId: untouched,
+    kind: 'finding',
+    sourceType: 'finding',
+    sourceId: randomUUID(),
+    summary: '没有对应复盘记录。',
+    issueType: 'knowledge_gap',
+    verdict: 'keep',
+    answerEvidence: {
+      utteranceId: randomUUID(),
+      revisionId: randomUUID(),
+      charStart: 0,
+      charEnd: 2,
+      quote: '旧值',
+    },
+  });
+  expect(await skillFollowUp(ctx, projectId, untouched)).toBeNull();
+  expect(await skillFollowUp(ctx, projectId, studied)).toBeNull();
+  expect(await skillFollowUp(other, projectId, untouched)).toBeNull();
   const states = await skillStates(ctx, projectId, [studied, untouched]);
   // Without a verified gap first, a finished lesson is the record behind "unverified", not study.
   expect(states.get(studied)).toMatchObject({
     status: 'unverified',
     source: { name: '短课完成记录', at: expect.any(Date) },
   });
-  expect(states.get(untouched)).toEqual({ status: 'unverified', source: null });
+  expect(states.get(untouched)?.status).toBe('gap_found');
   expect((await skillStates(other, projectId, [studied])).get(studied)?.status).toBe('unverified');
 });
 

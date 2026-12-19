@@ -264,7 +264,7 @@ pnpm smoke:speech asr-short answer-demo
 
 ### 9.5 学习空间与短课（`src/server/pipelines/lesson/`）
 
-项目和学习空间从同一份短课记录选出最近未完成的课。阅读位置负责打开步骤，完成记录负责区分继续与回看，技能证据决定是否需要复测。项目主页按实际记录推荐本次可以练的内容，不改动已经保存的路线。
+项目和学习空间从同一份短课记录选出最近未完成的课。阅读位置负责打开步骤，完成记录负责区分继续与回看，技能证据决定是否需要复测。项目主页按实际记录推荐本次可以练的内容。仍有其他待练考点时，默认建议跳过已复测的考点。手动选题不改变已保存的路线，见 [ADR-0031](decisions/0031-project-navigation.md)。
 
 新建准备路线由 `planner.intake` 按目标和资料独立规划，`planner.match` 再匹配可选岗位与等价技能，项目保存两次调用的来源。综合准备时，路线根据简历自述的相关技能安排概念、机制和应用，沿同一个技能串起来。声明的熟练度只用于选择深度；用户明确指定的专项优先。目标里粘贴的简历和岗位描述由 `planner.intake` 逐字摘录后保存为第一个版本。首场面试前，项目页列出这些摘录请用户核对是否完整。目标足够长却没有摘出内容时，项目页和资料区明确提示未识别。用户可以载入目标原文，删去无关部分后保存为新版本。
 
@@ -318,7 +318,11 @@ pnpm smoke:speech asr-short answer-demo
 | 项目列表 | `/projects` |
 | 学习空间入口、面试记录入口 | `/learning`、`/interviews` |
 | 账户页 | `/account` |
-| 项目主页（资料、准备清单、技能地图入口、历次面试） | `/projects/[projectId]` |
+| 面试准备，支持用 `?skill=<skillId>` 选中项目路线内的考点 | `/projects/[projectId]` |
+| 模拟面试开场与设置 | `/projects/[projectId]/interviews` |
+| 复盘与补强 | `/projects/[projectId]/reviews` |
+| 项目练习记录 | `/projects/[projectId]/history` |
+| 项目资料 | `/projects/[projectId]/materials` |
 | 技能地图（按领域和状态查看岗位技能，可点回当前依据） | `/projects/[projectId]/skills` |
 | 从准备清单进入技能学习，保留该版本的建议和引文 | `/projects/[projectId]/skills/[skillId]?checklist=<checklistId>` |
 | 学习空间 | `/projects/[projectId]/lessons/[lessonId]` |

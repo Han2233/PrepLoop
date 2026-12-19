@@ -147,7 +147,7 @@ describe('ReportOverview', () => {
   });
 });
 
-it('places an actionable verified quote above the full review and offers a return to the project', () => {
+it('keeps an actionable verified quote with its question and offers a return to the project', () => {
   const original = finding('lead', {
     verdict: 'revise',
     issueType: 'knowledge_gap',
@@ -166,7 +166,10 @@ it('places an actionable verified quote above the full review and offers a retur
     <ReportReader
       projectId="p1"
       reviewId="r1"
-      questions={[{ ...question('q1', 1, 0, [original]), answerIds: [utterance] }]}
+      questions={[
+        question('previous', 1, 0, []),
+        { ...question('q1', 2, 0, [original]), answerIds: [utterance] },
+      ]}
       speech={[{ id: utterance, role: 'candidate', text: '先删缓存再写库' }]}
       actions={[
         {
@@ -180,8 +183,10 @@ it('places an actionable verified quote above the full review and offers a retur
       ]}
     />,
   );
-  expect(html).toContain('先补这一点');
-  expect(html.indexOf('先补这一点')).toBeLessThan(html.indexOf('已回答 1 道'));
+  expect(html).not.toContain('先补这一点');
+  expect(html).toContain('本题反馈');
+  expect(html).toContain('aria-pressed="true" aria-label="主问题 2，待练习 1"');
+  expect(html).toContain('查看问答全文');
   expect(html).toContain('先删缓存再写库');
   expect(html).toContain('今天先到这');
   expect(html).toContain('/projects/p1?finishedReview=r1');
@@ -276,12 +281,24 @@ describe('ReportReader actions on feedback cards', () => {
       finding('g2', { issueType: 'knowledge_gap', skill: '缓存一致性', action: learn }),
     ]),
   ];
-  const render2 = (state: ReviewActionItem['state']) =>
+  const render2 = (state: ReviewActionItem['state'], completed?: boolean) =>
     render(
       <ReportReader
         projectId="00000000-0000-4000-8000-000000000000"
         reviewId="00000000-0000-4000-8000-000000000001"
         questions={twoGaps}
+        lessonResumes={
+          completed === undefined
+            ? {}
+            : {
+                g1: {
+                  projectId: 'project',
+                  lessonId: 'remedial',
+                  position: { stepId: 'part', step: 1, total: 3, finished: false },
+                  completedAt: completed ? new Date() : null,
+                },
+              }
+        }
         speech={[]}
         actions={[
           {
@@ -303,10 +320,20 @@ describe('ReportReader actions on feedback cards', () => {
     expect(html).toContain('与主问题 1 合并为一节短课');
     expect(html).not.toContain('复测已补上');
   });
+  it('opens the existing remedial lesson from a finding even after its reader returns to step one', () => {
+    expect(render2('pending', false)).toContain('继续短课');
+    const completed = render2('pending', true);
+    expect(completed).not.toContain('开始短课');
+    expect(completed).toContain('回看短课');
+    expect(completed).toContain('href="/projects/project/lessons/remedial?step=part"');
+    expect(render2('resolved', true)).not.toContain('继续短课');
+  });
   it('marks the cards of an action a retake filled', () => {
     const html = render2('resolved');
-    expect(html.match(/复测已补上/g)).toHaveLength(2);
+    expect(html).toContain('aria-label="主问题 1，复测已补上"');
+    expect(html).not.toContain('aria-label="主问题 1，待练习');
     expect(html).toContain('本场的行动都已完成。');
+    expect(html).not.toContain('开始短课');
   });
 });
 
@@ -345,16 +372,12 @@ describe('AnswerComparison', () => {
     ],
   };
   const show = (current: typeof after) =>
-    render(
-      <AnswerComparison
-        projectId="p1"
-        view={{ ...alignAnswers(side, current), projectTitle: '缓存' }}
-      />,
-    );
+    render(<AnswerComparison projectId="p1" view={alignAnswers(side, current)} />);
   it('surfaces a verified change for the same question and rubric', () => {
     const html = show(after);
     expect(html).toContain('这次讲清了什么');
-    expect(html.indexOf('这次讲清了什么')).toBeLessThan(html.indexOf('面试原题'));
+    expect(html.match(/定位回答原话/g)).toHaveLength(2);
+    expect(html).toContain('查看完整回答');
     expect(html).toContain('/projects/p1/reviews/after#f-f-after');
     expect(html).toContain('/projects/p1?finishedReview=after');
   });

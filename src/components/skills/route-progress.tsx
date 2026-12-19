@@ -43,10 +43,12 @@ export function RouteProgressRing({
   statuses,
   completedLessons,
   compact = false,
+  summaryOnly = false,
 }: {
   statuses: readonly SkillStatus[];
   completedLessons?: number;
   compact?: boolean;
+  summaryOnly?: boolean;
 }) {
   const counts = countStatuses(statuses);
   const total = statuses.length;
@@ -59,42 +61,64 @@ export function RouteProgressRing({
       ...segment,
       start: all.slice(0, i).reduce((sum, s) => sum + s.length, 0),
     }));
+  const ring = (
+    <div
+      role="img"
+      aria-label={
+        '路线共 ' +
+        total +
+        ' 项技能，' +
+        legendOrder.map((s) => skillStatusLabel(s) + ' ' + counts[s]).join('，')
+      }
+      className={cn(
+        'relative grid shrink-0 place-items-center',
+        summaryOnly ? 'size-16 lg:size-20' : 'size-28 sm:size-36',
+      )}
+    >
+      <svg viewBox="0 0 120 120" aria-hidden className="absolute inset-0 size-full -rotate-90">
+        <circle cx="60" cy="60" r="52" className="stroke-track fill-none" strokeWidth="11" />
+        {segments.map(({ status, length, start }) => (
+          <circle
+            key={status}
+            cx="60"
+            cy="60"
+            r="52"
+            pathLength="100"
+            strokeWidth="11"
+            className={cn('fill-none', strokes[status])}
+            strokeDasharray={`${Math.max(length - 1.2, 0.4)} 100`}
+            strokeDashoffset={-start}
+          />
+        ))}
+      </svg>
+      <span className="grid justify-items-center text-center" aria-hidden>
+        <span
+          className={cn(
+            'leading-none font-bold tabular-nums',
+            summaryOnly ? 'text-title' : 'text-heading',
+          )}
+        >
+          {confirmed}
+          <span
+            className={cn(
+              'text-muted-foreground font-semibold',
+              summaryOnly ? 'text-caption' : 'text-meta',
+            )}
+          >
+            {' '}
+            / {total}
+          </span>
+        </span>
+        {!summaryOnly && (
+          <span className="text-caption text-muted-foreground mt-1">已展现或已复测</span>
+        )}
+      </span>
+    </div>
+  );
+  if (summaryOnly) return ring;
   return (
     <div className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3 gap-y-2 sm:gap-x-6">
-      <div
-        role="img"
-        aria-label={
-          '路线共 ' +
-          total +
-          ' 项技能，' +
-          legendOrder.map((s) => skillStatusLabel(s) + ' ' + counts[s]).join('，')
-        }
-        className="relative grid size-28 shrink-0 place-items-center sm:size-36"
-      >
-        <svg viewBox="0 0 120 120" aria-hidden className="absolute inset-0 size-full -rotate-90">
-          <circle cx="60" cy="60" r="52" className="stroke-track fill-none" strokeWidth="11" />
-          {segments.map(({ status, length, start }) => (
-            <circle
-              key={status}
-              cx="60"
-              cy="60"
-              r="52"
-              pathLength="100"
-              strokeWidth="11"
-              className={cn('fill-none', strokes[status])}
-              strokeDasharray={`${Math.max(length - 1.2, 0.4)} 100`}
-              strokeDashoffset={-start}
-            />
-          ))}
-        </svg>
-        <span className="grid justify-items-center text-center" aria-hidden>
-          <span className="text-heading leading-none font-bold tabular-nums">
-            {confirmed}
-            <span className="text-meta text-muted-foreground font-semibold"> / {total}</span>
-          </span>
-          <span className="text-caption text-muted-foreground mt-1">已展现或已复测</span>
-        </span>
-      </div>
+      {ring}
       <ul className="grid min-w-0 gap-1" aria-label="技能状态">
         {legendOrder.map((status) => (
           <li key={status} className="text-caption sm:text-meta flex items-center gap-1.5">

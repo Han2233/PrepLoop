@@ -10,6 +10,7 @@ import {
 import Link from 'next/link';
 import { ProjectDate } from '@/components/projects/document-meta';
 import { Card } from '@/components/ui/card';
+import { comparisonPath } from '@/lib/answer-comparison';
 import { lessonPath } from '@/lib/lesson';
 import { positionLabel, positionPath, type LessonPosition } from '@/lib/lesson-progress';
 import { sessionPath, sessionProgress, type SessionRecord } from '@/lib/session-progress';
@@ -28,6 +29,8 @@ type Course = {
   progressAt: Date | null;
   completedAt: Date | null;
   openingPosition: LessonPosition | null;
+  questions?: number;
+  attempts?: number;
 };
 
 const kinds = {
@@ -36,14 +39,25 @@ const kinds = {
   upload: { label: '录音转写', icon: Upload },
 } as const;
 
+export const historyFilters = {
+  all: '全部',
+  lessons: '短课',
+  interviews: '面试与复测',
+  recordings: '录音',
+} as const;
+
 export function RecentSessions({
   sessions,
   courses,
   projectId,
+  history,
+  comparisons,
 }: {
   sessions: Session[];
   courses: Course[];
   projectId: string;
+  history?: keyof typeof historyFilters;
+  comparisons?: Map<string, { qaItemId: string; reviewId: string }>;
 }) {
   const sessionEntries = sessions.map((session) => {
     const kind =
@@ -51,6 +65,7 @@ export function RecentSessions({
         ? { label: '单题练习', icon: MessageSquareText }
         : (kinds[session.source as keyof typeof kinds] ?? kinds.mock);
     const { state, label } = sessionProgress(session);
+    const pair = session.reviewId ? comparisons?.get(session.reviewId) : undefined;
     return {
       key: 'interview-' + session.id,
       date: session.endedAt ?? session.startedAt,
@@ -59,6 +74,10 @@ export function RecentSessions({
       label: state === 'reviewed' ? '复盘' : state === 'active' ? '继续' : label,
       href: sessionPath(session),
       icon: kind.icon,
+      source: session.source,
+      extras: pair
+        ? [{ href: comparisonPath(projectId, pair.qaItemId, pair.reviewId), label: '看同题对比' }]
+        : [],
       ink:
         session.source === 'retake'
           ? 'bg-status-retested-soft text-status-retested'
@@ -83,32 +102,58 @@ export function RecentSessions({
           ? positionPath(projectId, course.id, position)
           : lessonPath(projectId, course.id),
         icon: BookOpen,
+        source: 'lesson',
+        extras: [
+          {
+            href: lessonPath(projectId, course.id) + '#classroom',
+            label: '问答（' + (course.questions ?? 0) + '）',
+          },
+          {
+            href: lessonPath(projectId, course.id) + '?step=practice#practice',
+            label: '练习（' + (course.attempts ?? 0) + '）',
+          },
+        ],
         ink: 'bg-status-studied-soft text-status-studied',
       },
     ];
   });
-  const entries = [...sessionEntries, ...courseEntries]
-    .sort((left, right) => right.date.getTime() - left.date.getTime())
-    .slice(0, 3);
+  const sorted = [...sessionEntries, ...courseEntries].sort(
+    (left, right) => right.date.getTime() - left.date.getTime(),
+  );
+  const entries = history
+    ? sorted.filter(
+        ({ source }) =>
+          history === 'all' ||
+          (history === 'lessons' && source === 'lesson') ||
+          (history === 'recordings' && source === 'upload') ||
+          (history === 'interviews' && source !== 'lesson' && source !== 'upload'),
+      )
+    : sorted.slice(0, 3);
   return (
-    <Card aria-labelledby="recent-title" className="grid min-w-0 gap-2 p-4">
+    <Card
+      id={history ? 'learning-records' : undefined}
+      aria-labelledby="recent-title"
+      className="grid min-w-0 gap-2 p-4"
+    >
       <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-1">
         <h2 id="recent-title" className="text-title flex items-center gap-2 font-semibold">
           <History aria-hidden className="text-primary-soft-foreground size-5" />
-          最近练习
+          {history ? '项目活动' : '最近练习'}
         </h2>
-        <div className="text-caption text-primary flex flex-wrap gap-x-3">
-          <Link href="/learning" className="inline-flex min-h-9 items-center hover:underline">
-            全部短课
-          </Link>
-          <Link href="/interviews" className="inline-flex min-h-9 items-center hover:underline">
-            面试记录
-          </Link>
-        </div>
+        {!history && (
+          <div className="text-caption text-primary flex flex-wrap gap-x-3">
+            <Link href="/learning" className="inline-flex min-h-9 items-center hover:underline">
+              全部短课
+            </Link>
+            <Link href="/interviews" className="inline-flex min-h-9 items-center hover:underline">
+              面试记录
+            </Link>
+          </div>
+        )}
       </div>
       {entries.length ? (
         <ul className="divide-border-subtle divide-y">
-          {entries.map(({ key, icon: Icon, ink, title, date, kind, label, href }) => (
+          {entries.map(({ key, icon: Icon, ink, title, date, kind, label, href, extras }) => (
             <li key={key} className="min-w-0">
               <Link
                 href={href}
@@ -129,11 +174,22 @@ export function RecentSessions({
                   <ChevronRight aria-hidden className="size-3.5 shrink-0" />
                 </span>
               </Link>
+              {history && extras.length > 0 && (
+                <div className="text-caption text-primary flex flex-wrap gap-x-4 ps-11 pb-3">
+                  {extras.map((extra) => (
+                    <Link key={extra.href} href={extra.href} className="hover:underline">
+                      {extra.label}
+                    </Link>
+                  ))}
+                </div>
+              )}
             </li>
           ))}
         </ul>
       ) : (
-        <p className="text-meta text-muted-foreground px-1 pb-2">还没有练习记录</p>
+        <p className="text-meta text-muted-foreground px-1 pb-2">
+          {history && history !== 'all' ? '还没有这类记录' : '还没有练习记录'}
+        </p>
       )}
     </Card>
   );

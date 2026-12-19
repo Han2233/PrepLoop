@@ -1,0 +1,111 @@
+import Link from 'next/link';
+import { randomUUID } from 'node:crypto';
+import { begin } from '@/app/(workspace)/interviews/actions';
+import { notFound } from 'next/navigation';
+import { revalidatePath } from 'next/cache';
+import { AudioLines, Mic, Play } from 'lucide-react';
+import { PageHeader } from '@/components/common/page-header';
+import { InterviewSettingsForm } from '@/components/interviews/settings-form';
+import { updateInterviewSettings } from '@/app/(workspace)/account/actions';
+import { Button } from '@/components/ui/button';
+import { Card } from '@/components/ui/card';
+import { interviewPath, type SettingsResult } from '@/lib/interviews';
+import { projectIdSchema } from '@/lib/project-documents';
+import { recordingPath } from '@/lib/recordings';
+import { requireOwner } from '@/server/next/auth';
+import { getInterviewSettings } from '@/server/services/account';
+import { listInterviews } from '@/server/services/interviews';
+import { activeInterview } from '@/server/services/project-next-step';
+import { projectOverview } from '@/server/services/projects';
+
+export default async function ProjectInterviewsPage({
+  params,
+}: PageProps<'/projects/[projectId]/interviews'>) {
+  const ctx = await requireOwner();
+  const parsed = projectIdSchema.safeParse((await params).projectId);
+  if (!parsed.success) notFound();
+  const projectId = parsed.data;
+  const [overview, interviews, settings] = await Promise.all([
+    projectOverview(ctx, projectId),
+    listInterviews(ctx, projectId),
+    getInterviewSettings(ctx),
+  ]);
+  if (!overview) notFound();
+  async function saveSettings(previous: SettingsResult, form: FormData) {
+    'use server';
+
+    const result = await updateInterviewSettings(previous, form);
+    if (result.saved) revalidatePath('/projects/' + projectId + '/interviews');
+    return result;
+  }
+
+  const planning = overview.project.intakeGoal !== null && !overview.project.intakeSnapshot;
+  const active = activeInterview(
+    interviews.filter((session) => session.source === 'mock' && !session.guidedPractice),
+  );
+
+  return (
+    <div className="@container grid gap-5">
+      <PageHeader title="模拟面试" className="sr-only" />
+      <div className="grid items-start gap-5 @[580px]:grid-cols-[minmax(0,3fr)_minmax(12rem,2fr)]">
+        <Card variant="raised" className="grid gap-4">
+          <div className="grid gap-2">
+            <h2 className="text-title flex items-center gap-2 font-semibold">
+              <Mic aria-hidden className="text-primary-soft-foreground size-5" />
+              {active ? '有一场面试尚未结束' : '开始一场模拟面试'}
+            </h2>
+            {planning && (
+              <p className="text-meta text-muted-foreground">准备路线生成后即可开始。</p>
+            )}
+          </div>
+          <div className="flex flex-wrap items-center gap-2 empty:hidden">
+            {active && (
+              <Button asChild size="lg">
+                <Link href={interviewPath(projectId, active.id)}>
+                  <Play aria-hidden />
+                  继续面试
+                </Link>
+              </Button>
+            )}
+            {planning && (
+              <Button asChild variant="soft">
+                <Link href={'/projects/' + projectId}>查看准备进度</Link>
+              </Button>
+            )}
+          </div>
+          <div className="grid gap-3">
+            <h3 className="sr-only">面试设置</h3>
+            <InterviewSettingsForm
+              initial={settings}
+              action={saveSettings}
+              start={
+                planning
+                  ? undefined
+                  : {
+                      action: begin.bind(null, projectId, randomUUID()),
+                      label: active ? '另开一场' : '开始面试',
+                      secondary: !!active,
+                    }
+              }
+            />
+          </div>
+        </Card>
+        <Card className="grid gap-3">
+          <h2 className="text-title flex items-center gap-2 font-semibold">
+            <AudioLines aria-hidden className="text-primary-soft-foreground size-5" />
+            导入面试录音
+          </h2>
+          <p className="text-meta text-muted-foreground">上传已有录音，校对转写后生成复盘。</p>
+          <div className="flex flex-wrap gap-2">
+            <Button asChild variant="soft">
+              <Link href={recordingPath(projectId, 'new')}>上传录音</Link>
+            </Button>
+            <Button asChild variant="ghost">
+              <Link href={'/projects/' + projectId + '/history?kind=recordings'}>查看录音记录</Link>
+            </Button>
+          </div>
+        </Card>
+      </div>
+    </div>
+  );
+}

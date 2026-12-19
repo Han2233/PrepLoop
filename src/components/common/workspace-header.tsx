@@ -23,7 +23,16 @@ export function WorkspaceHeader({ keyNotice }: { keyNotice?: 'demo' | 'missing' 
   const projectPage = section?.href === '/projects' && !!projectId && projectId !== 'new';
   const studio =
     projectPage &&
-    (!resource || ['lessons', 'interviews', 'reviews', 'compare'].includes(resource));
+    (!resource ||
+      [
+        'lessons',
+        'interviews',
+        'reviews',
+        'compare',
+        'history',
+        'materials',
+        'recordings',
+      ].includes(resource));
   const documentKind = documentKindSchema.safeParse(kind);
   const crumbs = [
     { label: '工作区', href: '/projects' },
@@ -76,7 +85,7 @@ export function WorkspaceHeader({ keyNotice }: { keyNotice?: 'demo' | 'missing' 
               )}
             >
               <Icon aria-hidden className="size-4" />
-              <span className={studio ? 'max-sm:sr-only' : undefined}>{label}</span>
+              <span className={studio ? 'max-[570px]:sr-only' : undefined}>{label}</span>
             </Link>
           ))}
         </nav>
@@ -104,7 +113,7 @@ export function WorkspaceHeader({ keyNotice }: { keyNotice?: 'demo' | 'missing' 
             )}
           >
             <UserRound aria-hidden className="size-4" />
-            <span className={studio ? 'max-sm:sr-only' : undefined}>我的账户</span>
+            <span className={studio ? 'max-[570px]:sr-only' : undefined}>我的账户</span>
           </Link>
         </div>
       </div>

@@ -34,7 +34,6 @@ export default async function SkillLearningPage({
   return (
     <>
       <PageHeader
-        eyebrow={view.projectTitle}
         title={item.skillTitle}
         meta={<SkillStatusBadge status={progress.status} />}
         actions={

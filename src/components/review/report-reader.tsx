@@ -17,6 +17,7 @@ import { Card } from '../ui/card';
 import { evidenceAudioLabel, questionRange, speechAt, type SpeechRange } from '@/lib/review-audio';
 import { AudioTimeline } from './audio-timeline';
 import { ReportOverview } from './report-overview';
+import { ContinueLesson, type LessonResume } from '../lessons/continue-lesson';
 import { StartLesson } from '../lessons/start-lesson';
 import { FindingCard } from './finding-card';
 import { QuestionNav } from './question-nav';
@@ -30,6 +31,8 @@ const hash = () => window.location.hash;
 const initialHash = () => '';
 function locateMark() {
   const mark = document.getElementById('review-quote');
+  const transcript = mark?.closest('details');
+  if (transcript) transcript.open = true;
   mark?.focus({ preventScroll: true });
   mark?.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
 }
@@ -56,6 +59,7 @@ export function ReportReader({
   supplementControls,
   retakeControls,
   comparisonControls,
+  lessonResumes,
   actions = [],
   ranking,
   recordingId,
@@ -67,6 +71,7 @@ export function ReportReader({
   supplementControls?: Record<string, React.ReactNode>;
   /** The retake form of each answered question, shown on its re-answer feedback or below. */
   retakeControls?: Record<string, React.ReactNode>;
+  lessonResumes?: Record<string, LessonResume>;
   comparisonControls?: Record<string, React.ReactNode>;
   /** Follow-up actions merged per skill for study, in the planner's order (O1-17). */
   actions?: ReviewActionItem[];
@@ -75,12 +80,14 @@ export function ReportReader({
 }) {
   const location = useSyncExternalStore(subscribe, hash, initialHash);
   const [fragment, number] = location.slice(1).split('/');
+  const firstPendingFinding = actions.find((item) => item.state === 'pending')?.findingIds[0];
   const anchor =
     questions.find(
       (q) =>
         fragment === 'q-' + q.id ||
         q.findings.some((f) => fragment === 'f-' + f.id || fragment === 's-' + f.id),
     ) ??
+    questions.find((q) => q.answered && q.findings.some((f) => f.id === firstPendingFinding)) ??
     questions.find((q) => q.answered) ??
     questions[0];
   const anchoredFinding = anchor?.findings.find((f) => fragment === 'f-' + f.id);
@@ -182,6 +189,9 @@ export function ReportReader({
     revealing.current = true;
     select('f-' + id);
   }
+  const resolved = new Set(
+    actions.filter((item) => item.state === 'resolved').flatMap((item) => item.findingIds),
+  );
   const itemOf = new Map(actions.flatMap((item) => item.findingIds.map((id) => [id, item])));
   const leadName = (findingId: string) => {
     const owner = questions.find((q) => q.findings.some((f) => f.id === findingId));
@@ -189,82 +199,14 @@ export function ReportReader({
   };
   const visible = question.findings.filter((f) => f.verdict !== 'withdraw');
   const withdrawn = question.findings.filter((f) => f.verdict === 'withdraw');
-  const retakeOnCard = visible.some((f) => f.action?.type === 're_answer');
+  const retakeFinding = visible.find(
+    (f) => f.action?.type === 're_answer' && itemOf.get(f.id)?.state !== 'resolved',
+  );
   const retake = retakeControls?.[question.id];
   const comparisons = comparisonControls?.[question.id];
-  const lead = actions.flatMap((item) => {
-    if (item.state !== 'pending') return [];
-    const id = item.findingIds[0];
-    const owner = questions.find((q) => q.answered && q.findings.some((f) => f.id === id));
-    const entry = owner?.findings.find((f) => f.id === id);
-    const quote = entry?.evidence.find((part) => {
-      const utterance = byId.get(part.utteranceId);
-      return (
-        owner?.answerIds.includes(part.utteranceId) &&
-        utterance?.role === 'candidate' &&
-        part.quote.trim() &&
-        utterance.text.includes(part.quote)
-      );
-    });
-    if (
-      !owner ||
-      !entry ||
-      !quote ||
-      !entry.issueType ||
-      !entry.action ||
-      (entry.verdict !== 'keep' && entry.verdict !== 'revise') ||
-      entry.action.type !== item.activity
-    )
-      return [];
-    return [{ owner, entry, quote }];
-  })[0];
-  const leadAction = !lead ? null : lead.entry.action?.type === 'learn' ? (
-    <StartLesson
-      primary
-      projectId={projectId}
-      source={{ kind: 'finding', reviewId, findingId: lead.entry.id }}
-    />
-  ) : lead.entry.action?.type === 're_answer' ? (
-    retakeControls?.[lead.owner.id]
-  ) : null;
   const finishUrl = '/projects/' + projectId + '?finishedReview=' + encodeURIComponent(reviewId);
   return (
     <>
-      <ReportOverview
-        questions={questions}
-        actions={actions}
-        ranking={ranking}
-        onSelect={openFinding}
-        lead={
-          lead && (
-            <div className="border-border grid gap-3 border-b pb-5">
-              <div className="grid gap-1">
-                <h2 className="text-title font-semibold">先补这一点</h2>
-                {lead.owner.questionIds.length > 0 && (
-                  <p className="text-meta text-muted-foreground wrap-anywhere">
-                    {lead.owner.questionIds.map((id) => byId.get(id)?.text).join(' ')}
-                  </p>
-                )}
-                <p className="text-body wrap-anywhere">{lead.entry.claim}</p>
-              </div>
-              <blockquote className="bg-card/75 text-body rounded-item p-3 wrap-anywhere">
-                “{lead.quote.quote}”
-              </blockquote>
-              <p className="text-body wrap-anywhere">{lead.entry.action?.instruction}</p>
-              <div className="flex flex-wrap items-center gap-2">
-                {leadAction}
-                <Button
-                  size="sm"
-                  variant={leadAction ? 'ghost' : 'primary'}
-                  onClick={() => openFinding(lead.entry.id)}
-                >
-                  看反馈和依据
-                </Button>
-              </div>
-            </div>
-          )
-        }
-      />
       {recordingId && (
         <AudioTimeline
           recordingId={recordingId}
@@ -282,12 +224,22 @@ export function ReportReader({
           }}
         />
       )}
-      <QuestionNav
-        questions={questions}
-        current={question.id}
-        onSelect={(id) => select('q-' + id)}
-      />
-      <div className="grid min-w-0 items-start gap-4 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
+      <div className="grid min-w-0 items-start gap-3 min-[580px]:grid-cols-[minmax(11.5rem,30%)_minmax(0,1fr)] lg:gap-5">
+        <aside className="grid min-w-0 gap-4">
+          <ReportOverview
+            compact
+            questions={questions}
+            actions={actions}
+            ranking={ranking}
+            onSelect={openFinding}
+          />
+          <QuestionNav
+            resolved={resolved}
+            questions={questions}
+            current={question.id}
+            onSelect={(id) => select('q-' + id)}
+          />
+        </aside>
         <section aria-labelledby="question-feedback-title" className="grid min-w-0 gap-3">
           <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
             <h2
@@ -314,12 +266,16 @@ export function ReportReader({
                     item={itemOf.get(f.id)}
                     findingId={f.id}
                     lesson={
-                      <StartLesson
-                        projectId={projectId}
-                        source={{ kind: 'finding', reviewId, findingId: f.id }}
-                      />
+                      lessonResumes?.[f.id] ? (
+                        <ContinueLesson compact resume={lessonResumes[f.id]!} />
+                      ) : (
+                        <StartLesson
+                          projectId={projectId}
+                          source={{ kind: 'finding', reviewId, findingId: f.id }}
+                        />
+                      )
                     }
-                    retake={retake}
+                    retake={retakeFinding?.id === f.id ? retake : undefined}
                     leadName={leadName}
                     onOpen={openFinding}
                   />
@@ -359,8 +315,8 @@ export function ReportReader({
           </div>
           {question.answered && (
             <div id="practice-again" className="flex scroll-mt-4 flex-wrap items-center gap-2">
-              {!retakeOnCard && retake}
               {comparisons}
+              {!retakeFinding && retake}
             </div>
           )}
           {!!question.supplements?.length && (
@@ -389,27 +345,29 @@ export function ReportReader({
               </ul>
             </details>
           )}
+          <details
+            open={!visible.some((f) => f.evidence.length)}
+            className="rounded-item border-card-border border p-4"
+          >
+            <summary className="text-meta cursor-pointer font-medium">查看问答全文</summary>
+            <div className="mt-4">
+              <TranscriptView
+                question={question}
+                speech={speech}
+                span={span}
+                finding={finding}
+                current={current}
+                onSeek={recordingId ? seek : undefined}
+              />
+            </div>
+          </details>
         </section>
-        <TranscriptView
-          question={question}
-          speech={speech}
-          span={span}
-          finding={finding}
-          current={current}
-          onSeek={recordingId ? seek : undefined}
-        />
       </div>
-      <Card className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h2 className="text-title font-semibold">今天练到这里</h2>
-          <p className="text-meta text-muted-foreground">
-            本场已回答 {questions.filter((q) => q.answered).length} 道
-          </p>
-        </div>
+      <div className="flex justify-end">
         <Button asChild variant="secondary">
           <Link href={finishUrl}>今天先到这</Link>
         </Button>
-      </Card>
+      </div>
     </>
   );
 }
@@ -455,7 +413,6 @@ function ActionEntry({
         <CircleCheck aria-hidden className="size-3.5" />
         复测已补上
       </span>
-      {action}
     </span>
   ) : (
     action

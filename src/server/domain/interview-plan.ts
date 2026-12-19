@@ -133,3 +133,36 @@ export function planInterviewTopics(
     });
   return plan;
 }
+
+export function hasNewLesson(progress?: InterviewPracticeRecord) {
+  return (progress?.recentLessonAt ?? 0) > (progress?.latest ?? 0);
+}
+
+export function recommendPracticeTopic(
+  role: RoleConfig,
+  checklist: readonly RouteItem[],
+  record: Map<string, InterviewPracticeRecord>,
+  routeAreas?: Map<string, string>,
+) {
+  const candidates = checklist.length
+    ? checklist
+    : role.skills.flatMap(({ topics }) =>
+        topics
+          .filter((topic) => !topic.deprecated)
+          .map(({ skillId, title }) => ({ skillId, skillTitle: title, priority: 'high' as const })),
+      );
+  const remaining = candidates.filter(
+    ({ skillId }) => record.get(skillId)?.status !== 'reassessed',
+  );
+  const pool = remaining.length ? remaining : candidates;
+  const pending = pool.filter(({ skillId }) => {
+    const progress = record.get(skillId);
+    // Recently observed gaps and recently completed lessons get priority within the remaining pool.
+    return (progress?.gapAt ?? 0) > (progress?.latest ?? 0) || hasNewLesson(progress);
+  });
+  return planInterviewTopics(role, pending.length ? pending : pool, 1, 0, {
+    memory: record,
+    routeAreas,
+    routeOnly: true,
+  })[0];
+}

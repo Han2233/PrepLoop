@@ -1,4 +1,3 @@
-import { projectCaption } from '@/lib/project-heading';
 import { PageHeader } from '@/components/common/page-header';
 import { comparisonPath } from '@/lib/answer-comparison';
 import { reportComparisons } from '@/server/services/retakes';
@@ -54,7 +53,6 @@ export default async function InterviewPage({
   return (
     <div className="mx-auto grid w-full max-w-[720px] gap-4">
       <PageHeader
-        eyebrow={projectCaption(view.projectTitle)}
         title={
           view.retake
             ? ended
@@ -120,7 +118,9 @@ export default async function InterviewPage({
                 variant={comparison ? 'secondary' : 'primary'}
                 className="mt-1 justify-self-start"
               >
-                <Link href={reviewPath(projectId, view.reviewId)}>查看面试复盘</Link>
+                <Link href={reviewPath(projectId, view.reviewId)}>
+                  {view.retake ? '查看本次复测复盘' : '查看面试复盘'}
+                </Link>
               </Button>
             )}
           </Card>

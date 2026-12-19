@@ -132,3 +132,8 @@ export async function answerComparison(
 export function reportComparisons(ctx: ServiceContext, projectId: string, reportId: string) {
   return completedRetakes(ctx, projectId, { reportId });
 }
+
+/** List completed same-question comparisons in one query, newest first. */
+export function projectComparisons(ctx: ServiceContext, projectId: string) {
+  return completedRetakes(ctx, projectId);
+}

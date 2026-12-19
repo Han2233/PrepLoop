@@ -1,6 +1,11 @@
 import { expect, it } from 'vitest';
 import { loadRoleConfig } from '../content/load-role-config';
-import { planInterviewTopics, practiceTopic } from './interview-plan';
+import {
+  planInterviewTopics,
+  practiceTopic,
+  recommendPracticeTopic,
+  type InterviewPracticeRecord,
+} from './interview-plan';
 
 it.each(['backend', 'ai_app'])('plans distinct skills for %s', async (id) => {
   const role = await loadRoleConfig(id);
@@ -129,4 +134,30 @@ it('changes the angle only according to the type of verified evidence', () => {
   expect(practiceTopic(skill, { ...history, status: 'unverified' }).practice?.approach).toBe(
     'different_judgment',
   );
+});
+
+it('recommends the next open topic after a retake even when its short lesson is newer', async () => {
+  const role = await loadRoleConfig('backend');
+  const [first, second] = role.skills[0]!.topics;
+  const checklist = [first!, second!].map(({ skillId, title }) => ({
+    skillId,
+    skillTitle: title,
+    priority: 'high' as const,
+  }));
+  const progress = {
+    sessions: 1,
+    latest: 10,
+    questions: ['缓存旧值什么时候消失？'],
+    recentLessonAt: 20,
+    status: 'reassessed' as const,
+  };
+  const record = new Map<string, InterviewPracticeRecord>([[first!.skillId, progress]]);
+
+  expect(recommendPracticeTopic(role, checklist, record)?.skillIds).toEqual([second!.skillId]);
+  expect(recommendPracticeTopic(role, checklist.slice(0, 1), record)?.skillIds).toEqual([
+    first!.skillId,
+  ]);
+
+  record.set(first!.skillId, { ...progress, status: 'gap_found', gapAt: 30 });
+  expect(recommendPracticeTopic(role, checklist, record)?.skillIds).toEqual([first!.skillId]);
 });

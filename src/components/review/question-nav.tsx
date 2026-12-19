@@ -1,126 +1,84 @@
-import { CircleDashed, CircleMinus, CornerDownRight } from 'lucide-react';
+import { CircleCheck, CornerDownRight } from 'lucide-react';
 import { questionGroups, questionName, type ReportQuestion } from '@/lib/review-detail';
 import { cn } from '@/lib/utils';
+import { Card } from '@/components/ui/card';
 import { groupStyles } from './feedback-groups';
 
-/** What a question's button says under its name: its feedback groups, or why it has none. */
-export function questionStatusText(question: ReportQuestion) {
+const noResolutions = new Set<string>();
+
+export function questionStatusText(question: ReportQuestion, resolved = noResolutions) {
   if (!question.answered) return '未作答';
-  const groups = questionGroups(question);
-  return groups.length
-    ? groups.map(({ group, count }) => groupStyles[group].label + ' ' + count).join('、')
-    : '无保留反馈';
+  const hasResolution = question.findings.some((f) => resolved.has(f.id));
+  const groups = questionGroups({
+    ...question,
+    findings: question.findings.filter((f) => !resolved.has(f.id)),
+  });
+  const labels = groups.map(({ group, count }) => groupStyles[group].label + ' ' + count);
+  if (hasResolution) labels.push('复测已补上');
+  return labels.length ? labels.join('、') : '无保留反馈';
 }
 
-/**
- * Question picker of the review page (O1-29): one group per main question titled with its
- * focus, holding the main question and its follow-ups, each marked with its feedback groups.
- */
 export function QuestionNav({
   questions,
   current,
   onSelect,
+  resolved = noResolutions,
 }: {
   questions: ReportQuestion[];
   current: string;
   onSelect: (questionId: string) => void;
+  resolved?: Set<string>;
 }) {
-  return (
-    <nav aria-label="选择主问题或追问" className="flex min-w-0 flex-wrap gap-3">
-      {questions
-        .filter((q) => !q.followUp)
-        .map((main) => (
-          <div
-            key={main.id}
-            className="rounded-item border-card-border bg-card shadow-card grid max-w-full min-w-0 gap-2 border p-2.5 max-sm:w-full"
-          >
-            <p className="text-caption text-muted-foreground px-1.5 font-semibold wrap-anywhere">
-              主问题 {main.main}
-              {main.focus ? ' · ' + main.focus : ''}
-            </p>
-            <div className="flex flex-wrap gap-1">
-              {questions
-                .filter((q) => q.main === main.main)
-                .map((q) => {
-                  const selected = q.id === current;
-                  const groups = questionGroups(q);
-                  return (
-                    <button
-                      key={q.id}
-                      type="button"
-                      aria-pressed={selected}
-                      aria-label={questionName(q) + '，' + questionStatusText(q)}
-                      onClick={() => onSelect(q.id)}
-                      className={cn(
-                        'rounded-item grid min-w-[84px] justify-items-start gap-0.5 px-3 py-1.5 text-left',
-                        selected ? 'bg-primary text-primary-foreground' : 'hover:bg-muted',
-                      )}
-                    >
-                      <span className="text-meta inline-flex items-center gap-1 font-bold">
-                        {q.followUp > 0 && (
-                          <CornerDownRight
-                            aria-hidden
-                            className={cn('size-3.5', !selected && 'text-subtle-foreground')}
-                          />
-                        )}
-                        {q.followUp ? '追问 ' + q.followUp : '主问题 ' + q.main}
-                      </span>
-                      <span aria-hidden className="flex flex-wrap gap-x-2 gap-y-0.5">
-                        {!q.answered ? (
-                          <Mark
-                            selected={selected}
-                            ink="text-subtle-foreground"
-                            icon={CircleDashed}
-                          >
-                            未作答
-                          </Mark>
-                        ) : groups.length ? (
-                          groups.map(({ group }) => (
-                            <Mark
-                              key={group}
-                              selected={selected}
-                              ink={groupStyles[group].ink}
-                              icon={groupStyles[group].icon}
-                            >
-                              {groupStyles[group].label}
-                            </Mark>
-                          ))
-                        ) : (
-                          <Mark selected={selected} ink="text-subtle-foreground" icon={CircleMinus}>
-                            无保留反馈
-                          </Mark>
-                        )}
-                      </span>
-                    </button>
-                  );
-                })}
-            </div>
-          </div>
-        ))}
-    </nav>
-  );
-}
+  function row(question: ReportQuestion) {
+    const selected = question.id === current;
+    const status = questionStatusText(question, resolved);
+    const title = question.followUp
+      ? '追问 ' + question.followUp
+      : questionName(question) + (question.focus ? ' · ' + question.focus : '');
+    return (
+      <button
+        key={question.id}
+        type="button"
+        aria-pressed={selected}
+        aria-label={questionName(question) + '，' + status}
+        onClick={() => onSelect(question.id)}
+        className={cn(
+          'rounded-item focus-visible:ring-ring grid w-full min-w-0 gap-1 px-2.5 py-2.5 text-start focus-visible:ring-2',
+          question.followUp > 0 && 'ps-5',
+          selected ? 'bg-primary-soft text-primary-soft-foreground' : 'hover:bg-muted',
+        )}
+      >
+        <span className="text-meta flex items-start gap-1.5 font-semibold wrap-anywhere">
+          {question.followUp > 0 && <CornerDownRight aria-hidden className="size-3.5 shrink-0" />}
+          {title}
+        </span>
+        <span
+          className={cn(
+            'text-caption flex items-center gap-1 wrap-anywhere',
+            status === '复测已补上' ? 'text-status-retested' : 'text-muted-foreground',
+          )}
+        >
+          {status === '复测已补上' && <CircleCheck aria-hidden className="size-3.5 shrink-0" />}
+          {status}
+        </span>
+      </button>
+    );
+  }
 
-function Mark({
-  selected,
-  ink,
-  icon: Icon,
-  children,
-}: {
-  selected: boolean;
-  ink: string;
-  icon: typeof CircleDashed;
-  children: string;
-}) {
   return (
-    <span
-      className={cn(
-        'text-caption inline-flex items-center gap-1 font-semibold',
-        selected ? 'text-primary-foreground' : ink,
-      )}
-    >
-      <Icon className="size-3.5" />
-      {children}
-    </span>
+    <nav aria-label="选择主问题或追问" className="min-w-0">
+      <Card className="grid gap-2 p-2">
+        <h2 className="text-meta px-2.5 pt-1 font-semibold">题目</h2>
+        <ul className="divide-border-subtle divide-y">
+          {questions
+            .filter((q) => !q.followUp)
+            .map((main) => (
+              <li key={main.id} className="grid gap-0.5 py-1">
+                {questions.filter((q) => q.main === main.main).map(row)}
+              </li>
+            ))}
+        </ul>
+      </Card>
+    </nav>
   );
 }

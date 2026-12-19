@@ -1,5 +1,6 @@
 import { and, asc, eq, inArray, sql } from 'drizzle-orm';
 import { completedRetakes } from '../db/repositories/retakes';
+import { comparisonPath } from '../../lib/answer-comparison';
 import { lessonPath } from '../../lib/lesson';
 import { documentLabels } from '../../lib/project-documents';
 import { reviewPath } from '../../lib/review-detail';
@@ -80,13 +81,23 @@ async function reviewSource(
       label: '查看复盘原话',
     };
   }
-  const reportId = row.sourceId;
-  const report = await reviewDetail(ctx, projectId, reportId);
+  const question = await retakeEvidenceQuestion(ctx, projectId, row, span);
+  return question
+    ? { href: reviewPath(projectId, row.sourceId) + '#q-' + question.id, label: '查看复测问答' }
+    : null;
+}
+
+async function retakeEvidenceQuestion(
+  ctx: ServiceContext,
+  projectId: string,
+  row: Observation,
+  span: AnswerEvidence,
+) {
+  const report = await reviewDetail(ctx, projectId, row.sourceId);
   if (report?.revisionId !== span.revisionId) return null;
   const speech = report.speech.find((s) => s.id === span.utteranceId && s.role === 'candidate');
-  const question = report.questions.find((q) => q.answerIds.includes(span.utteranceId));
-  if (!question || speech?.text.slice(span.charStart, span.charEnd) !== span.quote) return null;
-  return { href: reviewPath(projectId, reportId) + '#q-' + question.id, label: '查看复测问答' };
+  if (speech?.text.slice(span.charStart, span.charEnd) !== span.quote) return null;
+  return report.questions.find((q) => q.answerIds.includes(span.utteranceId)) ?? null;
 }
 
 async function sourceLink(
@@ -150,6 +161,31 @@ export async function skillStates(ctx: ServiceContext, projectId: string, skillI
       ] as const;
     }),
   );
+}
+
+export async function skillFollowUp(
+  ctx: ServiceContext,
+  projectId: string,
+  skillId: string,
+): Promise<{ kind: 'compare' | 'review'; href: string } | null> {
+  const observations = await readSkillObservations(ctx, projectId, [skillId]);
+  const { progress, basis } = skillStateBasis(observations);
+  if (progress.status === 'reassessed' && basis?.answerEvidence) {
+    const question = await retakeEvidenceQuestion(ctx, projectId, basis, basis.answerEvidence);
+    if (!question) return null;
+    const [pair] = await completedRetakes(ctx, projectId, {
+      qaItemId: question.id,
+      reviewId: basis.sourceId,
+    });
+    if (!pair?.originalReviewId || !pair.originalQaId) return null;
+    const original = await reviewDetail(ctx, projectId, pair.originalReviewId);
+    if (!original?.questions.some((item) => item.id === pair.originalQaId)) return null;
+    return { kind: 'compare', href: comparisonPath(projectId, pair.qaItemId, pair.reviewId) };
+  }
+  if (progress.status !== 'gap_found' && progress.status !== 'studied') return null;
+  const gap = observations.findLast(isVerifiedGap);
+  const link = gap ? await sourceLink(ctx, projectId, gap) : null;
+  return link ? { kind: 'review', href: link.href } : null;
 }
 
 export async function projectSkillMap(ctx: ServiceContext, projectId: string, skillId?: string) {

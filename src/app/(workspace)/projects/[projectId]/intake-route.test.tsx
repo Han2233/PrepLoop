@@ -1,10 +1,9 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, it, vi } from 'vitest';
-import { GeneratedRoute } from './intake-route';
+import { projectCurriculum, snapshotSchema } from '@/server/services/project-role';
+import { GeneratedRoute, TopicDetails } from './intake-route';
 
-vi.mock('@/app/(workspace)/interviews/actions', () => ({ beginQuick: vi.fn() }));
 vi.mock('../intake-actions', () => ({ retryPreparationIntake: vi.fn() }));
-vi.mock('@/components/lessons/start-lesson', () => ({ StartLesson: () => null }));
 
 const topic = {
   title: '选择行动',
@@ -14,76 +13,52 @@ const topic = {
 };
 
 it.each([undefined, { model: 'fake', promptRef: 'planner.intake.match@1#fake' }])(
-  'keeps the original exercise visible and answer-bearing criteria behind a separate disclosure',
+  'offers one link per topic, marking only the selected topic, with verified counts in the sidebar',
   (matching) => {
+    const snapshot = snapshotSchema.parse({
+      plan: {
+        title: '访谈',
+        roleName: '用户研究员',
+        summary: '先尝试再核对。',
+        bank: null,
+        resumeExcerpt: null,
+        jdExcerpt: null,
+        areas: [
+          { title: '开始', topics: [topic] },
+          { title: '进阶', topics: [{ ...topic, title: '另一项行动' }] },
+        ],
+      },
+      bank: null,
+      model: 'fake',
+      promptRef: 'planner.intake@1#fake',
+      matching,
+    });
     const html = renderToStaticMarkup(
       <GeneratedRoute
         projectId="project"
-        snapshot={{
-          plan: {
-            title: '访谈',
-            roleName: '用户研究员',
-            summary: '先尝试再核对。',
-            bank: null,
-            resumeExcerpt: null,
-            jdExcerpt: null,
-            areas: [
-              { title: '开始', topics: [topic] },
-              { title: '进阶', topics: [{ ...topic, title: '另一项行动' }] },
-            ],
-          },
-          bank: null,
-          model: 'fake',
-          promptRef: 'planner.intake@1#fake',
-          matching,
-        }}
+        snapshot={snapshot}
+        areas={projectCurriculum(snapshot.plan, snapshot.bank, 'project').areas}
+        recommendedSkill="open.practice2.topic1"
+        states={{ 'open.practice1.topic1': { status: 'reassessed' } }}
       />,
     );
-    const firstExercise = html.indexOf(topic.exercise);
-    const firstCriterion = html.indexOf(topic.criteria[0]!);
-    const toggleStart = html.lastIndexOf('<details', firstCriterion);
-    const disclosure = html.slice(toggleStart, firstCriterion);
-    expect(html).toContain('练这一项');
-    expect(firstExercise).toBeGreaterThan(-1);
-    expect(firstExercise).toBeLessThan(toggleStart);
-    expect(disclosure).toContain('查看评价要点（可能含参考答案）');
-    expect(disclosure.slice(0, disclosure.indexOf('>'))).not.toContain('open');
+    expect(html).toContain('href="/projects/project?skill=open.practice1.topic1"');
+    expect(html).toContain('href="/projects/project?skill=open.practice2.topic1"');
+    expect(html.match(/aria-current="true"/g)).toHaveLength(1);
+    expect(html).toContain(
+      '路线共 2 项技能，待验证 1，发现缺口 0，补强待复测 0，已展现 0，已复测 1',
+    );
+    expect(html).not.toContain(topic.exercise);
+    expect(html).not.toContain(topic.criteria[0]);
   },
 );
 
-it('offers to continue a lesson from the saved step instead of starting another', () => {
+it('keeps the assessment criteria behind a closed disclosure for the selected skill only', () => {
   const html = renderToStaticMarkup(
-    <GeneratedRoute
-      projectId="project"
-      snapshot={{
-        plan: {
-          title: '访谈',
-          roleName: '用户研究员',
-          summary: '先尝试再核对。',
-          bank: null,
-          resumeExcerpt: null,
-          jdExcerpt: null,
-          areas: [
-            { title: '开始', topics: [topic] },
-            { title: '进阶', topics: [{ ...topic, title: '另一项行动' }] },
-          ],
-        },
-        bank: null,
-        model: 'fake',
-        promptRef: 'planner.intake@1#fake',
-      }}
-      resume={{
-        'open.practice1.topic1': {
-          projectId: 'project',
-          lessonId: 'lesson',
-          position: { stepId: 'step-2', step: 2, total: 4, finished: false },
-        },
-      }}
-    />,
+    <TopicDetails projectId="project" topic={{ ...topic, skillId: 'open.practice1.topic1' }} />,
   );
-  expect(html).toContain('href="/projects/project/lessons/lesson?step=step-2"');
-  expect(html).toContain('继续短课');
-  expect(html).toContain('第 2 / 4 步');
-  // Only the topic with a saved position offers to continue.
-  expect(html.match(/继续短课/g)).toHaveLength(1);
+  expect(html).toContain('查看评价要点');
+  expect(html).toContain(topic.criteria[0]);
+  expect(html).not.toMatch(/<details[^>]* open/);
+  expect(html).toContain('/projects/project/skills?skill=open.practice1.topic1#skill-record');
 });

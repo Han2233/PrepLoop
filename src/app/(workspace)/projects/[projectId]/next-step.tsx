@@ -6,14 +6,12 @@ import Link from 'next/link';
 import type { ReactNode } from 'react';
 import { begin } from '@/app/(workspace)/interviews/actions';
 import { SubmitButton } from '@/components/common/submit-button';
-import { RouteProgressRing } from '@/components/skills/route-progress';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { formatDate } from '@/lib/date-format';
 import { interviewPath } from '@/lib/interviews';
 import { positionLabel, positionPath } from '@/lib/lesson-progress';
 import { reviewPath } from '@/lib/review-detail';
-import type { SkillStatus } from '@/lib/review-status';
 import type { NextStep } from '@/server/domain/next-step';
 
 export type ReviewCounts = { demonstrated: number; practice: number; clarify: number };
@@ -37,38 +35,24 @@ export function StartInterview({
   );
 }
 
-/**
- * The page's one raised block (O1-22): the next step chosen by `chooseNextStep`, and the route's
- * skills by status. Every count comes from saved records.
- */
+/** Keep ongoing work reachable above the selected topic without replacing its content. */
 export function NextStepCard({
   projectId,
   step,
   finishedReview,
   focus,
-  alternative,
-  statuses,
   reviewCounts,
-  settings,
   today,
-  completedLessons,
   preview,
 }: {
   projectId: string;
-  /** Interview settings opened in place (O1-19). */
-  settings?: ReactNode;
   today?: ReactNode;
-  completedLessons?: number;
   preview?: string;
   step: NextStep;
   finishedReview?: string;
   focus?: string | null;
-  alternative?: ReactNode;
-  /** The route's skills, for the ring; empty when the project has no route. */
-  statuses: SkillStatus[];
   reviewCounts?: ReviewCounts;
 }) {
-  const pending = statuses.filter((s) => s === 'unverified').length;
   let view: {
     icon: ReactNode;
     kicker: string;
@@ -158,7 +142,7 @@ export function NextStepCard({
             </Link>
           </Button>
         ),
-        secondary: alternative,
+        secondary: null,
       };
       break;
     case 'view_review':
@@ -193,13 +177,10 @@ export function NextStepCard({
         icon: <Mic aria-hidden className="size-4" />,
         kicker: '下一步 · 模拟面试',
         title: '练一场模拟面试',
-        chips: [
-          ...(statuses.length ? ['路线中 ' + pending + ' 项待验证'] : []),
-          '面试中不显示评价',
-        ],
+        chips: ['面试中不显示评价'],
         body: preview ?? '',
         primary: <StartInterview projectId={projectId} variant="primary" label="开始面试" />,
-        secondary: settings,
+        secondary: null,
       };
       break;
   }
@@ -230,33 +211,50 @@ export function NextStepCard({
       {view.secondary}
     </div>
   );
-  const plan = today || content;
-  return (
-    <Card
-      variant="raised"
-      aria-label="下一步"
-      className="grid gap-5 p-4 sm:p-7 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)] lg:items-center"
-    >
-      {step.kind === 'start_interview' || step.kind === 'practice_lesson' ? (
-        plan
-      ) : step.kind === 'view_review' && today ? (
-        <ReviewReminder
-          key={step.reviewId}
-          projectId={projectId}
-          reviewId={step.reviewId}
-          finished={finishedReview === step.reviewId}
-          fallback={today}
-          allowLater
+  const reminder =
+    step.kind === 'view_review' && today ? (
+      <ReviewReminder
+        key={step.reviewId}
+        projectId={projectId}
+        reviewId={step.reviewId}
+        finished={finishedReview === step.reviewId}
+        fallback={null}
+        allowLater
+      >
+        <Link
+          className="text-primary-soft-foreground text-meta flex min-w-0 flex-1 items-center gap-2 font-semibold"
+          href={reviewPath(projectId, step.reviewId)}
         >
-          {content}
-        </ReviewReminder>
+          <ScanText aria-hidden className="size-4 shrink-0" />
+          <span className="truncate">{focus || formatDate(step.interviewAt) + '的面试'}</span>
+          <span className="shrink-0">查看复盘</span>
+        </Link>
+      </ReviewReminder>
+    ) : step.kind === 'continue_interview' ? (
+      <div className="text-meta flex flex-wrap items-center justify-between gap-2">
+        <span className="flex min-w-0 flex-1 items-center gap-2 font-medium">
+          <Mic aria-hidden className="text-primary-soft-foreground size-4 shrink-0" />
+          <span className="truncate">{focus || view.kicker}</span>
+        </span>
+        {view.primary}
+      </div>
+    ) : step.kind === 'session_task' ? (
+      content
+    ) : null;
+
+  return (
+    <Card variant="raised" aria-label="下一步" className="grid min-w-0 gap-5 p-5 md:p-7 lg:p-9">
+      {today ? (
+        <>
+          {reminder && (
+            <div className="bg-card/80 rounded-item [&_h2]:text-title p-4 empty:hidden">
+              {reminder}
+            </div>
+          )}
+          {today}
+        </>
       ) : (
         content
-      )}
-      {statuses.length > 0 && (
-        <div className="w-full max-w-[20rem] min-w-0 justify-self-center">
-          <RouteProgressRing compact completedLessons={completedLessons} statuses={statuses} />
-        </div>
       )}
     </Card>
   );

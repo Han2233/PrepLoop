@@ -1,6 +1,7 @@
+import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, it } from 'vitest';
 import { defaultInterviewSettings as settings, interviewPreview } from '@/lib/interviews';
-import { todayPlan } from './today-plan';
+import { TodayPlan, scenarioParts, todayPlan } from './today-plan';
 
 it('offers short practice, study, and a full mock without sending a learner back to a finished lesson', () => {
   expect(todayPlan(5, false, settings).action).toBe('quick');
@@ -24,3 +25,39 @@ it('starts with the lesson, then moves to the same question after remediation', 
     'retake',
   );
 });
+
+it('keeps scenario tiles faithful to a short question with no extra events or answer hints', () => {
+  const question = '数据库改价后删缓存失败，第 3 分钟重试删除成功。第 4 分钟读到的是哪个价格？';
+  const parts = scenarioParts(question);
+  expect(parts).toHaveLength(3);
+  expect(parts?.join('')).toBe(question);
+  expect(scenarioParts('下单超时，怎么避免创建重复订单？')).toEqual([
+    '下单超时，',
+    '怎么避免创建重复订单？',
+  ]);
+  expect(scenarioParts('怎么避免创建重复订单？')).toBeNull();
+  expect(scenarioParts('这件事情，可能要分两部分讲。')).toBeNull();
+  expect(scenarioParts('如何区分 A、B 和 C？如何核验？')).toBeNull();
+});
+
+it.each(['删缓存失败后重试', '同一笔订单的重试'])(
+  'keeps %s visible when offering a full mock',
+  (title) => {
+    const html = renderToStaticMarkup(
+      <TodayPlan
+        title={title}
+        initialMinutes={30}
+        settings={settings}
+        studied={false}
+        quick={null}
+        lesson={null}
+        replay={null}
+        alternative={null}
+        interview="去模拟面试"
+      />,
+    );
+    expect(html).toContain(title);
+    expect(html).toContain('综合模拟');
+    expect(html).toContain('去模拟面试');
+  },
+);

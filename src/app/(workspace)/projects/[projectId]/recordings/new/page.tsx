@@ -16,11 +16,7 @@ export default async function UploadPage({
   if (!view) notFound();
   return (
     <div className="mx-auto grid w-full max-w-3xl gap-4">
-      <PageHeader
-        eyebrow={view.project.title}
-        title="上传面试录音"
-        description="上传完成后即可离开，稍后从面试记录查看转写。"
-      />
+      <PageHeader title="上传面试录音" description="上传完成后即可离开，稍后从面试记录查看转写。" />
       <Card>
         <RecordingUploadForm projectId={id.data} maxBytes={getEnv().MEDIA_MAX_UPLOAD_BYTES} />
       </Card>

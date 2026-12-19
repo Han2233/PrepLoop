@@ -94,7 +94,7 @@ export default async function RecordingPage({
   }
   return (
     <div className="mx-auto grid w-full max-w-3xl gap-4">
-      <PageHeader eyebrow={view.projectTitle} title="录音转写" />
+      <PageHeader title="录音转写" />
       <Card className="grid gap-4">
         <h2 className="text-title font-semibold">原始录音</h2>
         <audio

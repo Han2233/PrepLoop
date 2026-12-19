@@ -36,7 +36,7 @@ function matchFilter({ db, ownerId }: ServiceContext, filter: Filter) {
 export function completedRetakes(
   { db, ownerId }: ServiceContext,
   projectId: string,
-  filter: Filter,
+  filter?: Filter,
 ) {
   return db
     .select({
@@ -68,7 +68,7 @@ export function completedRetakes(
       and(
         eq(qaItems.ownerId, ownerId),
         isNotNull(qaItems.retakeOfQaItemId),
-        matchFilter({ db, ownerId }, filter),
+        filter ? matchFilter({ db, ownerId }, filter) : undefined,
       ),
     )
     .orderBy(desc(reviews.completedAt), desc(reviews.id));

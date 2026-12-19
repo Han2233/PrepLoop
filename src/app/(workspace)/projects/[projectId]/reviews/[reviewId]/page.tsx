@@ -1,4 +1,3 @@
-import { projectCaption } from '@/lib/project-heading';
 import { PageHeader } from '@/components/common/page-header';
 import { RefreshWhilePending } from '@/components/common/refresh-while-pending';
 import { requestedSupplement } from '@/lib/fact-supplement';
@@ -21,6 +20,7 @@ import { recordingPath } from '@/lib/recordings';
 import { interviewPath } from '@/lib/interviews';
 import { requireOwner } from '@/server/next/auth';
 import { reviewDetail } from '@/server/services/review-detail';
+import { projectLessons } from '@/server/services/classroom';
 import { reviewActionItems } from '@/server/services/action-plans';
 
 const ids = z.object({ projectId: z.uuid(), reviewId: z.uuid() });
@@ -43,26 +43,56 @@ export default async function ReportPage({
     reviewId,
     report.questions,
   );
+  const courses = actions.some((item) => item.activity === 'learn' && item.state === 'pending')
+    ? await projectLessons(ctx, projectId)
+    : [];
+  // Only resume the lesson requested from this finding, never an unrelated course for the skill.
+  const lessonResumes = Object.fromEntries(
+    courses
+      .slice()
+      .reverse()
+      .flatMap((course) =>
+        course.source.kind === 'finding' &&
+        course.source.reviewId === reviewId &&
+        course.openingPosition
+          ? [
+              [
+                course.source.findingId,
+                {
+                  projectId,
+                  lessonId: course.id,
+                  position: course.openingPosition,
+                  completedAt: course.completedAt,
+                },
+              ] as const,
+            ]
+          : [],
+      ),
+  );
   return (
     <div className="grid min-w-0 gap-6">
       <PageHeader
-        eyebrow={projectCaption(report.projectTitle)}
-        title="面试复盘"
+        title={report.questions.some((question) => question.original) ? '原题复测复盘' : '面试复盘'}
         actions={
-          <Button asChild variant="secondary" size="sm">
-            <Link
-              href={
-                report.recordingRevisionId
-                  ? recordingPath(projectId, report.interviewId) +
-                    '?version=' +
-                    report.recordingRevisionId
-                  : interviewPath(projectId, report.interviewId)
-              }
-            >
-              <History aria-hidden />
-              {report.recordingRevisionId ? '本版转写' : '本场面试'}
-            </Link>
-          </Button>
+          <>
+            <Button asChild variant="ghost" size="sm">
+              <Link href={'/projects/' + projectId + '/reviews'}>全部复盘</Link>
+            </Button>
+            <Button asChild variant="secondary" size="sm">
+              <Link
+                href={
+                  report.recordingRevisionId
+                    ? recordingPath(projectId, report.interviewId) +
+                      '?version=' +
+                      report.recordingRevisionId
+                    : interviewPath(projectId, report.interviewId)
+                }
+              >
+                <History aria-hidden />
+                {report.recordingRevisionId ? '本版转写' : '本场面试'}
+              </Link>
+            </Button>
+          </>
         }
         meta={
           <>
@@ -94,6 +124,7 @@ export default async function ReportPage({
         <RefreshWhilePending />
       )}
       <ReportReader
+        lessonResumes={lessonResumes}
         supplementControls={Object.fromEntries(
           report.questions.flatMap((q) =>
             q.findings.flatMap((f) => {
