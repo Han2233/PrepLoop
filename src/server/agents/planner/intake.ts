@@ -30,14 +30,21 @@ export const intakePlanSchema = intakeDraftSchema.extend({
             topic.extend({
               catalogSkill: z.string().nullable(),
               practiceId: z.string().min(1).optional(),
+              knowledge: sentence.optional(),
+              readyCall: z
+                .strictObject({
+                  invocationId: z.uuid(),
+                  attempt: z.int().positive(),
+                  promptRef: z.string().min(1),
+                })
+                .optional(),
             }),
           )
-          .min(1)
-          .max(4),
+          .max(6),
       }),
     )
     .min(2)
-    .max(5),
+    .max(8),
 });
 export type IntakePlan = z.infer<typeof intakePlanSchema>;
 export type IntakeDraft = z.infer<typeof intakeDraftSchema>;

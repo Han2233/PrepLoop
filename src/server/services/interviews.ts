@@ -9,6 +9,7 @@ import {
   type SavedInterview,
 } from '../db/repositories/interviews';
 import { findJobByKey, retryFailedJob } from '../db/repositories/jobs';
+import { hasAnsweredInterviewQuestion } from '../db/repositories/interview-practice';
 import { readInterviewSettings } from '../db/repositories/users';
 import { planInterviewTopics } from '../domain/interview-plan';
 import { readProject } from '../db/repositories/projects';
@@ -115,12 +116,48 @@ export async function startInterview(
     },
   );
   const { currentResumeId: resumeId, currentJdId: jdId } = project;
+  const first = topics[0]!;
+  const skillId = single ? first.skillIds[0] : undefined;
+  const ready =
+    skillId && first.practice?.approach === 'baseline' && !record.get(skillId)?.sessions
+      ? selection.readyQuestions.get(skillId)
+      : undefined;
   await ctx.db.transaction(async (db) => {
     const tx = { ...ctx, db };
     await assertRouteCurrent(tx, project);
-    const row = await insertInterview(tx, { id, projectId, state, resumeId, jdId });
-    if (row) await queueStep(tx, row);
-    else if ((await readInterview(tx, projectId, id))?.source !== 'mock')
+    let initialState = state;
+    if (ready) {
+      if (await hasAnsweredInterviewQuestion(tx, projectId, ready.question)) {
+        initialState = {
+          ...state,
+          plan: [
+            {
+              ...first,
+              practice: {
+                ...first.practice,
+                approach: 'different_judgment',
+                recentQuestions: [ready.question],
+              },
+            },
+          ],
+        };
+      } else {
+        initialState = advanceInterview(state, {
+          type: 'present_main',
+          draft: {
+            question: ready.question,
+            basis: null,
+            questionTemplateId: null,
+            targetCriterionIds: [],
+          },
+          call: ready.call,
+        });
+      }
+    }
+    const row = await insertInterview(tx, { id, projectId, state: initialState, resumeId, jdId });
+    if (row) {
+      if (initialState.status === 'asking') await queueStep(tx, row);
+    } else if ((await readInterview(tx, projectId, id))?.source !== 'mock')
       throw new AppError('not_found');
   });
 }

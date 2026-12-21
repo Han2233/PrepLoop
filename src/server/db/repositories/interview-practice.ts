@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, isNotNull, isNull, ne, or } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNotNull, isNull, ne, or, sql } from 'drizzle-orm';
 import type { ServiceContext } from '../../services/context';
 import { interviews, personalMaterialItems, personalMaterials } from '../schema';
 
@@ -16,6 +16,28 @@ export async function recentMockInterviews({ db, ownerId }: ServiceContext, proj
     )
     .orderBy(desc(interviews.endedAt), desc(interviews.id))
     .limit(24);
+}
+
+export async function hasAnsweredInterviewQuestion(
+  { db, ownerId }: ServiceContext,
+  projectId: string,
+  question: string,
+) {
+  const [match] = await db
+    .select({ id: interviews.id })
+    .from(interviews)
+    .where(
+      and(
+        eq(interviews.ownerId, ownerId),
+        eq(interviews.projectId, projectId),
+        sql`exists (
+        select 1 from jsonb_array_elements(${interviews.state}->'turns') as turns(turn)
+        where turn->>'question' = ${question} and turn->>'answer' is not null
+      )`,
+      ),
+    )
+    .limit(1);
+  return !!match;
 }
 
 /** Null is a prospective project and only accepts unrestricted materials. */

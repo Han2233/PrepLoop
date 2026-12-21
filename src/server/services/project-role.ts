@@ -2,6 +2,7 @@ import { projectPlanVersion } from '../../lib/config-version';
 import { materialHintSchema, type MaterialHint } from '../../lib/personal-materials';
 import { z } from 'zod';
 import { intakePlanSchema, type IntakePlan } from '../agents/planner/intake';
+import { sectionSpecSchema } from '../agents/planner/sections';
 import { roleConfigSchema, type RoleConfig } from '../content/role-config';
 import { loadRoleConfig } from '../content/load-role-config';
 import { activeInterviewMaterialItems } from '../db/repositories/interview-practice';
@@ -17,13 +18,42 @@ export function bankSnapshot(config: RoleConfig) {
     rubric: { rubricVersion, criteria },
   };
 }
+const status = z.enum(['pending', 'running', 'ready', 'failed']);
+export const sectionProgressSchema = z.strictObject({
+  generationId: z.uuid(),
+  includeGoal: z.boolean().optional(),
+  changes: z
+    .strictObject({
+      added: z.array(z.string()),
+      changed: z.array(z.string()),
+      removed: z.array(z.string()),
+    })
+    .optional(),
+  firstSkillId: z.string().optional(),
+  resumeId: z.uuid().nullable().default(null),
+  jdId: z.uuid().nullable().default(null),
+  sequence: z.int().nonnegative().default(0),
+  items: z
+    .array(sectionSpecSchema.extend({ status, requested: z.boolean() }))
+    .min(2)
+    .max(8),
+  audit: status,
+  uncertain: z.array(z.string()),
+});
 export const snapshotSchema = z.strictObject({
+  sections: sectionProgressSchema.optional(),
   plan: intakePlanSchema,
   bank: roleConfigSchema.nullable(),
   promptRef: z.string(),
   model: z.string(),
   matching: z.strictObject({ model: z.string(), promptRef: z.string() }).optional(),
 });
+export function encodeSnapshot(snapshot: z.infer<typeof snapshotSchema>) {
+  const raw = { ...snapshot, bank: snapshot.bank ? bankSnapshot(snapshot.bank) : null };
+  snapshotSchema.parse(raw);
+  return raw;
+}
+
 export function personalTopicArea(roleId: string, selected: MaterialHint[]) {
   return {
     title: '我加入的考点',

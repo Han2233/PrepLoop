@@ -192,14 +192,29 @@ export async function resolveLesson(
   const groups = curriculum?.areas ?? [personalTopicArea(role.roleId, project.materialTopics)];
   // Adding an elective must not change the neighbors of an already requested core lesson.
   const personal = source.kind === 'skill' && source.skillId.startsWith(role.roleId + '.personal.');
-  const topics = groups
+  // A published group is immutable apart from the initial standalone question.
+  // Keep neighbors within its group so changes in other sections cannot alter a queued lesson.
+  const section =
+    snapshot?.sections && groups.find((a) => a.topics.some((t) => t.skillId === origin.skillId));
+  const topics = (section ? [section] : groups)
     .filter((a) => (personal ? a.areaId === 'personal' : a.areaId !== 'personal'))
-    .flatMap((a) => a.topics);
+    .flatMap(({ topics }) =>
+      topics.map(({ title, exercise, criteria, skillId, catalogSkill }) => ({
+        title,
+        exercise,
+        criteria,
+        skillId,
+        catalogSkill,
+      })),
+    );
   const index =
     source.kind === 'skill' ? topics.findIndex((t) => t.skillId === origin.skillId) : -1;
   const topic = topics[index];
+  const standalone =
+    snapshot?.sections &&
+    (snapshot.sections.firstSkillId === origin.skillId || (index === 0 && groups[0] === section));
   const sequence =
-    topic && !personal && inputVersion >= 4
+    topic && !personal && !standalone && inputVersion >= 4
       ? await lessonSequence(ctx, projectId, topics, index, previousLessonId)
       : undefined;
   let goal =

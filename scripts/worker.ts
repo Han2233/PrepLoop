@@ -28,12 +28,18 @@ import {
   supplementJobType,
 } from '../src/server/services/fact-supplements';
 
-import { createIntakeHandler, intakeJobType } from '../src/server/services/project-intake';
+import {
+  createProgressiveIntakeHandler,
+  createSectionHandler,
+  sectionJobType,
+} from '../src/server/services/preparation-sections';
+import { intakeJobType } from '../src/server/services/project-intake';
 import { createMaterialHandler, materialJobType } from '../src/server/services/personal-materials';
 
 const handlers = registerJobHandlers([
   [materialJobType, createMaterialHandler()],
-  [intakeJobType, createIntakeHandler()],
+  [intakeJobType, createProgressiveIntakeHandler()],
+  [sectionJobType, createSectionHandler()],
   [supplementJobType, createSupplementHandler()],
   [lessonJobType, createLessonHandler()],
   [transcriptionJobType, createTranscriptionHandler()],

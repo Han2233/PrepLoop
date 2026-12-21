@@ -3,6 +3,7 @@ import { expect, it, vi } from 'vitest';
 import { projectCurriculum, snapshotSchema } from '@/server/services/project-role';
 import { GeneratedRoute, Planning, TopicDetails } from './intake-route';
 
+vi.mock('./section-actions', () => ({ prioritizePreparationSection: vi.fn() }));
 vi.mock('../intake-actions', () => ({ retryPreparationIntake: vi.fn() }));
 
 const topic = {
@@ -77,4 +78,62 @@ it('keeps simulation, review and history accessible when the updated route needs
   expect(html).toContain('href="/projects/project/reviews"');
   expect(html).toContain('href="/projects/project/history"');
   expect(html).not.toContain('开始面试');
+});
+
+it('opens published practice while keeping queued blocks and failed actions in the directory', () => {
+  const areas = [
+    { title: '访谈准备', topics: [{ ...topic, knowledge: '先复核访谈对象的原话。' }] },
+    { title: '整理观察', topics: [] },
+    { title: '汇报发现', topics: [] },
+  ];
+  const snapshot = snapshotSchema.parse({
+    plan: {
+      title: '研究员面试',
+      roleName: '用户研究员',
+      summary: '先准备访谈。',
+      bank: null,
+      resumeExcerpt: null,
+      jdExcerpt: null,
+      areas,
+    },
+    bank: null,
+    model: 'fake',
+    promptRef: 'planner.outline@1#fake',
+    sections: {
+      generationId: '642c3fd3-d8cd-4207-8039-295dfe5a76ef',
+      audit: 'failed',
+      uncertain: ['研究结论是否要提供行动建议'],
+      changes: {
+        added: ['汇报发现'],
+        changed: ['整理观察'],
+        removed: ['整理旧材料'],
+      },
+      items: areas.map(({ title }, index) => ({
+        title,
+        duties: [title],
+        priority: 'core',
+        jdQuote: null,
+        resumeQuote: null,
+        status: ['pending', 'pending', 'failed'][index],
+        requested: false,
+      })),
+    },
+  });
+  const curriculum = projectCurriculum(snapshot.plan, snapshot.bank, 'project');
+  const html = renderToStaticMarkup(
+    <GeneratedRoute projectId="project" snapshot={snapshot} areas={curriculum.areas} states={{}} />,
+  );
+  expect(html).toContain('1 题可练');
+  expect(html).toContain('可练 · 待补充');
+  expect(html).toContain('优先准备');
+  expect(html).toContain('准备失败');
+  expect(html).toContain('重试查漏');
+  expect(html).toContain('研究结论是否要提供行动建议');
+  expect(html).toContain('整理旧材料');
+  expect(html.match(/href="\/projects\/project\?skill=/g)).toHaveLength(1);
+  const details = renderToStaticMarkup(
+    <TopicDetails projectId="project" topic={curriculum.areas[0]!.topics[0]!} />,
+  );
+  expect(details).toContain('先复核访谈对象的原话。');
+  expect(details).not.toMatch(/<details[^>]* open/);
 });

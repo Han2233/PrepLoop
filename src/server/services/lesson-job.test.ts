@@ -576,3 +576,90 @@ databaseTest(
     expect(calls.filter((c) => c.purpose === 'lesson.plan')).toHaveLength(1);
   },
 );
+
+databaseTest(
+  'keeps a requested lesson valid when another preparation section becomes ready',
+  async ({ db }) => {
+    const [owner] = await db
+      .insert(users)
+      .values({ email: 'progressive-lessons@example.test', displayName: 'Progressive lessons' })
+      .returning({ ownerId: users.id });
+    const ctx = { db, ...owner! };
+    const projectId = randomUUID();
+    const task = {
+      title: '核对设备清单',
+      exercise: '领用单和实物的编号不一致，应先核对什么？',
+      criteria: ['说明首先核对的记录', '说明如何记录差异'],
+      catalogSkill: null,
+      readyCall: { invocationId: randomUUID(), attempt: 1, promptRef: 'planner.sections@1#test' },
+    };
+    const group = {
+      title: '设备登记',
+      duties: ['记录设备'],
+      jdQuote: null,
+      resumeQuote: null,
+      priority: 'core',
+      status: 'pending',
+      requested: false,
+    } as const;
+    const snapshot = {
+      bank: null,
+      promptRef: 'planner.sections@1#test',
+      model: 'fake',
+      sections: {
+        generationId: randomUUID(),
+        items: [
+          { ...group, status: 'ready' },
+          { ...group, title: '设备移交' },
+        ],
+        audit: 'pending',
+        uncertain: [],
+      },
+      plan: {
+        title: '设备岗面试',
+        roleName: '设备管理',
+        summary: '核对记录并处理异常。',
+        bank: null,
+        resumeExcerpt: null,
+        jdExcerpt: null,
+        areas: [
+          { title: '设备登记', topics: [task] },
+          { title: '设备移交', topics: [] as (typeof task)[] },
+        ],
+      },
+    };
+    await db.insert(projects).values({
+      id: projectId,
+      ownerId: ctx.ownerId,
+      title: snapshot.plan.title,
+      roleId: 'open',
+      roleConfigVersion: 'pending',
+      intakeGoal: snapshot.plan.title,
+      intakeSnapshot: snapshot,
+    });
+    const source = { kind: 'skill', skillId: 'open.practice1.topic1' } as const;
+    const id = await requestLesson(ctx, projectId, source);
+    snapshot.plan.areas[1]!.topics.push({
+      ...task,
+      title: '约定移交时间',
+      exercise: '约定交接时发现接收人不在，如何安排重新交接？',
+    });
+    await db.update(projects).set({ intakeSnapshot: snapshot }).where(eq(projects.id, projectId));
+
+    const fake = new FakeLLM();
+    await runNextJob(
+      db,
+      'lesson',
+      registerJobHandlers([
+        [lessonJobType, createLessonHandler(createModelAdapter(fake, 'fake').generateStructured)],
+      ]),
+    );
+    const [job] = await db.select().from(jobs).where(eq(jobs.id, id));
+    expect(job?.status).toBe('succeeded');
+    expect((await readLesson(ctx, projectId, id))?.content.target?.exercise).toBe(task.exercise);
+    expect(await requestLesson(ctx, projectId, source)).toBe(id);
+    expect(
+      JSON.stringify((await resolveLesson(ctx, projectId, source)).input.materials),
+    ).not.toContain(task.readyCall.invocationId);
+  },
+);

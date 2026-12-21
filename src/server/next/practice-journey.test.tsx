@@ -14,6 +14,11 @@ import { createModelAdapter } from '../ai/model';
 import { FakeLLM } from '../ai/fake';
 import { registerJobHandlers, runNextJob } from '../jobs/worker';
 import { createIntakeHandler, beginIntake, intakeJobType } from '../services/project-intake';
+import {
+  createProgressiveIntakeHandler,
+  createSectionHandler,
+  sectionJobType,
+} from '../services/preparation-sections';
 import { createInterviewHandler } from '../services/interview-job';
 import { interviewJobType, recommendInterviewPractice } from '../services/interviews';
 import { reviewJobType } from '../services/reviews';
@@ -109,5 +114,58 @@ databaseTest(
     await expect(project()).rejects.toThrow('404');
     await expect(ProjectInterviewsPage(props)).rejects.toThrow('404');
     await expect(HistoryPage(props)).rejects.toThrow('404');
+  },
+);
+
+databaseTest(
+  'shows partial practice while sections publish and leaves the current answer alone',
+  async ({ db }) => {
+    const [user] = await db
+      .insert(users)
+      .values({ displayName: 'One', email: 'progressive@example.test' })
+      .returning();
+    const ctx = { db, ownerId: user!.id };
+    vi.mocked(requireOwner).mockResolvedValue(ctx);
+    const projectId = randomUUID(),
+      id = randomUUID();
+    const generate = createModelAdapter(new FakeLLM(), 'offline').generateStructured;
+    const handlers = registerJobHandlers([
+      [intakeJobType, createProgressiveIntakeHandler(generate)],
+      [sectionJobType, createSectionHandler(generate)],
+    ]);
+    const run = () => runNextJob(db, 'test', handlers);
+    const props = { params: Promise.resolve({ projectId }), searchParams: Promise.resolve({}) };
+    await beginIntake(ctx, projectId, { goal: '准备事务助理面试' });
+    await run();
+    const first = render(await ProjectPage(props));
+    expect(first).toContain('优先准备');
+    expect(first).toContain('直接练一题');
+    expect(render(await ProjectInterviewsPage(props))).toContain('先练已备好的题');
+    const skillId = (await recommendInterviewPractice(ctx, projectId))!.skillId;
+    await expect(beginQuick(projectId, id, skillId)).rejects.toThrow('NEXT_REDIRECT');
+    const before = await readInterview(ctx, projectId, id);
+    expect(before?.status).toBe('awaiting_answer');
+    await run();
+    await run();
+    await run();
+    const complete = render(
+      await ProjectPage({ ...props, searchParams: Promise.resolve({ skill: skillId }) }),
+    );
+    expect(complete).not.toContain('优先准备');
+    expect(complete).toContain('3 题可练');
+    expect(complete).toContain('skill=' + skillId + '#skill-record');
+    expect(render(await ProjectInterviewsPage(props))).not.toContain('先练已备好的题');
+    expect((await readInterview(ctx, projectId, id))?.state).toEqual(before!.state);
+    const form = new FormData();
+    form.set('answer', '我会先联系任务负责人确认影响范围，再向同事说明优先顺序。');
+    form.set('finish', 'yes');
+    expect(await answer(projectId, id, 1, '', form)).toBe('');
+    expect(render(await ProjectPage(props))).toContain('复盘排队中');
+    await runNextJob(
+      db,
+      'test',
+      registerJobHandlers([[reviewJobType, createReviewHandler(generate)]]),
+    );
+    expect(render(await InterviewsPage())).toContain('查看复盘');
   },
 );

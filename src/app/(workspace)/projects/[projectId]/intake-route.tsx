@@ -15,6 +15,8 @@ import { JobProgress } from '@/components/common/job-progress';
 import { QueueNote } from '@/app/(workspace)/queue-note';
 import type { intakeStatus } from '@/server/services/project-intake';
 import type { projectCurriculum, snapshotSchema } from '@/server/services/project-role';
+import { SubmitButton } from '@/components/common/submit-button';
+import { prioritizePreparationSection } from './section-actions';
 import { retryPreparationIntake } from '../intake-actions';
 
 export function Planning({
@@ -67,7 +69,7 @@ export function Planning({
             }
             waiting={<QueueNote jobId={job.id} />}
           />
-          {!updating && <RefreshWhilePending />}
+          <RefreshWhilePending />
         </>
       )}
       {updating && (
@@ -88,6 +90,16 @@ export function Planning({
 }
 
 type Topic = ReturnType<typeof projectCurriculum>['areas'][number]['topics'][number];
+type Sections = ReturnType<typeof snapshotSchema.parse>['sections'];
+
+export function sectionsPending(sections: Sections) {
+  return (
+    !!sections &&
+    (sections.items.some((item) => item.status === 'pending' || item.status === 'running') ||
+      sections.audit === 'running' ||
+      (sections.audit === 'pending' && sections.items.every((item) => item.status === 'ready')))
+  );
+}
 
 export function TopicDetails({
   projectId,
@@ -102,10 +114,13 @@ export function TopicDetails({
     <footer className="border-raised-border text-meta text-muted-foreground flex flex-wrap items-start justify-between gap-3 border-t pt-4">
       <details key={topic.skillId} className="group min-w-0">
         <summary className="hover:text-primary flex w-fit cursor-pointer list-none items-center gap-1">
-          查看评价要点
+          {'knowledge' in topic && topic.knowledge ? '查看知识要点与评价依据' : '查看评价要点'}
           <span className="sr-only">（可能含参考答案）</span>
           <ChevronDown aria-hidden className="size-4 group-open:rotate-180" />
         </summary>
+        {'knowledge' in topic && typeof topic.knowledge === 'string' && (
+          <p className="mt-2 wrap-anywhere">{topic.knowledge}</p>
+        )}
         <ul className="mt-2 list-disc space-y-1 pl-5 wrap-anywhere">
           {topic.criteria.map((c, k) => (
             <li key={k}>{c}</li>
@@ -136,6 +151,7 @@ export function GeneratedRoute({
   recommendedSkill,
   states,
   completedLessons,
+  stopped,
 }: {
   projectId: string;
   snapshot: ReturnType<typeof snapshotSchema.parse>;
@@ -143,8 +159,28 @@ export function GeneratedRoute({
   recommendedSkill?: string;
   states: Record<string, { status: SkillStatus; unavailable?: boolean }>;
   completedLessons?: number;
+  stopped?: boolean;
 }) {
-  const { plan, bank, matching } = snapshot;
+  const { plan, bank, matching, sections } = snapshot;
+  const changes = sections?.changes;
+  const visibleChanges =
+    changes && (changes.added.length || changes.changed.length || changes.removed.length)
+      ? changes
+      : null;
+  const available = areas
+    .filter((a) => a.areaId !== 'personal')
+    .reduce((total, a) => total + a.topics.length, 0);
+  const prepared = sections?.items.filter((item) => item.status === 'ready').length;
+  const sectionButton = (index: number, label: string) =>
+    sections && (
+      <form
+        action={prioritizePreparationSection.bind(null, projectId, sections.generationId, index)}
+      >
+        <SubmitButton size="sm" variant="ghost" pendingLabel="正在提交…">
+          {label}
+        </SubmitButton>
+      </form>
+    );
   const source = bank
     ? matching
       ? '先按目标规划，再匹配' + bank.name + '资料'
@@ -173,52 +209,138 @@ export function GeneratedRoute({
         </div>
         <RouteProgressRing summaryOnly statuses={areas.flatMap((a) => a.topics.map(status))} />
       </header>
+      {sections && (
+        <p className="text-caption text-muted-foreground px-1" role="status">
+          {available} 题可练 · {prepared} / {sections.items.length} 个板块已备齐
+        </p>
+      )}
+      {stopped && (
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-caption text-muted-foreground">后台准备已暂停</span>
+          {sectionButton(-2, '继续准备')}
+        </div>
+      )}
+      {visibleChanges ? (
+        <details className="text-caption text-muted-foreground px-1">
+          <summary className="w-fit cursor-pointer">
+            本次更新 · 新增 {visibleChanges.added.length} · 调整 {visibleChanges.changed.length} ·
+            移除 {visibleChanges.removed.length}
+          </summary>
+          <ul className="mt-1 grid gap-1">
+            {!!visibleChanges.added.length && <li>新增 · {visibleChanges.added.join('、')}</li>}
+            {!!visibleChanges.changed.length && <li>调整 · {visibleChanges.changed.join('、')}</li>}
+            {!!visibleChanges.removed.length && <li>移除 · {visibleChanges.removed.join('、')}</li>}
+          </ul>
+        </details>
+      ) : null}
       <nav aria-labelledby="route-title">
         <ol className="divide-border-subtle divide-y">
-          {areas.map((area) => (
-            <li
-              key={area.areaId}
-              className="grid gap-1 py-2"
-              id={area.areaId === 'personal' ? 'personal-topics' : undefined}
-            >
-              <div className="text-caption text-subtle-foreground flex items-center justify-between gap-2 px-1 pb-1">
-                <h3 className="font-semibold wrap-anywhere">{area.title}</h3>
-                <span className="shrink-0 tabular-nums">
-                  {confirmedCount(countStatuses(area.topics.map(status)))} / {area.topics.length}
-                  <span className="sr-only"> 项已展现或已复测</span>
-                </span>
-              </div>
-              {area.topics.map((t) => {
-                const current = t.skillId === recommendedSkill;
-                return (
-                  <Link
-                    key={t.skillId}
-                    href={home + '?skill=' + encodeURIComponent(t.skillId)}
-                    aria-current={current ? 'true' : undefined}
-                    className={cn(
-                      'rounded-item text-meta lg:text-body flex min-h-10 items-center gap-2 px-2 py-2 lg:px-3',
-                      current
-                        ? 'bg-primary-soft text-primary-soft-foreground font-semibold'
-                        : 'hover:bg-muted font-medium',
-                    )}
-                  >
+          {areas.map((area, index) => {
+            const item = sections?.items[index];
+            return (
+              <li
+                key={area.areaId}
+                className="grid gap-1 py-2"
+                id={area.areaId === 'personal' ? 'personal-topics' : undefined}
+              >
+                <div className="text-caption text-subtle-foreground flex items-center justify-between gap-2 px-1 pb-1">
+                  <h3 className="font-semibold wrap-anywhere">{area.title}</h3>
+                  {item && item.status !== 'ready' ? (
                     <span className="shrink-0">
-                      <SkillStatusIcon status={status(t)} />
+                      {item.status === 'failed'
+                        ? area.topics.length
+                          ? '可练 · 补充失败'
+                          : '准备失败'
+                        : item.status === 'running'
+                          ? area.topics.length
+                            ? '可练 · 补充中'
+                            : '准备中'
+                          : item.requested
+                            ? '已设为优先'
+                            : area.topics.length
+                              ? '可练 · 待补充'
+                              : '待准备'}
                     </span>
-                    <span className="min-w-0 flex-1 wrap-anywhere">
-                      {t.title}
-                      {states[t.skillId]?.unavailable && (
-                        <span className="text-caption">（未启用）</span>
+                  ) : (
+                    <span className="shrink-0 tabular-nums">
+                      {item && '可练 · '}
+                      {confirmedCount(countStatuses(area.topics.map(status)))} /{' '}
+                      {area.topics.length}
+                      <span className="sr-only"> 项已展现或已复测</span>
+                    </span>
+                  )}
+                </div>
+                {item && (
+                  <details className="text-caption text-muted-foreground px-1">
+                    <summary className="w-fit cursor-pointer">板块职责</summary>
+                    <ul className="mt-1 list-disc space-y-1 pl-4">
+                      {item.duties.map((duty) => (
+                        <li key={duty}>{duty}</li>
+                      ))}
+                    </ul>
+                    {item.jdQuote && (
+                      <blockquote className="mt-1">岗位描述 · {item.jdQuote}</blockquote>
+                    )}
+                    {item.resumeQuote && (
+                      <blockquote className="mt-1">简历 · {item.resumeQuote}</blockquote>
+                    )}
+                  </details>
+                )}
+                {item?.status === 'failed' && sectionButton(index, '重试')}
+                {item?.status === 'pending' && !item.requested && sectionButton(index, '优先准备')}
+                {area.topics.map((t) => {
+                  const current = t.skillId === recommendedSkill;
+                  return (
+                    <Link
+                      key={t.skillId}
+                      href={home + '?skill=' + encodeURIComponent(t.skillId)}
+                      aria-current={current ? 'true' : undefined}
+                      className={cn(
+                        'rounded-item text-meta lg:text-body flex min-h-10 items-center gap-2 px-2 py-2 lg:px-3',
+                        current
+                          ? 'bg-primary-soft text-primary-soft-foreground font-semibold'
+                          : 'hover:bg-muted font-medium',
                       )}
-                    </span>
-                    {current && <ChevronRight aria-hidden className="size-4 shrink-0" />}
-                  </Link>
-                );
-              })}
-            </li>
-          ))}
+                    >
+                      <span className="shrink-0">
+                        <SkillStatusIcon status={status(t)} />
+                      </span>
+                      <span className="min-w-0 flex-1 wrap-anywhere">
+                        {t.title}
+                        {states[t.skillId]?.unavailable && (
+                          <span className="text-caption">（未启用）</span>
+                        )}
+                      </span>
+                      {current && <ChevronRight aria-hidden className="size-4 shrink-0" />}
+                    </Link>
+                  );
+                })}
+              </li>
+            );
+          })}
         </ol>
       </nav>
+      {sections?.audit === 'running' && (
+        <p className="text-caption text-muted-foreground px-1">正在查漏</p>
+      )}
+      {sections?.audit === 'failed' && (
+        <div className="flex items-center justify-between gap-2">
+          <p className="text-caption text-muted-foreground px-1">查漏未完成</p>
+          {sectionButton(-1, '重试查漏')}
+        </div>
+      )}
+      {!!sections?.uncertain.length && (
+        <details className="text-caption text-muted-foreground px-1">
+          <summary className="w-fit cursor-pointer">
+            待确认 · {sections.uncertain.length} 项
+          </summary>
+          <ul className="mt-1 list-disc space-y-1 pl-4">
+            {sections.uncertain.map((value) => (
+              <li key={value}>{value}</li>
+            ))}
+          </ul>
+        </details>
+      )}
       <details className="text-caption text-subtle-foreground border-border-subtle border-t pt-2">
         <summary className="w-fit cursor-pointer py-1">路线依据</summary>
         <p className="text-meta mt-1">{source}</p>

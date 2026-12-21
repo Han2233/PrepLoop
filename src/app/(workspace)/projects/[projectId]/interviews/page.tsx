@@ -4,6 +4,7 @@ import { begin } from '@/app/(workspace)/interviews/actions';
 import { notFound } from 'next/navigation';
 import { revalidatePath } from 'next/cache';
 import { AudioLines, Mic, Play } from 'lucide-react';
+import { RefreshWhilePending } from '@/components/common/refresh-while-pending';
 import { PageHeader } from '@/components/common/page-header';
 import { InterviewSettingsForm } from '@/components/interviews/settings-form';
 import { updateInterviewSettings } from '@/app/(workspace)/account/actions';
@@ -15,9 +16,12 @@ import { recordingPath } from '@/lib/recordings';
 import { requireOwner } from '@/server/next/auth';
 import { getInterviewSettings } from '@/server/services/account';
 import { interviewCapacity, listInterviews } from '@/server/services/interviews';
+import { sectionQueueStopped } from '@/server/services/preparation-sections';
 import { routeRefreshStatus } from '@/server/services/project-refresh';
 import { activeInterview } from '@/server/services/project-next-step';
+import { snapshotSchema } from '@/server/services/project-role';
 import { projectOverview } from '@/server/services/projects';
+import { sectionsPending } from '../intake-route';
 import { retryPreparationIntake } from '../../intake-actions';
 
 export default async function ProjectInterviewsPage({
@@ -44,6 +48,15 @@ export default async function ProjectInterviewsPage({
   const planning = overview.project.intakeGoal !== null && !overview.project.intakeSnapshot;
   const refresh = planning ? null : await routeRefreshStatus(ctx, projectId);
   const availableTopics = planning || refresh ? 0 : await interviewCapacity(ctx, projectId);
+  const sections = overview.project.intakeSnapshot
+    ? snapshotSchema.parse(overview.project.intakeSnapshot).sections
+    : undefined;
+  const pendingSections =
+    !refresh && sectionsPending(sections) && !(await sectionQueueStopped(ctx, projectId, sections));
+  const partial =
+    !refresh &&
+    sections &&
+    (sections.audit !== 'ready' || sections.items.some((item) => item.status !== 'ready'));
   const refreshFailed = refresh?.status === 'failed' || refresh?.status === 'cancelled';
   const active = activeInterview(
     interviews.filter((session) => session.source === 'mock' && !session.guidedPractice),
@@ -51,6 +64,7 @@ export default async function ProjectInterviewsPage({
 
   return (
     <div className="@container grid gap-5">
+      {(pendingSections || (refresh && !refreshFailed)) && <RefreshWhilePending />}
       <PageHeader title="模拟面试" className="sr-only" />
       <div className="grid items-start gap-5 @[580px]:grid-cols-[minmax(0,3fr)_minmax(12rem,2fr)]">
         <Card variant="raised" className="grid gap-4">
@@ -63,6 +77,11 @@ export default async function ProjectInterviewsPage({
                   : '有一场面试尚未结束'
                 : '开始一场模拟面试'}
             </h2>
+            {partial && availableTopics > 0 && (
+              <p className="text-meta text-muted-foreground" role="status">
+                {availableTopics} 道已就绪，其他板块可稍后再练。
+              </p>
+            )}
             {planning && (
               <p className="text-meta text-muted-foreground">准备路线生成后即可开始。</p>
             )}
@@ -86,9 +105,11 @@ export default async function ProjectInterviewsPage({
                 </Link>
               </Button>
             )}
-            {(planning || refresh || availableTopics === 0) && (
+            {(planning || refresh || partial || availableTopics === 0) && (
               <Button asChild variant="soft">
-                <Link href={'/projects/' + projectId}>查看面试准备</Link>
+                <Link href={'/projects/' + projectId}>
+                  {pendingSections && availableTopics > 0 ? '等其余板块' : '查看面试准备'}
+                </Link>
               </Button>
             )}
             {refreshFailed && (
@@ -110,7 +131,7 @@ export default async function ProjectInterviewsPage({
                   ? undefined
                   : {
                       action: begin.bind(null, projectId, randomUUID()),
-                      label: active ? '另开一场' : '开始面试',
+                      label: active ? '另开一场' : partial ? '先练已备好的题' : '开始面试',
                       secondary: !!active,
                     }
               }

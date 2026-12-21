@@ -15,6 +15,7 @@ import {
   type RouteItem,
 } from '../domain/interview-plan';
 import { skillStateBasis } from '../domain/skill-status';
+import type { InterviewCall } from '../domain/interview-state';
 import { AppError } from '../errors';
 import type { ServiceContext } from './context';
 import {
@@ -141,6 +142,13 @@ export async function prepareInterviewPractice(ctx: ServiceContext, project: Pro
   const routeAreas = new Map(
     areas.flatMap((area) => area.topics.map((topic) => [topic.skillId, area.areaId] as const)),
   );
+  const readyQuestions = new Map<string, { question: string; call: InterviewCall }>();
+  for (const area of areas) {
+    for (const topic of area.topics) {
+      if ('readyCall' in topic && topic.readyCall)
+        readyQuestions.set(topic.skillId, { question: topic.exercise, call: topic.readyCall });
+    }
+  }
   const route = areas.flatMap((area) =>
     area.topics.map((topic, index) => ({
       skillId: topic.skillId,
@@ -179,6 +187,7 @@ export async function prepareInterviewPractice(ctx: ServiceContext, project: Pro
     skills,
     checklist,
     record,
+    readyQuestions,
     routeAreas,
     eligibleCount,
   };

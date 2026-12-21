@@ -360,3 +360,7 @@ pnpm smoke:speech asr-short answer-demo
 
 - 测试不得访问真实模型、语音服务或外网。真实服务的冒烟脚本放在 `scripts/smoke/`，手动运行。
 - 测试文件与源文件同目录，命名为 `*.test.ts`。
+
+## 准备内容逐块发布（O6）
+
+`project.intake` 在新任务上先用 `planner.outline` 生成目录和可选首题，再完成公共资料匹配。目录与第一个 `planner.section` 任务一同提交。每个任务在短事务内认领一块，释放锁后调用 `planner.expand_section`，再开事务核对当前版本、追加并安排下一块。全部就绪后用同一队列调用 `planner.audit_sections` 做一次跨板块核对。失败可按块恢复。生成任务使用后台通道，不占面试专用槽位。详见 [ADR-0034](decisions/0034-progressive-preparation.md)。

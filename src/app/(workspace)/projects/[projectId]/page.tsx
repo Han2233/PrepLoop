@@ -45,6 +45,7 @@ import {
 import { materialSuggestions } from '@/server/services/personal-materials';
 import { preparationView } from '@/server/services/prep-checklists';
 import { intakeDocuments, intakeStatus } from '@/server/services/project-intake';
+import { sectionQueueStopped } from '@/server/services/preparation-sections';
 import { routeRefreshStatus } from '@/server/services/project-refresh';
 import { activeInterview, projectNextStep } from '@/server/services/project-next-step';
 import {
@@ -57,7 +58,7 @@ import { projectOverview, projectRoles } from '@/server/services/projects';
 import { reviewGroupCounts } from '@/server/services/review-detail';
 import { skillFollowUp, skillStates } from '@/server/services/skill-map';
 import { addToPractice } from '../../account/materials/actions';
-import { GeneratedRoute, Planning, TopicDetails } from './intake-route';
+import { GeneratedRoute, Planning, sectionsPending, TopicDetails } from './intake-route';
 import { NextStepCard } from './next-step';
 import { PrepChecklistPanel } from './prep-checklist';
 
@@ -81,7 +82,39 @@ export default async function ProjectPage({
       />
     );
   const refresh = await routeRefreshStatus(ctx, project.id);
-  if (refresh) return <Planning id={project.id} goal="" job={refresh} updating />;
+  if (refresh) {
+    const previous = project.intakeSnapshot
+      ? snapshotSchema.parse(project.intakeSnapshot).plan
+      : null;
+    return (
+      <div className="grid gap-4">
+        <Planning id={project.id} goal="" job={refresh} updating />
+        {previous && (refresh.status === 'failed' || refresh.status === 'cancelled') && (
+          <Card className="mx-auto grid w-full max-w-2xl gap-3">
+            <details>
+              <summary className="text-body w-fit cursor-pointer font-semibold">
+                查看旧版准备目录
+              </summary>
+              <ul className="mt-3 grid gap-2">
+                {previous.areas.map((area, index) => (
+                  <li key={index} className="text-meta">
+                    <h3 className="font-semibold">{area.title}</h3>
+                    {!!area.topics.length && (
+                      <ul className="text-muted-foreground mt-1 list-disc pl-5">
+                        {area.topics.map((topic, topicIndex) => (
+                          <li key={topicIndex}>{topic.title}</li>
+                        ))}
+                      </ul>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </details>
+          </Card>
+        )}
+      </div>
+    );
+  }
   const role = project.intakeSnapshot
     ? { version: project.roleConfigVersion, name: project.roleLabel }
     : roles.find((entry) => entry.id === project.roleId);
@@ -165,11 +198,15 @@ export default async function ProjectPage({
     (!course.completedAt ||
       target ||
       (course.source.kind !== 'finding' && states.get(course.skillId)?.status !== 'reassessed'));
+  const firstPrepared =
+    snapshot?.sections &&
+    (!sessions.length || snapshot.sections.audit !== 'ready') &&
+    routeTopics.find((t) => t.skillId === snapshot.sections?.firstSkillId);
   const recommendation =
     manual ??
     (resumeLast && course
       ? { skillId: course.skillId, title: titles.get(course.skillId) ?? course.title }
-      : suggested);
+      : firstPrepared || suggested);
   const current = routeTopics.find((t) => t.skillId === recommendation?.skillId);
   const state = current && states.get(current.skillId);
   const followUp =
@@ -310,12 +347,15 @@ export default async function ProjectPage({
         }
       />
     ));
+  const stopped = await sectionQueueStopped(ctx, project.id, snapshot?.sections);
+  const pendingSections = !stopped && sectionsPending(snapshot?.sections);
   const resume = Object.fromEntries(
     [...saved].map(([id, reading]) => [id, { projectId: project.id, ...reading }]),
   );
   return (
     <>
-      {(jobs.some((j) => j.status === 'queued' || j.status === 'running') ||
+      {(pendingSections ||
+        jobs.some((j) => j.status === 'queued' || j.status === 'running') ||
         sessions.some((r) => sessionProgress(r).pending)) && <RefreshWhilePending />}
       <div
         className={cn(
@@ -327,6 +367,7 @@ export default async function ProjectPage({
           <GeneratedRoute
             projectId={project.id}
             snapshot={snapshot}
+            stopped={stopped}
             recommendedSkill={recommendation?.skillId}
             areas={areas}
             completedLessons={courses.filter((c) => c.completedAt).length}
@@ -360,7 +401,19 @@ export default async function ProjectPage({
             </Button>
           )}
           <NextStepCard
-            today={today}
+            today={
+              today ||
+              (snapshot?.sections && (
+                <div className="grid gap-2">
+                  <h2 className="text-feature font-semibold">
+                    {pendingSections ? '正在准备第一批练习' : '暂无可练习题'}
+                  </h2>
+                  <p className="text-meta text-muted-foreground">
+                    {pendingSections ? '板块就绪后即可开始。' : '可在准备路线里重试失败的板块。'}
+                  </p>
+                </div>
+              ))
+            }
             focus={nextFocus}
             finishedReview={
               typeof query.finishedReview === 'string' ? query.finishedReview : undefined
@@ -469,16 +522,17 @@ export default async function ProjectPage({
               </ul>
             </details>
           )}
-          {(!project.intakeSnapshot || (project.currentResumeId && project.currentJdId)) && (
-            <PrepChecklistPanel
-              personalized={!!project.intakeSnapshot}
-              view={preparation}
-              projectId={project.id}
-              resumeId={project.currentResumeId}
-              jdId={project.currentJdId}
-              roleVersion={role?.version}
-            />
-          )}
+          {(!snapshot?.sections || snapshot.sections.audit === 'ready') &&
+            (!project.intakeSnapshot || (project.currentResumeId && project.currentJdId)) && (
+              <PrepChecklistPanel
+                personalized={!!project.intakeSnapshot}
+                view={preparation}
+                projectId={project.id}
+                resumeId={project.currentResumeId}
+                jdId={project.currentJdId}
+                roleVersion={role?.version}
+              />
+            )}
         </div>
       </div>
     </>

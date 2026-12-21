@@ -26,7 +26,13 @@ import { projects, jobs } from '../db/schema';
 import { AppError } from '../errors';
 import type { JobHandler } from '../jobs/worker';
 import { JobFailure } from '../jobs/types';
-import { bankSnapshot, projectCurriculum, reviseIntakePlan, snapshotSchema } from './project-role';
+import {
+  encodeSnapshot,
+  projectCurriculum,
+  reviseIntakePlan,
+  snapshotSchema,
+} from './project-role';
+import { planSections, queueSection, type Snapshot } from './section-outline';
 import { requestPreparation } from './prep-checklists';
 import { enqueueJob } from './jobs';
 import { requireAccountModelAccess } from './deepseek-keys';
@@ -173,8 +179,12 @@ const draftCheckpoint = z.strictObject({
   promptRef: z.string(),
 });
 
-export function createIntakeHandler(generate?: typeof generateStructured): JobHandler {
-  return async ({ ctx, job, signal, checkpoint }) => {
+export function createIntakeHandler(
+  generate?: typeof generateStructured,
+  progressive = false,
+): JobHandler {
+  return async (execution) => {
+    const { ctx, job, signal, checkpoint } = execution;
     const { projectId, resumeId, jdId, refresh } = payloadSchema.parse(job.payload);
     const project = await readProject(ctx, projectId);
     if (!project || project.intakeGoal === null) throw new JobFailure('intake_missing', false);
@@ -202,18 +212,16 @@ export function createIntakeHandler(generate?: typeof generateStructured): JobHa
       : project.intakeGoal;
 
     const callContext = { ...ctx, related: { type: 'project', id: projectId } };
-    async function planRoute(goal: string) {
-      await checkpoint({ step: 'planning', state: {} });
+    async function inputs() {
       const [resume, jd] = await Promise.all([
         resumeId ? readDocument(ctx, projectId, 'resume', resumeId) : null,
         jdId ? readDocument(ctx, projectId, 'job_description', jdId) : null,
       ]);
-      const call = await draftIntake(
-        { goal, resume: resume?.text ?? '', jd: jd?.text ?? '' },
-        callContext,
-        signal,
-        generate,
-      );
+      return { goal, resume: resume?.text ?? '', jd: jd?.text ?? '' };
+    }
+    async function planRoute() {
+      await checkpoint({ step: 'planning', state: {} });
+      const call = await draftIntake(await inputs(), callContext, signal, generate);
       const state = {
         draft: call.output,
         model: call.responseModel ?? call.requestedModel,
@@ -222,24 +230,29 @@ export function createIntakeHandler(generate?: typeof generateStructured): JobHa
       await checkpoint({ step: 'matching', state });
       return state;
     }
-    const locked =
-      job.step === 'matching' ? draftCheckpoint.parse(job.state) : await planRoute(goal);
     const roles = await Promise.all((await listRoleIds()).map((id) => loadRoleConfig(id)));
-    const {
-      plan: draft,
-      bank,
-      model,
-      promptRef,
-    } = await matchIntake(locked.draft, roles, callContext, signal, generate);
-    const plan = refresh ? reviseIntakePlan(draft, project, job.id) : draft;
-    const snapshot = {
-      plan,
-      bank: bank ? bankSnapshot(bank) : null,
-      model: locked.model,
-      promptRef: locked.promptRef,
-      matching: { model, promptRef },
+    const legacy = async (): Promise<Snapshot> => {
+      const locked = job.step === 'matching' ? draftCheckpoint.parse(job.state) : await planRoute();
+      const {
+        plan: draft,
+        bank,
+        model,
+        promptRef,
+      } = await matchIntake(locked.draft, roles, callContext, signal, generate);
+      const plan = refresh ? reviseIntakePlan(draft, project, job.id) : draft;
+      return {
+        plan,
+        bank,
+        model: locked.model,
+        promptRef: locked.promptRef,
+        matching: { model, promptRef },
+      };
     };
-    snapshotSchema.parse(snapshot);
+    const snapshot =
+      progressive && job.step !== 'matching'
+        ? await planSections(execution, project, await inputs(), roles, generate)
+        : await legacy();
+    const { plan, bank, sections } = snapshot;
     const { role } = projectCurriculum(plan, bank, projectId);
     await ctx.db.transaction(async (db) => {
       const tx = { ...ctx, db };
@@ -261,7 +274,7 @@ export function createIntakeHandler(generate?: typeof generateStructured): JobHa
       await db
         .update(projects)
         .set({
-          intakeSnapshot: snapshot,
+          intakeSnapshot: encodeSnapshot(snapshot),
           ...(changedTarget && { materialTopics: [] }),
           title: plan.title,
           roleId: role.roleId,
@@ -286,7 +299,17 @@ export function createIntakeHandler(generate?: typeof generateStructured): JobHa
         current?.currentJdId,
         refresh ? null : plan.jdExcerpt,
       );
-      if (rid && jid)
+      if (sections) {
+        if (sections.resumeId !== rid || sections.jdId !== jid) {
+          sections.resumeId = rid;
+          sections.jdId = jid;
+          await db
+            .update(projects)
+            .set({ intakeSnapshot: encodeSnapshot(snapshot) })
+            .where(projectScope(ctx.ownerId, projectId));
+        }
+        await queueSection(tx, projectId, sections);
+      } else if (rid && jid)
         await requestPreparation(tx, projectId, {
           resumeId: rid,
           jdId: jid,
