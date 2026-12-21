@@ -14,9 +14,13 @@ export interface InterviewPracticeRecord {
   gapAt?: number;
 }
 
+type JobSpan = Pick<PrepItem['evidence'][number], 'charStart' | 'charEnd'>;
+
 export type RouteItem = Pick<PrepItem, 'skillId' | 'skillTitle' | 'priority'> & {
   routeExercise?: string;
   personal?: boolean;
+  duty?: string;
+  jobSpan?: JobSpan;
 };
 type Skill = RoleConfig['skills'][number]['topics'][number];
 
@@ -77,15 +81,45 @@ export function planInterviewTopics(
       all.findIndex((candidate) => candidate.skill.skillId === skill.skillId) === index,
   );
   const areaCount = new Map<string, number>();
+  const usedSpans: JobSpan[] = [];
+  const hasJobEvidence = remaining.some(({ planned }) => planned?.jobSpan);
+  function requirementPriority(item?: RouteItem) {
+    if (item?.personal && hasJobEvidence) return 3;
+    const span = item?.jobSpan;
+    if (!span) return 0;
+    // A longer excerpt can include another duty. Prefer new text, then a distinct
+    // clause, before reusing exactly the same evidence under another label.
+    let priority = 3;
+    for (const previous of usedSpans) {
+      if (span.charStart === previous.charStart && span.charEnd === previous.charEnd) return 0;
+      if (span.charStart >= previous.charStart && span.charEnd <= previous.charEnd) priority = 1;
+      else if (span.charStart < previous.charEnd && span.charEnd > previous.charStart)
+        priority = Math.min(priority, 2);
+    }
+    return priority;
+  }
+  const dutyCount = new Map<string, number>();
+  const dutyHistory = new Map<string, number>();
+  for (const { planned, record } of remaining) {
+    if (!planned?.duty) continue;
+    dutyHistory.set(planned.duty, (dutyHistory.get(planned.duty) ?? 0) + (record?.sessions ?? 0));
+  }
   const plan: InterviewTopic[] = [];
   while (plan.length < count && remaining.length) {
     const ranked = remaining.map((candidate, index) => ({
       ...candidate,
       index,
+      requirementPriority: requirementPriority(candidate.planned),
       // A practiced route area still deserves a slot before unrelated bank topics.
       uncoveredRouteArea: !!candidate.planned && !areaCount.has(candidate.area),
     }));
     ranked.sort((a, b) => {
+      const dutyCoverage =
+        (dutyCount.get(a.planned?.duty ?? '') ?? 0) - (dutyCount.get(b.planned?.duty ?? '') ?? 0);
+      const dutyFrequency = dutyHistory.size
+        ? (dutyHistory.get(a.planned?.duty ?? '') ?? a.record?.sessions ?? 0) -
+          (dutyHistory.get(b.planned?.duty ?? '') ?? b.record?.sessions ?? 0)
+        : 0;
       const routeCoverage = Number(b.uncoveredRouteArea) - Number(a.uncoveredRouteArea);
       const coverage = (areaCount.get(a.area) ?? 0) - (areaCount.get(b.area) ?? 0);
       const relevance = Number(!a.planned) - Number(!b.planned);
@@ -98,6 +132,9 @@ export function planInterviewTopics(
       const offset = (index: number) =>
         (index + remaining.length - (seed % remaining.length)) % remaining.length;
       return (
+        dutyCoverage ||
+        dutyFrequency ||
+        b.requirementPriority - a.requirementPriority ||
         routeCoverage ||
         coverage ||
         frequency ||
@@ -111,6 +148,9 @@ export function planInterviewTopics(
     const pick = ranked[0]!;
     remaining.splice(pick.index, 1);
     areaCount.set(pick.area, (areaCount.get(pick.area) ?? 0) + 1);
+    if (pick.planned?.jobSpan) usedSpans.push(pick.planned.jobSpan);
+    const duty = pick.planned?.duty;
+    if (duty) dutyCount.set(duty, (dutyCount.get(duty) ?? 0) + 1);
     plan.push(
       practiceTopic(
         {

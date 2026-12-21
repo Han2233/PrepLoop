@@ -58,6 +58,19 @@ const retryable = new Set<ModelCallError['code']>([
   'invalid_schema',
 ]);
 
+const interviewRetryHints = new Map<string, string>([
+  [
+    'question',
+    '只问一项，换一个考查同一能力的小场景。候选人看不到练习材料，题面须给出所需数据和条件。最多 160 字。',
+  ],
+  ['basis', '个人经历依据只可逐字引用简历或候选人原话，否则改成假设并填 null。'],
+  ['questionTemplateId', '仅逐字使用提供的模板才填对应 ID，独立出题则填 null。'],
+  ['answerQuote', '只引用最后一次回答中的连续原话；无需追问时选择 next_question。'],
+  ['targetCriterionIds', '只填适用且已提供的评价要点 ID，不重复。可以填空数组。'],
+  ['decision', '只能选择 follow_up 或 next_question。'],
+  ['rationale', '用一句话说明决定的理由。'],
+]);
+
 export function createModelAdapter(
   source: ModelTransport | ((ctx: CallContext) => Promise<ModelTransport>),
   model: string,
@@ -85,6 +98,7 @@ export function createModelAdapter(
       if (signal?.aborted) throw new ModelCallError('cancelled');
       const row = newAttempt(transport.provider, request, promptRef, ctx, invocationId, attempt);
       let output: z.output<S>;
+      let interviewIssues: readonly z.core.$ZodIssue[] = [];
       try {
         const frame = await transport.complete(request, signal);
         observeFrame(row, frame);
@@ -93,6 +107,7 @@ export function createModelAdapter(
         requireComplete(row.finishReason, Boolean(content.trim()));
         const parsed = parseOutput(content, schema);
         if (!parsed.success) {
+          interviewIssues = parsed.issues;
           if (
             attempt === 1 &&
             (purpose === 'lesson.generate' ||
@@ -119,7 +134,32 @@ export function createModelAdapter(
       } catch (cause) {
         const error = callError(cause, signal);
         await finishAttempt(ctx, row, error);
-        if (attempt === 1 && retryable.has(error.code)) continue;
+        if (attempt === 1 && retryable.has(error.code)) {
+          if (purpose === 'interview.question' || purpose === 'interview.follow_up') {
+            const hints = [
+              ...new Set(
+                interviewIssues.flatMap(({ path }) => {
+                  const field = path[0];
+                  if (typeof field !== 'string') return [];
+                  const hint = interviewRetryHints.get(field);
+                  return hint ? [field + '：' + hint] : [];
+                }),
+              ),
+            ];
+            const retry = preparePrompt({
+              id: prompt.id + '.retry',
+              version: prompt.version + '.2',
+              template:
+                prepared.system +
+                '\n\n上次输出未通过检查。重新生成一个符合 schema 的完整 JSON 对象。' +
+                (error.code === 'truncated' ? '上次输出截断，尽快完成简短输出。' : '') +
+                (hints.length ? '\n' + hints.join('\n') : ''),
+            });
+            request = { ...request, system: retry.system };
+            promptRef = retry.promptRef;
+          }
+          continue;
+        }
         throw accountCallError(ctx, error);
       }
       await finishAttempt(ctx, row);

@@ -7,6 +7,7 @@ import type { KnowledgeCard } from '../../content/knowledge-card';
 import type { RoleConfig } from '../../content/role-config';
 import { reviewAction } from '../../domain/review-action';
 import { prepareReview, type ReviewInput } from './context';
+import { quantityError } from './quantity-check';
 import { validateFinding } from './validate-finding';
 
 export type { ReviewInput } from './context';
@@ -66,9 +67,13 @@ export async function runReview(
       decision.verdict === 'revise' ? validateFinding(context, decision.replacement) : original;
     const accepted = decision.verdict === 'keep' || decision.verdict === 'revise';
     const missingReplay = accepted && checked.finding?.demonstration && !decision.replay;
-    const validationErrors = missingReplay
-      ? [...checked.validationErrors, 'missing_independent_replay']
-      : checked.validationErrors;
+    const quantityProblem =
+      accepted && checked.finding
+        ? quantityError(context, checked.finding, decision.quantityCheck)
+        : undefined;
+    const validationErrors = [...checked.validationErrors];
+    if (missingReplay) validationErrors.push('missing_independent_replay');
+    if (quantityProblem) validationErrors.push(quantityProblem);
     const finding = accepted && !validationErrors.length ? checked.finding : null;
     const verdict = accepted && !finding ? 'insufficient_evidence' : decision.verdict;
     const type = reviewAction(verdict, finding?.issueType ?? null);
@@ -76,11 +81,13 @@ export async function runReview(
       draftId: original.draftId,
       decision,
       verdict,
-      reason: missingReplay
-        ? '缺少反例的独立复算，无法确认这条判断。'
-        : accepted && !finding
-          ? '引用校验未通过，无法确认这条判断。'
-          : decision.reason,
+      reason: quantityProblem
+        ? '这条反馈的数量关系没有通过复算，请对照本题条件和回答核实。'
+        : missingReplay
+          ? '缺少反例的独立复算，无法确认这条判断。'
+          : accepted && !finding
+            ? '引用校验未通过，无法确认这条判断。'
+            : decision.reason,
       finding,
       validationErrors,
       nextAction: type && finding ? { type, instruction: finding.suggestion! } : null,

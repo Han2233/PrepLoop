@@ -32,7 +32,7 @@ it('shows the available questions for this interview without changing the saved 
       start={{ label: '开始面试', action: async () => {} }}
     />,
   );
-  expect(html).toContain('本场 6 道主问题 · 每题最多追问 2 次 · 约 18–30 分钟');
+  expect(html).toContain('本场 6 道主问题 · 最多回答 18 次 · 约 18–30 分钟');
   expect(html).toContain('<option value="10" selected="">10 道</option>');
 });
 

@@ -25,6 +25,12 @@ databaseTest(
     const ctx = { db, ownerId: owner!.id };
     const projectId = randomUUID();
     const names = ['核对报价', '跟进交付', '主持验收', '处理投诉', '澄清职责', '协调资源'];
+    const duties = new Map([
+      ['跟进交付', '确保交付'],
+      ['主持验收', '确保交付'],
+      ['澄清职责', '协调跨团队分工'],
+      ['协调资源', '协调跨团队分工'],
+    ]);
     const draft = {
       title: '采购专员',
       roleName: '采购专员',
@@ -35,6 +41,7 @@ databaseTest(
         title: group[0],
         topics: group.map((title) => ({
           title,
+          duty: duties.get(title) ?? title,
           exercise: '解释怎样' + title,
           criteria: ['给出处理步骤', '说明选择依据'],
         })),
@@ -58,6 +65,15 @@ databaseTest(
       planInterviewTopics(role, checklist, 10, 0, { routeAreas });
     const initial = await selection();
     expect(initial.eligibleCount).toBe(6);
+    expect(initial.checklist.find((topic) => topic.skillTitle === '跟进交付')?.duty).toBe(
+      '确保交付',
+    );
+    for (let seed = 0; seed < 6; seed++) {
+      const shortPlan = planInterviewTopics(initial.role, initial.checklist, 6, seed, {
+        routeAreas: initial.routeAreas,
+      }).slice(0, 4);
+      expect(new Set(shortPlan.map(({ focus }) => duties.get(focus) ?? focus)).size).toBe(4);
+    }
     expect(
       plan(initial)
         .map((topic) => topic.focus)

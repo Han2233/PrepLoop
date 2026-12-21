@@ -420,3 +420,141 @@ it('does not inherit a replay when a replacement introduces a new demonstration'
     validationErrors: ['missing_independent_replay'],
   });
 });
+
+const allocation = {
+  ...input,
+  utterances: [
+    {
+      revisionId,
+      utteranceId: 'q',
+      speakerRole: 'interviewer' as const,
+      text: '配额是80小时，已用59小时。还有多少小时可用？',
+    },
+    { revisionId, utteranceId: 'a', speakerRole: 'candidate' as const, text: '还可以用1小时。' },
+  ],
+};
+const praise = {
+  skillId,
+  criterionId: proposal.criterionId,
+  issueType: null,
+  claim: '正确算出了剩余额度。',
+  evidence: [{ utteranceId: 'a', quote: '还可以用1小时。' }],
+  passageIds: [],
+  suggestion: null,
+};
+
+it('does not let an unverified numerical claim become demonstrated skill', async () => {
+  const report = await exercise([praise], [keep], allocation).result;
+  expect(report.verified[0]).toMatchObject({
+    finding: null,
+    verdict: 'insufficient_evidence',
+    nextAction: null,
+    validationErrors: ['missing_quantity_check'],
+  });
+  expect(report.findings).toEqual([]);
+});
+
+it('checks the final numerical decision against the question and the quoted answer', async () => {
+  const check = { left: '80', operator: '-', right: '59', stated: '1' };
+  for (const [quantityCheck, error] of [
+    [check, 'contradictory_quantity_check'],
+    [{ ...check, stated: '21' }, 'unanchored_quantity_check'],
+    [{ ...check, right: '79' }, 'unanchored_quantity_check'],
+  ] as const) {
+    for (const decision of [
+      { ...keep, quantityCheck },
+      { ...keep, quantityCheck, verdict: 'revise', replacement: praise },
+    ]) {
+      const review = await exercise([praise], [decision], allocation).result;
+      expect(review.verified[0]).toMatchObject({
+        verdict: 'insufficient_evidence',
+        validationErrors: [error],
+        finding: null,
+        nextAction: null,
+      });
+    }
+  }
+});
+
+it('accepts exact decimals, leaves non-arithmetic evidence alone and never divides by zero', async () => {
+  const source = {
+    ...allocation,
+    utterances: allocation.utterances.map((u) => ({
+      ...u,
+      text: u.utteranceId === 'q' ? '从0开始，加0.1再加0.2，结果是多少？' : '共0.3。',
+    })),
+  };
+  const finding = { ...praise, evidence: [{ utteranceId: 'a', quote: '共0.3。' }] };
+  for (const quantityCheck of [
+    { left: '0.1', operator: '+', right: '0.2', stated: '0.3' },
+    { notApplicable: '仅评价步骤顺序。' },
+  ]) {
+    const review = await exercise([finding], [{ ...keep, quantityCheck }], source).result;
+    expect(review.verified[0]?.verdict).toBe('keep');
+  }
+  const invalid = await exercise(
+    [finding],
+    [{ ...keep, quantityCheck: { left: '0.1', operator: '/', right: '0', stated: '0.3' } }],
+    source,
+  ).result;
+  expect(invalid.verified[0]?.validationErrors).toEqual(['undefined_quantity_check']);
+});
+
+it('cannot cut a result out of a larger quantity to justify a knowledge gap', async () => {
+  const statement = '1小时。';
+  const source = {
+    ...allocation,
+    utterances: allocation.utterances.map((u) =>
+      u.utteranceId === 'a' ? { ...u, text: '还可以用21小时。' } : u,
+    ),
+  };
+  const wrong = {
+    ...proposal,
+    mistakenQuote: statement,
+    questionQuote: '配额是80小时，已用59小时',
+    demonstration: { premise: '配额是80小时', steps: '减去59小时', result: '还剩21小时' },
+    passageIds: [],
+    evidence: [{ utteranceId: 'a', quote: statement }],
+    claim: '剩余时间计算错误。',
+  };
+  const report = await exercise(
+    [wrong],
+    [
+      {
+        ...keep,
+        replay: '80-59=21',
+        quantityCheck: { left: '80', operator: '-', right: '59', stated: '1' },
+      },
+    ],
+    source,
+  ).result;
+  expect(report.verified[0]).toMatchObject({
+    finding: null,
+    validationErrors: ['unanchored_quantity_check'],
+  });
+});
+
+it('reads spoken half units without taking a partial number or changing the evidence', async () => {
+  const quantityCheck = { left: '15', operator: '/', right: '6', stated: '2.5' };
+  for (const [answer, quote, valid] of [
+    ['要两个半小时。', '两个半小时', true],
+    ['要２小时半。', '２小时半', true],
+    ['要十二个半小时。', '二个半小时', false],
+    ['要2小时半。', '2小时', false],
+  ] as const) {
+    const source = {
+      ...allocation,
+      utterances: allocation.utterances.map((u) => ({
+        ...u,
+        text: u.utteranceId === 'q' ? '路长15公里，时速6公里。要多久？' : answer,
+      })),
+    };
+    const finding = { ...praise, evidence: [{ utteranceId: 'a', quote }] };
+    const report = await exercise([finding], [{ ...keep, quantityCheck }], source).result;
+    if (valid) {
+      expect(report.verified[0]?.finding?.evidence[0]?.quote).toBe(quote);
+    } else {
+      expect(report.verified[0]?.validationErrors).toEqual(['unanchored_quantity_check']);
+    }
+  }
+});

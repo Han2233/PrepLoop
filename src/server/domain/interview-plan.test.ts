@@ -166,3 +166,96 @@ it('keeps an empty explicitly scoped route empty', async () => {
   const role = await loadRoleConfig('backend');
   expect(planInterviewTopics(role, [], 3, 0, { routeOnly: true })).toEqual([]);
 });
+
+it('prioritizes a new job duty before a related exercise in another study area', async () => {
+  const bank = await loadRoleConfig('backend');
+  const [first, second, third] = bank.skills[0]!.topics;
+  const [measure, diagnose, communicate] = [first!, second!, third!];
+  const role = {
+    ...bank,
+    skills: [measure, diagnose, communicate].map((skill, index) => ({
+      areaId: `practice${index}`,
+      title: skill.title,
+      topics: [skill],
+    })),
+  };
+  const route = [
+    { skillId: measure.skillId, skillTitle: '整理访谈记录', duty: '分析访谈', priority: 'high' },
+    { skillId: diagnose.skillId, skillTitle: '归纳访谈线索', duty: '分析访谈', priority: 'high' },
+    {
+      skillId: communicate.skillId,
+      skillTitle: '解释结论限制',
+      duty: '汇报研究结果',
+      priority: 'medium',
+    },
+  ] as const;
+  const options = { routeOnly: true };
+  for (let seed = 0; seed < 6; seed++) {
+    const plan = planInterviewTopics(role, route, 3, seed, options);
+    expect(plan.slice(0, 2).flatMap((topic) => topic.skillIds)).toContain(communicate.skillId);
+    expect(plan.flatMap((topic) => topic.skillIds)).toHaveLength(3);
+  }
+  const memory = new Map([
+    [measure.skillId, { sessions: 1, latest: 30, status: 'unverified' as const, questions: [] }],
+  ]);
+  expect(planInterviewTopics(role, route, 1, 0, { ...options, memory })[0]?.skillIds).toEqual([
+    communicate.skillId,
+  ]);
+});
+
+it('reserves room for a new JD responsibility even when two labels describe the same passage', async () => {
+  const bank = await loadRoleConfig('backend');
+  const skills = bank.skills[0]!.topics.slice(0, 3);
+  const items = skills.map(({ skillId }, index) => ({
+    skillId,
+    skillTitle: ['策划活动', '拟定活动方案', '复核支付凭据'][index]!,
+    duty: ['推广策划', '线下活动安排', '费用审核'][index]!,
+    priority: index === 2 ? ('medium' as const) : ('high' as const),
+    jobSpan: index === 2 ? { charStart: 24, charEnd: 32 } : { charStart: 2 + index, charEnd: 17 },
+  }));
+  for (let seed = 0; seed < 6; seed++) {
+    const plan = planInterviewTopics(bank, items, 2, seed, { routeOnly: true });
+    expect(plan.map((t) => t.focus)).toContain('复核支付凭据');
+  }
+});
+
+it('prefers another clause in a long JD excerpt over reusing an identical excerpt', async () => {
+  const bank = await loadRoleConfig('backend');
+  const skills = bank.skills[0]!.topics.slice(0, 4);
+  const items = skills.map(({ skillId }, index) => ({
+    skillId,
+    skillTitle: ['设计研究', '汇报数据', '讲解研究报告', '招募受访者'][index]!,
+    duty: ['制定研究计划', '结果汇报', '面向团队讲解结果', '招募受访者'][index]!,
+    priority: index === 3 ? ('low' as const) : ('high' as const),
+    jobSpan: [
+      { charStart: 0, charEnd: 18 },
+      { charStart: 20, charEnd: 32 },
+      { charStart: 20, charEnd: 32 },
+      { charStart: 10, charEnd: 18 },
+    ][index]!,
+  }));
+  for (let seed = 0; seed < 12; seed++) {
+    const plan = planInterviewTopics(bank, items, 3, seed, { routeOnly: true });
+    expect(plan.map((topic) => topic.focus)).toContain('招募受访者');
+  }
+});
+
+it('prefers a second angle that adds JD text over one contained in an earlier quote', async () => {
+  const bank = await loadRoleConfig('backend');
+  const items = bank.skills[0]!.topics.slice(0, 4).map(({ skillId }, index) => ({
+    skillId,
+    skillTitle: ['安排会场', '收集报名', '划分场地', '联系候补人员'][index]!,
+    duty: index % 2 ? '报名管理' : '会场安排',
+    priority: index < 2 ? ('high' as const) : ('low' as const),
+    jobSpan: [
+      { charStart: 0, charEnd: 14 },
+      { charStart: 16, charEnd: 22 },
+      { charStart: 6, charEnd: 14 },
+      { charStart: 16, charEnd: 32 },
+    ][index]!,
+  }));
+  for (let seed = 0; seed < 12; seed++) {
+    const plan = planInterviewTopics(bank, items, 3, seed, { routeOnly: true });
+    expect(plan.map((topic) => topic.focus)).toContain('联系候补人员');
+  }
+});

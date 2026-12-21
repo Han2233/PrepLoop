@@ -15,7 +15,7 @@ import { Button } from '../ui/button';
 
 const fields = [
   { name: 'mainQuestionCount', label: '主问题数', unit: '道', range: mainQuestionRange },
-  { name: 'maxFollowUps', label: '每道主问题最多追问', unit: '次', range: followUpRange },
+  { name: 'maxFollowUps', label: '每题最多追问', unit: '次', range: followUpRange },
 ] as const;
 
 export function hasUnsavedInterviewSettings(draft: InterviewSettings, saved: InterviewSettings) {
@@ -70,7 +70,7 @@ export function InterviewSettingsForm({
         {preview.mainQuestionCount > 0 && (
           <p aria-live="polite" className="text-meta text-muted-foreground">
             {availableTopics !== undefined && '本场 '}
-            {interviewPreview(preview)}
+            {interviewPreview(preview, availableTopics === undefined ? 'settings' : 'start')}
             {preview.mainQuestionCount < values.mainQuestionCount
               ? '。按本项目已备好的考点出题，保留你的设置。'
               : !start && '。按主问题 3 分钟、追问 1 分钟估算，不限时。'}

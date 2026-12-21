@@ -145,7 +145,9 @@ export async function prepareInterviewPractice(ctx: ServiceContext, project: Pro
     area.topics.map((topic, index) => ({
       skillId: topic.skillId,
       skillTitle: topic.title,
-      ...(area.areaId === 'personal' ? { personal: true } : { routeExercise: topic.exercise }),
+      ...(area.areaId === 'personal'
+        ? { personal: true }
+        : { routeExercise: topic.exercise, duty: 'duty' in topic ? topic.duty : undefined }),
       priority: index === 0 ? ('high' as const) : ('medium' as const),
     })),
   );
@@ -159,10 +161,15 @@ export async function prepareInterviewPractice(ctx: ServiceContext, project: Pro
       : [];
   // Matching a catalog entry supplies references, not a replacement for the learner's task.
   const checklist: RouteItem[] = [
-    ...route.map((item) => ({
-      ...item,
-      priority: current.find((c) => c.skillId === item.skillId)?.priority ?? item.priority,
-    })),
+    ...route.map((item) => {
+      const prepared = current.find((c) => c.skillId === item.skillId);
+      const source = prepared?.evidence.find((span) => span.source === 'job_description');
+      return {
+        ...item,
+        priority: prepared?.priority ?? item.priority,
+        jobSpan: source && { charStart: source.charStart, charEnd: source.charEnd },
+      };
+    }),
     ...(!snapshot
       ? current.filter((item) => !route.some(({ skillId }) => skillId === item.skillId))
       : []),

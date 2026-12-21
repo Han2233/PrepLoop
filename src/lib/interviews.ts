@@ -44,12 +44,16 @@ export function limitInterviewSettings(settings: InterviewSettings, availableTop
 }
 
 /** Planning estimate only: 3 minutes per main answer, plus up to 1 minute per follow-up. */
-export function interviewPreview({
-  mainQuestionCount: count,
-  maxFollowUps: limit,
-}: InterviewSettings) {
+export function interviewPreview(
+  { mainQuestionCount: count, maxFollowUps: limit }: InterviewSettings,
+  mode: 'settings' | 'start' = 'settings',
+) {
   const minutes = count * 3;
   const duration = limit ? minutes + '–' + (minutes + count * limit) : String(minutes);
-  const follow = limit ? '每题最多追问 ' + limit + ' 次' : '不追问';
+  const follow = !limit
+    ? '不追问'
+    : mode === 'start'
+      ? '最多回答 ' + count * (limit + 1) + ' 次'
+      : '每题最多追问 ' + limit + ' 次';
   return count + ' 道主问题 · ' + follow + ' · 约 ' + duration + ' 分钟';
 }

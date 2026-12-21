@@ -48,7 +48,7 @@ databaseTest(
     await runNextJob(db, 'scope-ui', handlers);
 
     const ready = renderToStaticMarkup(await ProjectInterviewsPage(props));
-    expect(ready).toContain('本场 2 道主问题 · 每题最多追问 2 次 · 约 6–10 分钟');
+    expect(ready).toContain('本场 2 道主问题 · 最多回答 6 次 · 约 6–10 分钟');
     expect(ready).toContain('开始面试');
     await startInterview(ctx, projectId, interviewId);
     await saveProjectDocument(ctx, projectId, 'job_description', randomUUID(), {

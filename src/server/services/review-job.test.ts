@@ -933,3 +933,35 @@ databaseTest(
     });
   },
 );
+
+databaseTest('reviews two questions concurrently and preserves report order', async ({ db }) => {
+  const { ctx, source, first, follow, last } = await archive(db);
+  const model = createModelAdapter(new FakeLLM(), 'test-model');
+  const events: string[] = [];
+  await runNextJob(
+    db,
+    'review',
+    registerJobHandlers([
+      [
+        reviewJobType,
+        createReviewHandler(async (input) => {
+          if (input.purpose === 'review.generate') {
+            const [questionId] = JSON.parse(input.messages[0]!.content).questionUtteranceIds;
+            events.push('start ' + questionId);
+            const result = await model.generateStructured(input);
+            events.push('end ' + questionId);
+            return result;
+          }
+          return model.generateStructured(input);
+        }),
+      ],
+    ]),
+  );
+  expect(events.slice(0, 2)).toEqual([
+    'start ' + first.questionUtteranceIds[0],
+    'start ' + follow.questionUtteranceIds[0],
+  ]);
+  const reportId = (await latestReportId(ctx, source.projectId, source.interviewId))!;
+  const report = await readCompletedReview(ctx, source.projectId, reportId);
+  expect(report?.items.map(({ item }) => item.qaItemId)).toEqual([first.id, follow.id, last.id]);
+});

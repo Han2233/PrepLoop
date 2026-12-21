@@ -293,7 +293,7 @@ it('applies the same configured output budget to both review stages and the dire
     expect(generation).toMatchObject({ reasoningEffort: 'high', maxTokens: 8192 });
     expect(generationParams('review.verify', 'json_object')).toEqual(generation);
     expect(generationParams('review.direct_baseline', 'json_object')).toEqual(generation);
-    expect(generationParams('interview.question', 'json_object').maxTokens).toBe(2048);
+    expect(generationParams('interview.question', 'json_object').maxTokens).toBe(4096);
   } finally {
     vi.unstubAllEnvs();
     vi.resetModules();

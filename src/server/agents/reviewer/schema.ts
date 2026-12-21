@@ -27,15 +27,35 @@ export const comparisonFindingSchema = proposalSchema
 export type ComparisonFinding = z.infer<typeof comparisonFindingSchema>;
 export const directFeedbackSchema = z.strictObject({ findings: z.array(comparisonFindingSchema) });
 
+const decimal = z
+  .union([z.number(), z.string()])
+  .transform(String)
+  .pipe(z.string().regex(/^-?\d{1,15}(?:\.\d{1,10})?$/));
+const quantityCheck = z.union([
+  z.strictObject({
+    left: decimal,
+    operator: z.enum(['+', '-', '*', '/']),
+    right: decimal,
+    stated: decimal,
+  }),
+  z.strictObject({ notApplicable: text }),
+]);
+export type QuantityCheck = z.infer<typeof quantityCheck>;
+
 const decision = z.strictObject({ draftId: z.int().positive(), reason: text });
 export const verificationSchema = z.strictObject({
   decisions: z.array(
     z.discriminatedUnion('verdict', [
-      decision.extend({ verdict: z.literal('keep'), replay: text.optional() }),
+      decision.extend({
+        verdict: z.literal('keep'),
+        quantityCheck: quantityCheck.optional(),
+        replay: text.optional(),
+      }),
       decision.extend({ verdict: z.enum(['withdraw', 'insufficient_evidence']) }),
       decision.extend({
         verdict: z.literal('revise'),
         replacement: proposalSchema,
+        quantityCheck: quantityCheck.optional(),
         replay: text.optional(),
       }),
     ]),

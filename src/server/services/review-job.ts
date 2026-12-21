@@ -210,6 +210,8 @@ async function resolveRetakeTasks(
   }
 }
 
+const reviewConcurrency = 2;
+
 export function createReviewHandler(generate?: typeof generateStructured): JobHandler {
   return async ({ ctx, job, signal, checkpoint }) => {
     const parsed = reviewPayload.safeParse(job.payload);
@@ -285,8 +287,9 @@ export function createReviewHandler(generate?: typeof generateStructured): JobHa
       loadKnowledgeCards(role),
     ]);
     const reviewed = new Set(saved.map((q) => q.qaItemId));
-    for (const item of archive.items) {
-      if (reviewed.has(item.id)) continue;
+    const pending = archive.items.filter((item) => !reviewed.has(item.id));
+    const reviewItem = async (item: Item) => {
+      signal.throwIfAborted();
       const input: ReviewInput = {
         revisionId,
         qaItemId: item.id,
@@ -303,7 +306,7 @@ export function createReviewHandler(generate?: typeof generateStructured): JobHa
         answerUtteranceIds: item.answerUtteranceIds,
         utterances: relatedSpeech(archive, item),
       };
-      const result = await runReview(
+      return runReview(
         input,
         role,
         cards,
@@ -321,13 +324,22 @@ export function createReviewHandler(generate?: typeof generateStructured): JobHa
         }
         throw error;
       });
-      await ctx.db.transaction(async (db) => {
-        await checkpoint(
-          { step: 'reviewing', state: { ...done.state, lastQaItemId: item.id } },
-          db,
-        );
-        await saveReviewItem({ ...ctx, db }, report.id, result);
-      });
+    };
+    for (let offset = 0; offset < pending.length; offset += reviewConcurrency) {
+      const batch = pending.slice(offset, offset + reviewConcurrency);
+      // Drain the batch before releasing the lease, even if a model call fails.
+      const results = await Promise.allSettled(batch.map(reviewItem));
+      for (const [index, result] of results.entries()) {
+        signal.throwIfAborted();
+        if (result.status === 'rejected') throw result.reason;
+        await ctx.db.transaction(async (db) => {
+          await checkpoint(
+            { step: 'reviewing', state: { ...done.state, lastQaItemId: batch[index]!.id } },
+            db,
+          );
+          await saveReviewItem({ ...ctx, db }, report.id, result.value);
+        });
+      }
     }
     await ctx.db.transaction(async (db) => {
       await checkpoint({ step: done.step, state: done.state }, db);

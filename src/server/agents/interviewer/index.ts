@@ -3,6 +3,7 @@ import type { CallContext } from '../../ai/call-record';
 import { adaptiveQuestionPrompt, followUpPrompt, questionPrompt } from './prompts';
 import {
   followUpSchema,
+  isConciseQuestion,
   mainQuestionSchema,
   repeatedMainQuestion,
   type InterviewMaterials,
@@ -39,10 +40,12 @@ export function askMainQuestion(
       const template = materials.templates.find(
         (t) =>
           !materials.history.some((turn) => turn.question === t.prompt) &&
-          !repeatedMainQuestion(materials, t.prompt),
+          !repeatedMainQuestion(materials, t.prompt) &&
+          (!materials.practice || isConciseQuestion(t.prompt)),
       );
       const focus = materials.focus;
       const alternatives = [
+        ...(/[?？]$/.test(focus) ? [focus] : []),
         '你会怎样向同事解释「' + focus + '」的关键原理？',
         '遇到「' + focus + '」时，哪个条件会改变你的判断？',
         '在「' + focus + '」里，你会用什么反例验证一个常见结论？',
@@ -54,9 +57,13 @@ export function askMainQuestion(
         '如何为「' + focus + '」设计一个能排除常见误判的小实验？',
         '在「' + focus + '」的任务中，有哪些信息只能用来缩小范围？',
       ];
-      const fresh = alternatives.find((item) => !repeatedMainQuestion(materials, item));
+      const fresh = alternatives.find(
+        (item) =>
+          !repeatedMainQuestion(materials, item) &&
+          (!materials.practice || isConciseQuestion(item)),
+      );
       return {
-        question: template?.prompt ?? fresh ?? '请说一个「' + focus + '」中容易忽略的例外。',
+        question: template?.prompt ?? fresh ?? '这个考点最容易忽略的一个条件是什么？',
         questionTemplateId: template?.questionTemplateId ?? null,
         basis: null,
         targetCriterionIds: [],
@@ -88,7 +95,10 @@ export function decideFollowUp(
       const latest = materials.history.at(-1);
       if (!latest?.answer || latest.followUpIndex > 0) return next;
       const quote = Array.from(latest.answer.trim()).slice(0, 50).join('');
-      const question = '你提到「' + quote + '」，你会如何验证这个判断？';
+      const quotedQuestion = '你提到「' + quote + '」，你会如何验证这个判断？';
+      const question = isConciseQuestion(quotedQuestion)
+        ? quotedQuestion
+        : '你会如何验证刚才的判断？';
       if (materials.history.some((turn) => turn.question === question)) return next;
       return {
         decision: 'follow_up',

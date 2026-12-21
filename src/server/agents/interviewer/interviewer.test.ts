@@ -29,6 +29,21 @@ const follow = {
 };
 const schema = mainQuestionSchema(materials);
 describe('interviewer grounding', () => {
+  it('does not ask for a decision based on figures hidden in the route exercise', () => {
+    const check = mainQuestionSchema({
+      ...materials,
+      practice: {
+        approach: 'baseline',
+        recentQuestions: [],
+        selectedPersonalTopic: false,
+        routeExercise: '上月东区完成率为72%，西区为60%。决定优先去哪里调研。',
+      },
+    });
+    const ask = (question: string) => check.safeParse({ ...draft, question }).success;
+    expect(ask('根据两地的完成率数据，你会优先去哪个地区？')).toBe(false);
+    expect(ask('根据两地的完成率数据，东区72%、西区60%，你会优先去哪？')).toBe(true);
+    expect(ask('你会收集哪些数据来判断优先级？')).toBe(true);
+  });
   it('uses earlier questions to reject trivial repetitions while keeping the original prompt for old sessions', async () => {
     const practice = {
       ...materials,
@@ -51,7 +66,51 @@ describe('interviewer grounding', () => {
       adapter.generateStructured,
     );
     expect(result.output.question).not.toBe('如何验证查询？');
-    expect(result.promptRef).toMatch(/^interview\.question\.adaptive@2#/);
+    expect(result.promptRef).toMatch(/^interview\.question\.adaptive@4#/);
+  });
+  it('requests a new main question if a generated route question is overly long or asks multiple explicit questions', async () => {
+    const input = {
+      ...materials,
+      practice: {
+        approach: 'baseline' as const,
+        recentQuestions: [],
+        selectedPersonalTopic: false,
+      },
+    };
+    const rejected = [
+      '场景'.repeat(100) + '。你会先核对哪一项？',
+      '你会先检查哪个环节？你又会怎样向同事解释？',
+    ];
+    for (const question of rejected) {
+      expect(mainQuestionSchema(input).safeParse({ ...draft, question }).success).toBe(false);
+    }
+    const valid = {
+      ...draft,
+      question: '一份已经发布的报表晚了一天补录数据。你会先核对哪个时间点？',
+    };
+    const llm = new FakeLLM({
+      'interview.question': [{ ...draft, question: rejected[0] }, valid].map((body) => ({
+        content: JSON.stringify(body),
+      })),
+    });
+    const transport = vi.spyOn(llm, 'complete');
+    const { generateStructured } = createModelAdapter(llm, 'fake');
+    const result = await askMainQuestion(
+      input,
+      { evalRunId: 'unit', recordCall: vi.fn() },
+      undefined,
+      generateStructured,
+    );
+    expect(result).toMatchObject({
+      output: valid,
+      attempt: 2,
+      promptRef: expect.stringMatching(/^interview\.question\.adaptive\.retry@4\.2#/),
+    });
+    expect(transport).toHaveBeenCalledTimes(2);
+    const retry = transport.mock.calls[1]?.[0];
+    expect(retry?.system).toContain('question：只问一项');
+    expect(retry?.system).not.toContain(rejected[0]);
+    expect(retry?.messages).toEqual(transport.mock.calls[0]?.[0].messages);
   });
   it('admits a new topic with no template, literal template reuse, and real candidate sources', () => {
     for (const valid of [
@@ -88,6 +147,8 @@ describe('interviewer grounding', () => {
       follow,
       { ...follow, answerQuote: '如何核对' },
       { ...follow, answerQuote: '行数', question: '怎样取数？' },
+      { ...follow, answerQuote: '行数', question: '怎样 取数?' },
+      { ...follow, answerQuote: '行数', question: '看哪些数据？怎么汇报？' },
       { ...follow, answerQuote: '行数', targetCriterionIds: ['other'] },
       { decision: 'completed', rationale: '结束。', targetCriterionIds: [] },
     ])
@@ -116,7 +177,7 @@ describe('interviewer grounding', () => {
     expect(result).toMatchObject({
       output: draft,
       attempt: 2,
-      promptRef: expect.stringMatching(/^interview\.question@2#/),
+      promptRef: expect.stringMatching(/^interview\.question\.retry@2\.2#/),
     });
     const [request] = spy.mock.calls[0]!;
     expect(request.system).not.toContain(materials.documents.resume);
@@ -127,5 +188,30 @@ describe('interviewer grounding', () => {
       decision: 'follow_up',
       answerQuote: materials.history[0]!.answer,
     });
+  });
+  it('retries truncated follow-up output once and keeps the exact answers in user data', async () => {
+    const answer = '做法是先问用户“确认了吗？”再提交申请。';
+    const input = { ...materials, history: [{ ...materials.history[0]!, answer }] };
+    const next = { decision: 'next_question', rationale: '已经给出决定。', targetCriterionIds: [] };
+    const fake = new FakeLLM({
+      'interview.follow_up': [
+        { content: 'private-truncated-answer', finishReason: 'length' },
+        { content: JSON.stringify(next) },
+      ],
+    });
+    const transport = vi.spyOn(fake, 'complete');
+    const ctx = { evalRunId: 'unit', recordCall: vi.fn() };
+    const { generateStructured } = createModelAdapter(fake, 'fake');
+    const result = await decideFollowUp(input, ctx, undefined, generateStructured);
+    expect(result.output).toEqual(next);
+    expect(result.promptRef).toMatch(/^interview\.follow_up\.retry@3\.2#/);
+    expect(transport).toHaveBeenCalledTimes(2);
+    const retry = transport.mock.calls[1]?.[0];
+    expect(retry?.system).toContain('上次输出截断');
+    expect(retry?.system).not.toMatch(/确认了吗|private-truncated-answer/);
+    const offline = createModelAdapter(new FakeLLM(), 'fake');
+    const decision = await decideFollowUp(input, ctx, undefined, offline.generateStructured);
+    expect(decision.output).toMatchObject({ decision: 'follow_up', answerQuote: answer });
+    expect(decision.attempt).toBe(1);
   });
 });
