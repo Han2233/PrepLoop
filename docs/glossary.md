@@ -209,3 +209,11 @@
 - 准备板块（preparation section）对应一组有关联的工作职责和可独立练习的任务。`core` 优先于 `extra`，用户点选可调整待处理顺序。
 - 生成状态（section status）包括待准备 `pending`、准备中 `running`、已备齐 `ready` 和失败 `failed`。已发布的题随时可练，技能状态仍按学习和作答证据计算。
 - 查漏（section audit）用原始资料核对全部已发布题目，允许追加练习或列出待确认项，不评价候选人的作答。
+
+## 面试轮次（O7）
+
+- `SessionOptions.round` 指本场类型。combined 为综合面，hr 为 HR 初面，manager 为业务主管面，professional 为专业面。
+- `angle` 是本题意图，例如本人贡献、决策依据或协作经历。题目用语由面试官结合本场对话决定。
+- `contextSkillId` 是仅用于组织话题和识别历史的关联，不是专业能力的评价依据。
+- `time_budget` 表示作答时间不足，程序取消追问或保存当前回答后结束。
+- 核心职责进度按本轮目录中不同的核心岗位要求统计。missing、unpracticed、needs_evidence、confirmed 分别指缺题、未练、答过待补和已有核验依据。

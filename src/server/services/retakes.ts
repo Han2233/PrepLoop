@@ -23,6 +23,11 @@ export async function startRetake(
   const archive = await readReviewArchive(ctx, saved.report);
   if (!archive) throw new AppError('not_found');
   const { qa } = original;
+  const originatingTurn = archive.interview.state.turns.find((turn) => turn.seq === qa.seq);
+  const contextSkillId =
+    originatingTurn && qa.skillIds.length === 0
+      ? archive.interview.state.plan[originatingTurn.mainIndex]?.contextSkillId
+      : undefined;
   const question = archive.speech
     .filter((u) => qa.questionUtteranceIds.includes(u.id))
     .map((u) => u.text)
@@ -63,6 +68,7 @@ export async function startRetake(
         {
           focus: skills.map((t) => t.title).join('、') || '原题复测',
           skillIds: skills.map((t) => t.skillId),
+          ...(contextSkillId && { contextSkillId }),
         },
       ],
       0,

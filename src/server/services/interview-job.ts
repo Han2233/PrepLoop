@@ -34,6 +34,7 @@ export function createInterviewHandler(generate?: typeof generateStructured): Jo
     if (
       !hints &&
       topic &&
+      row.state.session?.round !== 'hr' &&
       !topic.practice?.personalSkillId &&
       row.state.status === 'asking' &&
       row.state.followUpIndex === 0 &&
@@ -65,6 +66,9 @@ export function createInterviewHandler(generate?: typeof generateStructured): Jo
     const state: JobData = hints?.length ? { personalReferences: hints } : {};
     await ctx.db.transaction(async (db) => {
       await checkpoint({ step: 'saved', state }, db);
+      const current = next.turns.at(-1);
+      if (next.session?.minutes && next.turns.length > row.state.turns.length && current)
+        current.presentedAt = new Date().toISOString();
       await persistTransition({ ...ctx, db }, row, next);
     });
     return { ...done, state };

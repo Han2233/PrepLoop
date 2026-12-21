@@ -44,11 +44,13 @@ export function RouteProgressRing({
   completedLessons,
   compact = false,
   summaryOnly = false,
+  unit = '项技能',
 }: {
   statuses: readonly SkillStatus[];
   completedLessons?: number;
   compact?: boolean;
   summaryOnly?: boolean;
+  unit?: string;
 }) {
   const counts = countStatuses(statuses);
   const total = statuses.length;
@@ -67,7 +69,9 @@ export function RouteProgressRing({
       aria-label={
         '路线共 ' +
         total +
-        ' 项技能，' +
+        ' ' +
+        unit +
+        '，' +
         legendOrder.map((s) => skillStatusLabel(s) + ' ' + counts[s]).join('，')
       }
       className={cn(
@@ -158,5 +162,43 @@ export function SkillSegmentBar({
         <span key={i} className={cn('h-2 flex-1 rounded-full', fills[skill.status])} />
       ))}
     </span>
+  );
+}
+
+const dutyLabels = {
+  confirmed: '已有回答证据',
+  needs_evidence: '答过待补',
+  unpracticed: '未练',
+  missing: '缺可练题',
+} as const;
+
+export function CoreDutyRing({
+  duties,
+  summaryOnly,
+}: {
+  duties: readonly { title: string; status: keyof typeof dutyLabels }[];
+  summaryOnly?: boolean;
+}) {
+  return (
+    <details className="min-w-0">
+      <summary className="text-caption text-muted-foreground flex w-fit cursor-pointer list-none items-center gap-2">
+        <RouteProgressRing
+          summaryOnly
+          unit="项核心职责"
+          statuses={duties.map(({ status }) =>
+            status === 'confirmed' ? 'demonstrated' : 'unverified',
+          )}
+        />
+        {!summaryOnly && '查看核心职责'}
+      </summary>
+      <ul className="text-caption text-muted-foreground mt-2 grid gap-1">
+        {duties.map(({ title, status }) => (
+          <li key={title} className="flex justify-between gap-2">
+            <span className="wrap-anywhere">{title}</span>
+            <span className="shrink-0">{dutyLabels[status]}</span>
+          </li>
+        ))}
+      </ul>
+    </details>
   );
 }

@@ -5,6 +5,7 @@ import { revalidatePath } from 'next/cache';
 import { notFound, redirect } from 'next/navigation';
 import { z } from 'zod';
 import { interviewAnswer, interviewIds, interviewPath, interviewSeq } from '@/lib/interviews';
+import { sessionOptionsSchema, type SessionOptions } from '@/lib/interview-session';
 import { skillIdSchema } from '@/server/content/role-config';
 import { publicError } from '@/server/errors';
 import { requireOwner } from '@/server/next/auth';
@@ -51,6 +52,17 @@ export async function begin(projectId: string, id: string) {
   return launch(projectId, id, {});
 }
 
+export async function beginSession(projectId: string, id: string, form: FormData) {
+  const time = form.get('minutes');
+  const parsed = sessionOptionsSchema.safeParse({
+    round: form.get('round'),
+    minutes: time === null || time === '' ? undefined : Number(time),
+    areaId: form.get('areaId') || undefined,
+  });
+  if (!parsed.success) notFound();
+  return launch(projectId, id, { session: parsed.data });
+}
+
 export async function beginQuick(projectId: string, id: string, skillId?: string) {
   if (!skillIdSchema.optional().safeParse(skillId).success) notFound();
   return launch(projectId, id, { quick: true, skillId });
@@ -59,7 +71,7 @@ export async function beginQuick(projectId: string, id: string, skillId?: string
 async function launch(
   projectId: string,
   id: string,
-  options: { quick?: boolean; skillId?: string },
+  options: { quick?: boolean; skillId?: string; session?: SessionOptions },
 ) {
   const ctx = await requireOwner();
   checkIds(projectId, id);

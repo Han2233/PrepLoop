@@ -56,7 +56,7 @@ import {
 } from '@/server/services/project-role';
 import { projectOverview, projectRoles } from '@/server/services/projects';
 import { reviewGroupCounts } from '@/server/services/review-detail';
-import { skillFollowUp, skillStates } from '@/server/services/skill-map';
+import { coreDutyProgress, skillFollowUp, skillStates } from '@/server/services/skill-map';
 import { addToPractice } from '../../account/materials/actions';
 import { GeneratedRoute, Planning, sectionsPending, TopicDetails } from './intake-route';
 import { NextStepCard } from './next-step';
@@ -135,6 +135,7 @@ export default async function ProjectPage({
     jobs,
     inactive,
     availableTopics,
+    duties,
   ] = await Promise.all([
     preparationView(ctx, project, role?.version),
     listInterviews(ctx, project.id),
@@ -154,6 +155,7 @@ export default async function ProjectPage({
     lessonGenerationList(ctx, project.id),
     inactivePersonalSkills(ctx, project),
     interviewCapacity(ctx, project.id),
+    snapshot ? coreDutyProgress(ctx, project.id, snapshot) : null,
   ]);
   const sessionSettings = limitInterviewSettings(interviewSettings, availableTopics);
   const query = await searchParams;
@@ -367,6 +369,7 @@ export default async function ProjectPage({
           <GeneratedRoute
             projectId={project.id}
             snapshot={snapshot}
+            duties={duties}
             stopped={stopped}
             recommendedSkill={recommendation?.skillId}
             areas={areas}

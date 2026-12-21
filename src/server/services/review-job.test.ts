@@ -30,6 +30,8 @@ import { databaseTest } from '../db/testing/database-test';
 import type { AppDatabase } from '../db/client';
 import {
   actionPlans,
+  interviews,
+  findings as findingTable,
   jobs,
   learningTasks,
   llmCalls,
@@ -632,7 +634,23 @@ databaseTest(
     expect(
       (await db.select().from(learningTasks)).filter((t) => t.status === 'pending'),
     ).toHaveLength(4);
-    // A retake of the main question that shows the skill without a remaining issue closes them.
+    // Model the completed report with two judgments under the same skill.
+    // A correct retake on one criterion must not resolve the other criterion.
+    const anotherCriterion = role.criteria.find(
+      (c) =>
+        c.skillId === criterion.skillId && c.criterionId !== criterion.criterionId && !c.deprecated,
+    )!;
+    const learnTask = (await db.select().from(learningTasks)).find(
+      (task) => task.activity === 'learn',
+    )!;
+    const [storedGap] = await db
+      .select()
+      .from(findingTable)
+      .where(eq(findingTable.id, learnTask.originFindingId!));
+    await db
+      .update(findingTable)
+      .set({ finding: { ...storedGap!.finding!, criterionId: anotherCriterion.criterionId } })
+      .where(eq(findingTable.id, storedGap!.id));
     const again = randomUUID();
     await startRetake(ctx, projectId, reportId, first.id, again);
     const mainAnswer = '我会说明 EXPLAIN ANALYZE 会实际执行查询，再比较两次的实际行数。';
@@ -671,16 +689,24 @@ databaseTest(
     );
     const closer = (await latestReportId(ctx, projectId, again))!;
     const closed = await db.select().from(learningTasks);
-    expect(await pendingLessonRetake(ctx, projectId, lessonSource)).toBeNull();
+    expect(await pendingLessonRetake(ctx, projectId, lessonSource)).toMatchObject({
+      qaItemId: first.id,
+    });
     expect(await lessonRetakeTarget(ctx, projectId, lessonSource)).toMatchObject({
       qaItemId: first.id,
     });
-    expect(closed.map((t) => [t.status, t.resolvedByReviewId])).toEqual(
-      closed.map(() => ['resolved', closer]),
-    );
+    expect(closed.find((task) => task.id === learnTask.id)).toMatchObject({
+      status: 'pending',
+      resolvedByReviewId: null,
+    });
+    expect(
+      closed
+        .filter((task) => task.id !== learnTask.id)
+        .map((task) => [task.status, task.resolvedByReviewId]),
+    ).toEqual(Array.from({ length: 3 }, () => ['resolved', closer]));
     expect(
       (await reviewActionItems(ctx, projectId, reportId, questions)).items.map((i) => i.state),
-    ).toEqual(['resolved', 'resolved', 'resolved', 'resolved']);
+    ).toEqual(['pending', 'resolved', 'resolved', 'resolved']);
     // A positive retake creates no tasks, so it queues no planning job.
     expect(await db.select().from(jobs).where(eq(jobs.type, actionPlanJobType))).toHaveLength(1);
   },
@@ -965,3 +991,49 @@ databaseTest('reviews two questions concurrently and preserves report order', as
   const report = await readCompletedReview(ctx, source.projectId, reportId);
   expect(report?.items.map(({ item }) => item.qaItemId)).toEqual([first.id, follow.id, last.id]);
 });
+
+databaseTest(
+  'reviews an HR answer with conversation evidence and excludes technical skill observations',
+  async ({ db }) => {
+    const { ctx, source, first } = await archive(db);
+    const row = (await readInterview(ctx, source.projectId, source.interviewId))!;
+    row.state.plan[0]!.contextSkillId = row.state.plan[0]!.skillIds[0];
+    row.state.plan[0]!.skillIds = [];
+    await db
+      .update(interviews)
+      .set({ state: row.state })
+      .where(eq(interviews.id, source.interviewId));
+    await db.update(qaItems).set({ skillIds: [] }).where(eq(qaItems.id, first.id));
+    const materials: unknown[] = [];
+    const generate = createModelAdapter(new FakeLLM(), 'fake').generateStructured;
+    const handlers = registerJobHandlers([
+      [
+        reviewJobType,
+        createReviewHandler((request) => {
+          if (request.purpose === 'review.generate')
+            materials.push(JSON.parse(request.messages[0]!.content));
+          return generate(request);
+        }),
+      ],
+    ]);
+    await runNextJob(db, 'review-context', handlers);
+    expect(materials).toContainEqual(
+      expect.objectContaining({
+        questionUtteranceIds: first.questionUtteranceIds,
+        passages: [],
+        documents: { resume: null, jobDescription: null },
+        criteria: [
+          expect.objectContaining({ criterionId: 'backend.interview.response.relevance' }),
+          expect.objectContaining({ criterionId: 'backend.interview.response.specificity' }),
+        ],
+      }),
+    );
+    const report = await latestReportId(ctx, source.projectId, source.interviewId);
+    expect(report).toBeTruthy();
+    expect(
+      (await db.select().from(skillObservations)).filter(
+        (entry) => entry.skillId === 'backend.interview.response',
+      ),
+    ).toHaveLength(0);
+  },
+);

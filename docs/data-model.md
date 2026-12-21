@@ -162,3 +162,9 @@
 `projects.intake_snapshot.sections` 是可选 JSON 字段。旧项目没有此字段，继续使用原路线。新项目保存生成任务 ID、当前简历与 JD 版本、递增的任务序号、首个可练技能 ID、与路线分区一一对应的板块、查漏状态、待确认信息和资料更新差异。每个板块记录职责、原文摘录、优先级、用户优先请求和生成状态。首题可能先于完整板块发布，空板块尚无可练技能。
 
 `plan.areas[].topics[]` 可包含必要知识 `knowledge` 和来源 `readyCall`（调用 ID、尝试次数、PromptRef）。同批次已发布题目的技能标识和评价依据保持不变。工作队列按账户、项目、生成任务和序号去重，不在队列参数中重复存放简历。资料变化按 O5 归档旧版。无需数据库迁移。
+
+## 面试类型与时间（O7）
+
+沿用 interviews.state 的 JSON。session 可选，保存 round、可选的 minutes 和专项 areaId。plan 可记录 angle 和仅供对话定位的 contextSkillId，后者不进入问答的专业 skillIds。限时问题用 presentedAt 到 answeredAt 或 skippedAt 的区间计算已用时间。由时间触发的换题和结束可记录 time_budget。没有这些字段的旧场次按原行为恢复。
+
+核心职责进度实时读取当前目录、独立回答和已核验的原话。重复职责只计一次，公共技能如果在新版题单中重新绑定，旧版问答不能使它通过。复测自动解除待办还需要核对同一道原题、同一 skillId 和 criterionId，且新回答在同一点没有仍未解决的问题。无需迁移。

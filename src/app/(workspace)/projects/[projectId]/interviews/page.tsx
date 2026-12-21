@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import { randomUUID } from 'node:crypto';
-import { begin } from '@/app/(workspace)/interviews/actions';
+import { beginSession } from '@/app/(workspace)/interviews/actions';
 import { notFound } from 'next/navigation';
 import { revalidatePath } from 'next/cache';
 import { AudioLines, Mic, Play } from 'lucide-react';
@@ -10,12 +10,13 @@ import { InterviewSettingsForm } from '@/components/interviews/settings-form';
 import { updateInterviewSettings } from '@/app/(workspace)/account/actions';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
+import { sessionLabel } from '@/lib/interview-session';
 import { interviewPath, type SettingsResult } from '@/lib/interviews';
 import { projectIdSchema } from '@/lib/project-documents';
 import { recordingPath } from '@/lib/recordings';
 import { requireOwner } from '@/server/next/auth';
 import { getInterviewSettings } from '@/server/services/account';
-import { interviewCapacity, listInterviews } from '@/server/services/interviews';
+import { interviewAreas, listInterviews } from '@/server/services/interviews';
 import { sectionQueueStopped } from '@/server/services/preparation-sections';
 import { routeRefreshStatus } from '@/server/services/project-refresh';
 import { activeInterview } from '@/server/services/project-next-step';
@@ -47,7 +48,8 @@ export default async function ProjectInterviewsPage({
 
   const planning = overview.project.intakeGoal !== null && !overview.project.intakeSnapshot;
   const refresh = planning ? null : await routeRefreshStatus(ctx, projectId);
-  const availableTopics = planning || refresh ? 0 : await interviewCapacity(ctx, projectId);
+  const areas = planning || refresh ? [] : await interviewAreas(ctx, projectId);
+  const availableTopics = areas.reduce((count, area) => count + area.count, 0);
   const sections = overview.project.intakeSnapshot
     ? snapshotSchema.parse(overview.project.intakeSnapshot).sections
     : undefined;
@@ -77,6 +79,9 @@ export default async function ProjectInterviewsPage({
                   : '有一场面试尚未结束'
                 : '开始一场模拟面试'}
             </h2>
+            {active?.session && (
+              <p className="text-meta text-muted-foreground">{sessionLabel(active.session)}</p>
+            )}
             {partial && availableTopics > 0 && (
               <p className="text-meta text-muted-foreground" role="status">
                 {availableTopics} 道已就绪，其他板块可稍后再练。
@@ -126,11 +131,12 @@ export default async function ProjectInterviewsPage({
               initial={settings}
               availableTopics={availableTopics}
               action={saveSettings}
+              sessionAreas={areas}
               start={
                 availableTopics === 0
                   ? undefined
                   : {
-                      action: begin.bind(null, projectId, randomUUID()),
+                      action: beginSession.bind(null, projectId, randomUUID()),
                       label: active ? '另开一场' : partial ? '先练已备好的题' : '开始面试',
                       secondary: !!active,
                     }

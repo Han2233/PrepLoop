@@ -95,6 +95,7 @@ export function listInterviews({ db, ownerId }: ServiceContext, projectId?: stri
       status: interviews.status,
       startedAt: interviews.startedAt,
       endedAt: interviews.endedAt,
+      session: sql<InterviewState['session'] | null>`${interviews.state}->'session'`,
       focus: sql<string | null>`case
         when ${interviews.endedAt} is null then ${interviews.state}->'plan'->coalesce((${interviews.state}->>'mainIndex')::int,0)->>'focus'
         when jsonb_array_length(${interviews.state}->'plan') = 1 then ${interviews.state}#>>'{plan,0,focus}'

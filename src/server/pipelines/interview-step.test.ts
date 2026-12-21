@@ -270,3 +270,66 @@ it('keeps an explicit personal topic independent of the public follow-up policy'
   });
   expect(input.rules).not.toEqual(bank.followUpPolicy.rules);
 });
+
+it('keeps HR prompts, follow-ups and time limits isolated from professional rubrics', async () => {
+  const { step, calls } = harness();
+  const session = { round: 'hr' as const, minutes: 5 as const };
+  const hr = {
+    ...start(),
+    session,
+    plan: [
+      { focus: '岗位', skillIds: [], contextSkillId: 'context', angle: 'motivation' as const },
+    ],
+  };
+  const first = await step(hr);
+  expect(first.turns[0]?.call?.promptRef).toMatch(/^interview\.question\.session@/);
+  const reply = advanceInterview(first, { type: 'answer', text: '我想得到实际合作的机会。' });
+  const follow = await step(reply);
+  expect(follow.turns[0]?.decision?.call?.promptRef).toMatch(/^interview\.follow_up\.session@/);
+  for (const [request] of calls.mock.calls) {
+    expect(JSON.parse(request.messages[0]!.content)).toMatchObject({
+      session: { round: 'hr', angle: 'motivation' },
+      rules: [],
+      criteria: [],
+      templates: [],
+    });
+  }
+  const timed = await step({
+    ...reply,
+    turns: reply.turns.map((turn) => ({
+      ...turn,
+      presentedAt: '2026-01-02T00:00:00Z',
+      answeredAt: '2026-01-02T00:05:00Z',
+    })),
+  });
+  expect(timed.status).toBe('completed');
+  expect(calls).toHaveBeenCalledTimes(2);
+});
+
+it('probes only the conversation the candidate actually saw, never private exercise details', async () => {
+  const { step, calls } = harness({ 'interview.question': [reply(main)] });
+  const asking = {
+    ...start(),
+    session: { round: 'professional' as const },
+    plan: [
+      {
+        ...plan[0]!,
+        angle: 'practice' as const,
+        practice: {
+          approach: 'baseline' as const,
+          routeExercise: '内部说明里有57条日志，核实每条记录。',
+          recentQuestions: ['旧场次问题？'],
+        },
+      },
+    ],
+  };
+  const asked = await step(asking);
+  const answered = advanceInterview(asked, { type: 'answer', text: '我会核对请求标识。' });
+  await step(answered);
+  const input = calls.mock.calls[1]![0].messages[0]!.content;
+  expect(input).not.toContain('57');
+  expect(input).not.toContain('旧场次问题');
+  expect(input).not.toContain(documents.resume);
+  expect(input).toContain(main.question);
+  expect(JSON.parse(input)).toMatchObject({ criteria: [], templates: [], rules: [] });
+});

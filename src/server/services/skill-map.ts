@@ -1,21 +1,30 @@
+import { projectPlanVersion } from '../../lib/config-version';
 import { and, asc, eq, inArray, sql } from 'drizzle-orm';
+import { routeAnswerIds } from '../db/repositories/interview-practice';
 import { completedRetakes } from '../db/repositories/retakes';
 import { comparisonPath } from '../../lib/answer-comparison';
 import { lessonPath } from '../../lib/lesson';
 import { documentLabels } from '../../lib/project-documents';
 import { reviewPath } from '../../lib/review-detail';
 import type { AnswerEvidence, SkillObservationKind } from '../../lib/review-status';
-import { inactivePersonalSkills, projectRoute, roleForProject } from './project-role';
+import {
+  inactivePersonalSkills,
+  projectCurriculum,
+  projectRoute,
+  roleForProject,
+  snapshotSchema,
+} from './project-role';
 import { readDocument } from '../db/repositories/project-documents';
 import { readProject } from '../db/repositories/projects';
 import { readSkillObservations } from '../db/repositories/skill-observations';
-import { findings, reviews } from '../db/schema';
+import { findings, interviews, qaItems, reviews } from '../db/schema';
 import {
   skillStateBasis,
   demonstratedAnswer,
   isVerifiedGap,
   reviewedRetakeAnswer,
 } from '../domain/skill-status';
+import { dutyProgress } from '../domain/duty-progress';
 import type { ServiceContext } from './context';
 import { readLesson } from './lessons';
 import { reviewDetail } from './review-detail';
@@ -163,6 +172,99 @@ export async function skillStates(ctx: ServiceContext, projectId: string, skillI
   );
 }
 
+type Snapshot = ReturnType<typeof snapshotSchema.parse>;
+
+export async function coreDutyProgress(
+  ctx: ServiceContext,
+  projectId: string,
+  snapshot: Snapshot,
+  observations?: Observation[],
+) {
+  if (!snapshot.sections) return null;
+  const core = snapshot.sections.items
+    .filter((item) => item.priority === 'core')
+    .flatMap((item) => item.duties);
+  if (!core.length) return null;
+  const topics = projectCurriculum(snapshot.plan, snapshot.bank, projectId).areas.flatMap(
+    ({ topics }) =>
+      topics.flatMap(({ duty, skillId, catalogSkill }) =>
+        duty ? [{ duty, skillId, catalogSkill }] : [],
+      ),
+  );
+  const ids = topics.map(({ skillId }) => skillId);
+  if (!ids.length) return dutyProgress(core, []);
+  const version = projectPlanVersion(snapshot.plan.revisionId ?? projectId);
+  const catalogIds = new Set(
+    topics.filter((topic) => topic.catalogSkill).map(({ skillId }) => skillId),
+  );
+  const [evidence, sessions, assisted, currentEvidence] = await Promise.all([
+    observations ?? readSkillObservations(ctx, projectId, ids),
+    ctx.db
+      .select({
+        version: sql<string>`${interviews.state}->>'roleVersion'`,
+        skillIds: sql<string[]>`array(
+          select distinct skill.value
+          from jsonb_array_elements(${interviews.state}->'turns') as question(value)
+          cross join lateral jsonb_array_elements_text(
+            ${interviews.state}->'plan'->((question.value->>'mainIndex')::int)->'skillIds'
+          ) as skill(value)
+          where nullif(btrim(question.value->>'answer'), '') is not null
+            and not question.value ? 'hintLevel'
+        )`,
+      })
+      .from(interviews)
+      .where(
+        and(
+          eq(interviews.ownerId, ctx.ownerId),
+          eq(interviews.projectId, projectId),
+          eq(interviews.source, 'mock'),
+        ),
+      ),
+    ctx.db
+      .select({ ids: qaItems.answerUtteranceIds })
+      .from(qaItems)
+      .innerJoin(
+        interviews,
+        and(eq(interviews.id, qaItems.interviewId), eq(interviews.ownerId, ctx.ownerId)),
+      )
+      .where(
+        and(
+          eq(qaItems.ownerId, ctx.ownerId),
+          eq(interviews.projectId, projectId),
+          eq(interviews.source, 'mock'),
+          sql`(${interviews.state}->'turns'->(${qaItems.seq} - 1)) ? 'hintLevel'`,
+        ),
+      ),
+    catalogIds.size ? routeAnswerIds(ctx, projectId, version) : new Set<string>(),
+  ]);
+  // Catalog ids can be assigned to a different practice after a document refresh.
+  const answered = new Set(
+    sessions.flatMap(({ skillIds, version: sessionVersion }) =>
+      skillIds.filter((skillId) => !catalogIds.has(skillId) || sessionVersion === version),
+    ),
+  );
+  const assistedUtterances = new Set(assisted.flatMap(({ ids }) => ids));
+  return dutyProgress(
+    core,
+    topics.map(({ duty, skillId, catalogSkill }) => {
+      const history = evidence.filter(
+        (o) =>
+          o.skillId === skillId &&
+          !assistedUtterances.has(o.answerEvidence?.utteranceId ?? '') &&
+          (!catalogSkill || currentEvidence.has(o.answerEvidence?.utteranceId ?? '')),
+      );
+      const positive = history.findLast((o) => demonstratedAnswer(o));
+      const gap = history.findLast(isVerifiedGap);
+      const verified = !!positive && (!gap || positive.createdAt > gap.createdAt);
+      return {
+        duty,
+        independent: answered.has(skillId) || verified || !!gap,
+        verified,
+      };
+    }),
+  );
+}
+
 export async function skillFollowUp(
   ctx: ServiceContext,
   projectId: string,
@@ -267,6 +369,14 @@ export async function projectSkillMap(ctx: ServiceContext, projectId: string, sk
       }
     : null;
   return {
+    duties: project.intakeSnapshot
+      ? await coreDutyProgress(
+          ctx,
+          projectId,
+          snapshotSchema.parse(project.intakeSnapshot),
+          observations,
+        )
+      : null,
     completedLessons: new Set(
       observations
         .filter((o) => o.kind === 'lesson_completed' && o.sourceType === 'lesson')

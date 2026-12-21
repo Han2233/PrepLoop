@@ -11,6 +11,7 @@ import Link from 'next/link';
 import { ProjectDate } from '@/components/projects/document-meta';
 import { Card } from '@/components/ui/card';
 import { comparisonPath } from '@/lib/answer-comparison';
+import { sessionLabel, type SessionOptions } from '@/lib/interview-session';
 import { lessonPath } from '@/lib/lesson';
 import { positionLabel, positionPath, type LessonPosition } from '@/lib/lesson-progress';
 import { sessionPath, sessionProgress, type SessionRecord } from '@/lib/session-progress';
@@ -20,6 +21,7 @@ type Session = SessionRecord & {
   endedAt?: Date | null;
   focus?: string | null;
   guidedPractice?: boolean;
+  session?: SessionOptions | null;
 };
 
 type Course = {
@@ -70,7 +72,7 @@ export function RecentSessions({
       key: 'interview-' + session.id,
       date: session.endedAt ?? session.startedAt,
       title: session.focus || kind.label,
-      kind: kind.label,
+      kind: session.session ? sessionLabel(session.session) : kind.label,
       label: state === 'reviewed' ? '复盘' : state === 'active' ? '继续' : label,
       href: sessionPath(session),
       icon: kind.icon,

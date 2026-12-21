@@ -1,5 +1,6 @@
 import type { SupplementSource } from '../../lib/fact-supplement';
 import { z } from 'zod';
+import type { SessionOptions } from '../../lib/interview-session';
 import { defaultInterviewSettings, maxFollowUpsSchema } from '../../lib/interviews';
 import type { InterviewDecision, MainQuestion } from '../agents/interviewer/schema';
 import type { RoleConfig } from '../content/role-config';
@@ -7,6 +8,23 @@ import type { RoleConfig } from '../content/role-config';
 const topicSchema = z.strictObject({
   focus: z.string().trim().min(1),
   skillIds: z.array(z.string()),
+  angle: z
+    .enum([
+      'motivation',
+      'collaboration',
+      'adaptation',
+      'expectations',
+      'ownership',
+      'outcome',
+      'tradeoff',
+      'scenario',
+      'practice',
+      'diagnosis',
+      'reflection',
+      'experience',
+    ])
+    .optional(),
+  contextSkillId: z.string().optional(),
   practice: z
     .strictObject({
       approach: z.enum([
@@ -35,7 +53,7 @@ interface DecisionRecord {
   proposal: InterviewDecision | null;
   call: InterviewCall | null;
   applied: 'follow_up' | 'next_question' | 'completed';
-  override: 'follow_up_limit' | null;
+  override: 'follow_up_limit' | 'time_budget' | null;
 }
 export interface InterviewTurn extends MainQuestion {
   seq: number;
@@ -46,6 +64,8 @@ export interface InterviewTurn extends MainQuestion {
   answer: string | null;
   answerAudioId?: string;
   answeredAt?: string;
+  presentedAt?: string;
+  skippedAt?: string;
   skipped?: true;
   hintLevel?: 1 | 2;
   decision: DecisionRecord | null;
@@ -53,6 +73,7 @@ export interface InterviewTurn extends MainQuestion {
 export interface InterviewState {
   status: InterviewStatus;
   guidedPractice?: true;
+  session?: SessionOptions;
   retake?: {
     supplements?: SupplementSource[];
     reviewId: string;
@@ -96,10 +117,33 @@ export function createInterviewState(
 }
 
 type InterviewEvent =
-  | { type: 'start' | 'abandon' | 'present_follow_up' | 'apply_limit' | 'skip' }
+  | { type: 'start' | 'abandon' | 'present_follow_up' | 'apply_limit' }
+  | { type: 'skip'; skippedAt?: string }
   | { type: 'present_main'; draft: MainQuestion; call: InterviewCall }
   | { type: 'answer'; text: string; answeredAt?: string; answerAudioId?: string }
   | { type: 'decision'; proposal: InterviewDecision; call: InterviewCall };
+
+const minuteMs = 60_000;
+
+export function remainingTime(state: InterviewState) {
+  if (state.session?.minutes === undefined) return Infinity;
+  const used = state.turns.reduce((duration, turn) => {
+    const finishedAt = turn.answeredAt ?? turn.skippedAt;
+    if (!turn.presentedAt || !finishedAt) return duration;
+    const elapsed = Date.parse(finishedAt) - Date.parse(turn.presentedAt);
+    return Number.isFinite(elapsed) ? duration + Math.max(0, elapsed) : duration;
+  }, 0);
+  return state.session.minutes * minuteMs - used;
+}
+
+/** Reserve time for the scheduled main questions before allowing an optional probe. */
+export function shouldSkipProbe(state: InterviewState) {
+  const remainingMain = state.plan.length - state.mainIndex - 1;
+  return (
+    state.followUpIndex >= state.maxFollowUps ||
+    remainingTime(state) < (1 + remainingMain * 3) * minuteMs
+  );
+}
 
 /** Pure transitions. Only the program assigns question order, parentage and final actions. */
 export function advanceInterview(state: InterviewState, event: InterviewEvent): InterviewState {
@@ -151,15 +195,24 @@ export function advanceInterview(state: InterviewState, event: InterviewEvent): 
       };
       return { ...state, status: 'awaiting_answer', turns: [...state.turns, turn] };
     }
-    case 'skip':
+    case 'skip': {
       if (state.status !== 'awaiting_answer' || !latest) break;
+      const turns = [
+        ...state.turns.slice(0, -1),
+        {
+          ...latest,
+          skipped: true as const,
+          ...(event.skippedAt && { skippedAt: event.skippedAt }),
+        },
+      ];
       return {
         ...state,
-        turns: [...state.turns.slice(0, -1), { ...latest, skipped: true }],
-        ...(state.mainIndex + 1 === state.plan.length
+        turns,
+        ...(state.mainIndex + 1 === state.plan.length || remainingTime({ ...state, turns }) <= 0
           ? { status: 'completed' as const }
           : { status: 'asking' as const, mainIndex: state.mainIndex + 1, followUpIndex: 0 }),
       };
+    }
     case 'answer':
       if (state.status !== 'awaiting_answer' || !latest) break;
       if (!event.text.trim() || event.text.includes('\0'))
@@ -181,17 +234,24 @@ export function advanceInterview(state: InterviewState, event: InterviewEvent): 
     case 'decision': {
       if (state.status !== 'deciding' || !latest) break;
       const atLimit = state.followUpIndex >= state.maxFollowUps;
-      if (event.type === 'apply_limit' && !atLimit) break;
+      const skipProbe = shouldSkipProbe(state);
+      if (event.type === 'apply_limit' && !skipProbe) break;
+      const timedOut = remainingTime(state) <= 0;
       const proposal = event.type === 'decision' ? event.proposal : null;
-      const followUp = proposal?.decision === 'follow_up' && !atLimit;
+      const followUp = proposal?.decision === 'follow_up' && !skipProbe;
       const lastTopic = state.mainIndex + 1 === state.plan.length;
-      const whenMovingOn = lastTopic ? 'completed' : 'next_question';
+      const whenMovingOn = lastTopic || timedOut ? 'completed' : 'next_question';
       const applied = followUp ? 'follow_up' : whenMovingOn;
       const decision: DecisionRecord = {
         proposal,
         call: event.type === 'decision' ? event.call : null,
         applied,
-        override: atLimit && proposal?.decision !== 'next_question' ? 'follow_up_limit' : null,
+        override:
+          timedOut || (skipProbe && !atLimit && proposal?.decision !== 'next_question')
+            ? 'time_budget'
+            : atLimit && proposal?.decision !== 'next_question'
+              ? 'follow_up_limit'
+              : null,
       };
       const turns = [...state.turns.slice(0, -1), { ...latest, decision }];
       switch (applied) {

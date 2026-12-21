@@ -91,6 +91,7 @@ databaseTest('returns to a queued review after a manual finish', async ({ db }) 
 
 const session = {
   id: 'session',
+  session: null,
   projectId: 'project',
   projectTitle: '缓存',
   source: 'mock',

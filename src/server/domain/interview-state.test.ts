@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { loadRoleConfig } from '../content/load-role-config';
-import { advanceInterview as advance, createInterviewState } from './interview-state';
+import {
+  advanceInterview as advance,
+  createInterviewState,
+  shouldSkipProbe,
+} from './interview-state';
 
 const role = await loadRoleConfig('backend');
 const topic = { focus: '接口的响应约定', skillIds: [] };
@@ -154,4 +158,41 @@ it('moves past a skipped question without manufacturing an answer or follow-up',
   expect(skipped).toMatchObject({ status: 'asking', mainIndex: 1, followUpIndex: 0 });
   expect(skipped.turns[0]).toMatchObject({ answer: null, skipped: true });
   expect(advance(advance(skipped, main), { type: 'skip' }).status).toBe('completed');
+});
+
+function timedWaiting(minutes: 5 | 15, waitMs = 300_000) {
+  const state = advance({ ...initial, session: { round: 'combined', minutes } }, start);
+  const shown = advance(state, main);
+  shown.turns[0]!.presentedAt = new Date(waitMs).toISOString();
+  return shown;
+}
+
+it('accepts the current answer at the end of the timed budget', () => {
+  const shown = timedWaiting(5, 600_000);
+  const justBefore = advance(shown, { ...answer, answeredAt: new Date(899_999).toISOString() });
+  expect(advance(justBefore, { type: 'apply_limit' }).status).toBe('asking');
+  const justOver = advance(shown, { ...answer, answeredAt: new Date(900_000).toISOString() });
+  expect(advance(justOver, { type: 'apply_limit' })).toMatchObject({
+    status: 'completed',
+    turns: [{ answer: answer.text, decision: { applied: 'completed', override: 'time_budget' } }],
+  });
+});
+
+it('reserves time for a remaining main question and excludes time before it is published', () => {
+  const shown = timedWaiting(15);
+  const used = advance(shown, { ...answer, answeredAt: new Date(1_000_000).toISOString() });
+  expect(shouldSkipProbe(used)).toBe(true);
+  const next = advance(used, follow);
+  expect(next).toMatchObject({ status: 'asking', mainIndex: 1, followUpIndex: 0 });
+  const waiting = advance(next, main);
+  waiting.turns[1]!.presentedAt = new Date(2_000_000).toISOString();
+  const answered = advance(waiting, { ...answer, answeredAt: new Date(2_030_000).toISOString() });
+  expect(shouldSkipProbe(answered)).toBe(false);
+  expect(advance(answered, follow)).toMatchObject({ status: 'asking', followUpIndex: 1 });
+});
+
+it('counts time spent on skips while keeping skipped turns out of answer evidence', () => {
+  const shown = timedWaiting(5);
+  const finished = advance(shown, { type: 'skip', skippedAt: new Date(600_000).toISOString() });
+  expect(finished).toMatchObject({ status: 'completed', turns: [{ answer: null, skipped: true }] });
 });

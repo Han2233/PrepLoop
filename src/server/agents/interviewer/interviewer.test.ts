@@ -215,3 +215,63 @@ describe('interviewer grounding', () => {
     expect(decision.attempt).toBe(1);
   });
 });
+
+it('rejects unsupported personal assertions and recycled numerical cases in a session', () => {
+  const current = mainQuestionSchema({
+    ...materials,
+    session: { round: 'professional', angle: 'experience' },
+    practice: {
+      approach: 'baseline',
+      selectedPersonalTopic: false,
+      recentQuestions: ['排练室容纳 38 人，登记 49 人，时长 90 分钟，如何安排？'],
+    },
+  });
+  const accepts = (question: string) => current.safeParse({ ...draft, question }).success;
+  expect(accepts('你提到组织过一场排练，当时是怎么安排的？')).toBe(false);
+  expect(accepts('假如有49人登记，只有38个位置，90分钟后要离开，你怎么办？')).toBe(false);
+  expect(accepts('如果场地容纳38人、其中有一人需要协助，你会怎么安排？')).toBe(true);
+  expect(accepts('你会先询问谁，然后怎么交付，又如何统计结果？')).toBe(false);
+  expect(accepts('假如只能保留一个项目，你会选择哪一个？')).toBe(true);
+});
+
+it('rejects unseen figures in a new session probe even when its quote exists', () => {
+  const checked = followUpSchema({
+    ...materials,
+    session: { round: 'manager', angle: 'ownership' },
+  });
+  expect(checked.safeParse({ ...follow, question: '那你如何处理余下的57条？' }).success).toBe(
+    false,
+  );
+  expect(checked.safeParse(follow).success).toBe(true);
+});
+
+it('makes alternatives from the private material intelligible in the new question', () => {
+  const check = mainQuestionSchema({
+    ...materials,
+    session: { round: 'combined', angle: 'tradeoff' },
+    practice: {
+      approach: 'apply',
+      recentQuestions: [],
+      selectedPersonalTopic: false,
+      routeExercise: '路线甲需要两天，路线乙需要三天但可沿途检查。你会选哪条？',
+    },
+  });
+  const accepts = (question: string) => check.safeParse({ ...draft, question }).success;
+  expect(accepts('比较甲、乙两个选项前，你要核实哪件事？')).toBe(false);
+  expect(accepts('甲用两天，乙用三天但能沿途检查。你会选哪条路线？')).toBe(true);
+  expect(accepts('比较两条耗时不同的路线前，你会先核实什么？')).toBe(true);
+  const design = mainQuestionSchema({
+    ...materials,
+    session: { round: 'professional', angle: 'practice' },
+    practice: {
+      approach: 'baseline',
+      selectedPersonalTopic: false,
+      recentQuestions: [],
+      routeExercise: '你的 UI/UX 交付里会保留什么？',
+    },
+  });
+  expect(design.safeParse({ ...draft, question: '怎样衡量一次 UI/UX 改动的效果？' }).success).toBe(
+    true,
+  );
+  expect(accepts('三项记录请分别分类，并各给出处理步骤。')).toBe(false);
+});

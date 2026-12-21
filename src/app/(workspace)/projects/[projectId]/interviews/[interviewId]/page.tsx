@@ -1,3 +1,4 @@
+import { InterviewTime } from '@/components/interviews/interview-time';
 import { PageHeader } from '@/components/common/page-header';
 import { comparisonPath } from '@/lib/answer-comparison';
 import { reportComparisons } from '@/server/services/retakes';
@@ -26,6 +27,7 @@ import { EndControl } from '@/components/interviews/answer-form';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { interviewIds, questionLabel } from '@/lib/interviews';
+import { sessionLabel } from '@/lib/interview-session';
 import { reviewPath } from '@/lib/review-detail';
 import { requireOwner } from '@/server/next/auth';
 import { interviewView } from '@/server/services/interviews';
@@ -55,6 +57,19 @@ export default async function InterviewPage({
   return (
     <div className="mx-auto grid w-full max-w-[720px] gap-4">
       <PageHeader
+        eyebrow={view.session && sessionLabel(view.session)}
+        meta={
+          !ended &&
+          view.remainingMs !== undefined &&
+          view.asOfMs !== undefined && (
+            <InterviewTime
+              key={view.presentedAt ?? view.status}
+              remainingMs={view.remainingMs}
+              presentedAt={view.presentedAt}
+              asOfMs={view.asOfMs}
+            />
+          )
+        }
         title={
           view.retake
             ? ended
@@ -90,6 +105,11 @@ export default async function InterviewPage({
                         : '回答已保存 · 复盘排队中，可以离开。'
                       : '本场未作答。你可以回到项目重新开始。'}
             </p>
+            {view.remainingTopicsCount > 0 && (
+              <p className="text-meta text-muted-foreground">
+                还有 {view.remainingTopicsCount} 道主问题没问到，可以留到下一场。
+              </p>
+            )}
             {view.assistedPractice &&
               (refresh ? (
                 <Button asChild variant="soft" className="justify-self-start">

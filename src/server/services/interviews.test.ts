@@ -33,6 +33,7 @@ import { registerJobHandlers, runNextJob } from '../jobs/worker';
 import { createInterviewHandler } from './interview-job';
 import {
   finishInterview,
+  interviewAreas,
   interviewJobType,
   interviewView,
   listInterviews,
@@ -604,5 +605,36 @@ databaseTest(
     await expect(narrate(ctx, first)).rejects.toMatchObject({ code: 'not_found' });
     await narrate(ctx, { ...first, seq: '2' });
     expect(speak).toHaveBeenLastCalledWith(follow.question, settings);
+  },
+);
+
+databaseTest(
+  'a scoped HR session is visible in history without crediting professional skills',
+  async ({ db }) => {
+    const { ctx, other, project, id, step, view } = await setup(db);
+    const areas = await interviewAreas(ctx, project);
+    await expect(interviewAreas(other, project)).rejects.toMatchObject({
+      code: 'project_not_found',
+    });
+    const session = { round: 'hr' as const, minutes: 15 as const, areaId: areas[0]!.areaId };
+    await expect(
+      startInterview(ctx, project, id, { session: { ...session, areaId: 'foreign' } }),
+    ).rejects.toMatchObject({ code: 'not_found' });
+    await startInterview(ctx, project, id, { session });
+    expect((await view())?.session).toEqual(session);
+    expect((await listInterviews(ctx, project))[0]?.session).toEqual(session);
+    await step();
+    expect((await view())?.turns[0]?.question).toContain('吸引');
+    await submitInterviewAnswer(
+      ctx,
+      project,
+      id,
+      1,
+      '我更希望每天能接触这些工作。',
+      undefined,
+      true,
+    );
+    const { record } = await prepareInterviewPractice(ctx, (await readProject(ctx, project))!);
+    expect([...record.values()].some((entry) => entry.sessions)).toBe(false);
   },
 );

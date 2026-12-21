@@ -43,3 +43,23 @@ it('shows the settings but withholds the start action when no topics are ready',
   expect(html).not.toContain('0 道主问题');
   expect(html).not.toContain('开始面试');
 });
+
+it('offers an optional session setup with role and time while keeping saved question preferences', () => {
+  const html = renderToStaticMarkup(
+    <InterviewSettingsForm
+      initial={{ ...initial, mainQuestionCount: 10 }}
+      availableTopics={6}
+      sessionAreas={[{ areaId: 'practice1', title: '判断依据', count: 6 }]}
+      action={async () => ({})}
+      start={{ label: '开始面试', action: async () => {} }}
+    />,
+  );
+  expect(html).toContain('HR 初面');
+  expect(html).toContain('业务主管面');
+  expect(html).toContain('按保存题量');
+  expect(html).toContain('30 分钟');
+  expect(html).toContain('本场 6 道主问题 · 最多回答 18 次');
+  expect(html).toContain('<option value="10" selected="">10 道</option>');
+  expect(html.indexOf('预计用时')).toBe(-1);
+  expect(html.match(/<form /g)).toHaveLength(2);
+});

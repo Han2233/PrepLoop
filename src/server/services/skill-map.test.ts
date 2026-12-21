@@ -1,11 +1,14 @@
+import { projectPlanVersion } from '../../lib/config-version';
 import { randomUUID } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import { expect } from 'vitest';
 import { loadRoleConfig } from '../content/load-role-config';
-import { projects, skillObservations, users } from '../db/schema';
+import { projects, qaItems, skillObservations, users } from '../db/schema';
 import { databaseTest } from '../db/testing/database-test';
+import { readProject } from '../db/repositories/projects';
+import { prepareInterviewPractice } from './interview-practice';
 import { readInterview } from '../db/repositories/interviews';
-import { startInterview } from './interviews';
+import { revealInterviewHint, startInterview, submitInterviewAnswer } from './interviews';
 import { createProject } from './projects';
 import { bankSnapshot } from './project-role';
 import { saveProjectDocument } from './project-documents';
@@ -228,3 +231,248 @@ databaseTest('returns the generated route in order beside the role catalog', asy
   });
   expect((await projectSkillMap(ctx, legacy))?.route).toBeNull();
 });
+
+databaseTest(
+  'tracks distinct core duties and ignores historical hinted-answer evidence',
+  async ({ db }) => {
+    const [owner] = await db
+      .insert(users)
+      .values({ email: 'tier@example.test', displayName: 'Tier' })
+      .returning({ ownerId: users.id });
+    const ctx = { db, ownerId: owner!.ownerId };
+    const projectId = randomUUID();
+    const skillId = 'open.practice.audit';
+    const nextSkill = 'open.practice.report';
+    const spec = {
+      title: '核对资料',
+      duties: ['核对来源', '记录结果'],
+      jdQuote: null,
+      resumeQuote: null,
+      priority: 'core',
+      status: 'ready',
+      requested: false,
+    };
+    const snapshot = {
+      bank: null,
+      model: 'fake',
+      promptRef: 'planner.sections@2',
+      plan: {
+        title: '资料助理练习',
+        roleName: '资料助理',
+        summary: '核对来源和记录结果。',
+        resumeExcerpt: null,
+        jdExcerpt: null,
+        bank: null,
+        areas: [
+          {
+            title: spec.title,
+            topics: [
+              {
+                title: '核对来源',
+                duty: '核对来源',
+                criteria: ['对照来源', '记录时间'],
+                exercise: '如果交接单没有日期，先找谁确认？',
+                catalogSkill: null,
+                practiceId: skillId,
+                readyCall: {
+                  invocationId: randomUUID(),
+                  attempt: 1,
+                  promptRef: 'planner.sections@2',
+                },
+              },
+              {
+                title: '记录结果',
+                duty: '记录结果',
+                criteria: ['写明结果', '说明时间'],
+                exercise: '发现交接时信息不一致，如何记录？',
+                catalogSkill: null,
+                practiceId: nextSkill,
+                readyCall: {
+                  invocationId: randomUUID(),
+                  attempt: 1,
+                  promptRef: 'planner.sections@2',
+                },
+              },
+            ],
+          },
+          { title: '处理差异', topics: [] },
+        ],
+      },
+      sections: {
+        generationId: randomUUID(),
+        items: [
+          spec,
+          { ...spec, title: '处理差异', duties: ['核对来源', '消除差异'], status: 'pending' },
+        ],
+        audit: 'pending',
+        uncertain: [],
+      },
+    };
+    await db.insert(projects).values({
+      id: projectId,
+      ownerId: ctx.ownerId,
+      title: snapshot.plan.title,
+      roleId: 'open',
+      roleConfigVersion: projectPlanVersion(projectId),
+      intakeGoal: snapshot.plan.summary,
+      intakeSnapshot: snapshot,
+    });
+    expect((await projectSkillMap(ctx, projectId))?.duties?.map((d) => d.status)).toEqual([
+      'unpracticed',
+      'unpracticed',
+      'missing',
+    ]);
+    const guided = randomUUID();
+    await startInterview(ctx, projectId, guided, { skillId });
+    await revealInterviewHint(ctx, projectId, guided, 1, 1);
+    const answer = '我先向提交者核对记录的日期。';
+    await submitInterviewAnswer(ctx, projectId, guided, 1, answer);
+    const [qa] = await db.select().from(qaItems).where(eq(qaItems.interviewId, guided));
+    const utteranceId = qa!.answerUtteranceIds[0]!;
+    await db.insert(skillObservations).values({
+      ownerId: ctx.ownerId,
+      projectId,
+      skillId,
+      kind: 'answer_evidence',
+      sourceType: 'utterance',
+      sourceId: utteranceId,
+      verdict: 'keep',
+      summary: answer,
+      answerEvidence: {
+        revisionId: qa!.revisionId,
+        utteranceId,
+        charStart: 0,
+        charEnd: answer.length,
+        quote: answer,
+      },
+    });
+    const independent = randomUUID();
+    await startInterview(ctx, projectId, independent, { skillId: nextSkill });
+    await submitInterviewAnswer(
+      ctx,
+      projectId,
+      independent,
+      1,
+      '我会记下发现时间、冲突内容和经手人。',
+    );
+    expect((await projectSkillMap(ctx, projectId))?.duties?.map((d) => d.status)).toEqual([
+      'unpracticed',
+      'needs_evidence',
+      'missing',
+    ]);
+  },
+);
+
+databaseTest(
+  'a new catalog-linked exercise does not inherit the previous route answer or evidence',
+  async ({ db }) => {
+    const [owner] = await db
+      .insert(users)
+      .values({ displayName: 'Owner', email: 'catalog-progress@example.test' })
+      .returning({ ownerId: users.id });
+    const ctx = { db, ownerId: owner!.ownerId };
+    const role = await loadRoleConfig('backend');
+    const projectId = randomUUID();
+    const oldRoute = randomUUID();
+    const newRoute = randomUUID();
+    const skillId = 'backend.database.transactions';
+    const title = '判断何时回滚';
+    const part = {
+      title: '事务',
+      duties: [title],
+      jdQuote: null,
+      resumeQuote: null,
+      status: 'ready',
+      requested: false,
+      priority: 'core',
+    };
+    const snapshot = (revisionId: string, exercise: string) => ({
+      bank: bankSnapshot(role),
+      model: 'fake',
+      promptRef: 'planner.sections@2',
+      plan: {
+        title: '后台开发',
+        roleName: role.name,
+        summary: '准备修改批量记账规则',
+        resumeExcerpt: null,
+        jdExcerpt: null,
+        bank: role.roleId,
+        revisionId,
+        areas: [
+          {
+            title: part.title,
+            topics: [
+              {
+                title,
+                duty: title,
+                catalogSkill: skillId,
+                practiceId: 'backend.practice.r' + revisionId.replaceAll('-', ''),
+                exercise,
+                criteria: ['解释回滚的范围', '说明完整性要求'],
+                readyCall: {
+                  invocationId: randomUUID(),
+                  attempt: 1,
+                  promptRef: 'planner.sections@2',
+                },
+              },
+            ],
+          },
+          { title: '其他准备', topics: [] },
+        ],
+      },
+      sections: {
+        generationId: revisionId,
+        items: [part, { ...part, title: '其他准备', duties: ['核对流水'] }],
+        audit: 'ready',
+        uncertain: [],
+      },
+    });
+    const first = snapshot(oldRoute, '如果同一笔记账失败，你什么时候回滚？');
+    await db.insert(projects).values({
+      id: projectId,
+      ownerId: ctx.ownerId,
+      title: first.plan.title,
+      roleId: role.roleId,
+      roleConfigVersion: projectPlanVersion(oldRoute),
+      intakeGoal: first.plan.summary,
+      intakeSnapshot: first,
+    });
+    const trial = randomUUID();
+    await startInterview(ctx, projectId, trial, { skillId });
+    const answer = '一边写入失败就整体回滚，这样两侧一致。';
+    await submitInterviewAnswer(ctx, projectId, trial, 1, answer);
+    const [qa] = await db.select().from(qaItems).where(eq(qaItems.interviewId, trial));
+    const utteranceId = qa!.answerUtteranceIds[0]!;
+    await db.insert(skillObservations).values({
+      ownerId: ctx.ownerId,
+      projectId,
+      skillId,
+      kind: 'answer_evidence',
+      sourceType: 'utterance',
+      sourceId: utteranceId,
+      verdict: 'keep',
+      summary: answer,
+      answerEvidence: {
+        revisionId: qa!.revisionId,
+        utteranceId,
+        charStart: 0,
+        charEnd: answer.length,
+        quote: answer,
+      },
+    });
+    expect((await projectSkillMap(ctx, projectId))?.duties?.[0]?.status).toBe('confirmed');
+    await db
+      .update(projects)
+      .set({
+        roleConfigVersion: projectPlanVersion(newRoute),
+        intakeSnapshot: snapshot(
+          newRoute,
+          '异步记账已发出确认信号，此时发现库存没更新，你怎么判断要回滚还是冲正？',
+        ),
+      })
+      .where(eq(projects.id, projectId));
+    expect((await projectSkillMap(ctx, projectId))?.duties?.[0]?.status).toBe('unpracticed');
+    const current = await prepareInterviewPractice(ctx, (await readProject(ctx, projectId))!);
+    expect(current.record.get(skillId)).toBeUndefined();
+  },
+);

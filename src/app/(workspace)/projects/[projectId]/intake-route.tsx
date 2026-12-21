@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { SkillStatusIcon } from '@/components/skills/skill-status-badge';
 import {
   confirmedCount,
+  CoreDutyRing,
   countStatuses,
   RouteProgressRing,
 } from '@/components/skills/route-progress';
@@ -151,6 +152,7 @@ export function GeneratedRoute({
   recommendedSkill,
   states,
   completedLessons,
+  duties,
   stopped,
 }: {
   projectId: string;
@@ -159,6 +161,7 @@ export function GeneratedRoute({
   recommendedSkill?: string;
   states: Record<string, { status: SkillStatus; unavailable?: boolean }>;
   completedLessons?: number;
+  duties?: React.ComponentProps<typeof CoreDutyRing>['duties'] | null;
   stopped?: boolean;
 }) {
   const { plan, bank, matching, sections } = snapshot;
@@ -207,8 +210,11 @@ export function GeneratedRoute({
             技能地图
           </Link>
         </div>
-        <RouteProgressRing summaryOnly statuses={areas.flatMap((a) => a.topics.map(status))} />
+        {!duties && (
+          <RouteProgressRing summaryOnly statuses={areas.flatMap((a) => a.topics.map(status))} />
+        )}
       </header>
+      {duties && <CoreDutyRing duties={duties} />}
       {sections && (
         <p className="text-caption text-muted-foreground px-1" role="status">
           {available} 题可练 · {prepared} / {sections.items.length} 个板块已备齐

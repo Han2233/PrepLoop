@@ -1,8 +1,11 @@
+import type { SessionOptions } from '../../../lib/interview-session';
+import type { InterviewTopic } from '../../domain/interview-state';
 import { z } from 'zod';
 import type { DocumentKind } from '../../../lib/project-documents';
 
 export interface InterviewMaterials {
   roleName: string;
+  session?: { round: SessionOptions['round']; angle: NonNullable<InterviewTopic['angle']> };
   personalAngles?: string[];
   focus: string;
   practice?: {
@@ -92,12 +95,71 @@ export function repeatedMainQuestion(materials: InterviewMaterials, questionText
   ].some((earlier) => comparable(earlier) === current);
 }
 
+function recycledCase(materials: InterviewMaterials, questionText: string) {
+  const quantities = (s: string) => new Set(s.normalize('NFKC').match(/\d+(?:\.\d+)?%?/gu));
+  const values = quantities(questionText);
+  if (values.size < 3) return false;
+  return [
+    ...(materials.practice?.recentQuestions ?? []),
+    ...materials.history.filter((t) => !t.followUpIndex).map((t) => t.question),
+  ].some((prior) => {
+    const previous = quantities(prior);
+    const common = [...values].filter((value) => previous.has(value)).length;
+    return common >= 3 && common >= 0.75 * Math.min(previous.size, values.size);
+  });
+}
+
+// A compressed exercise can accidentally refer to labels that were never introduced.
+function missingOptionContext(exercise: string | undefined, questionText: string) {
+  if (!exercise) return false;
+  const question = questionText.normalize('NFKC');
+  const labels = question.match(
+    /(?<![A-Z])([A-Z甲乙丙丁])\s*[、,和与或/]\s*([A-Z甲乙丙丁])(?![A-Z])/u,
+  );
+  if (!labels || labels[1] === labels[2]) return false;
+  const [pair, first, second] = labels;
+  if (!first || !second) return false;
+  const source = exercise.normalize('NFKC');
+  if (!source.includes(first) || !source.includes(second)) return false;
+  const context = question.replace(pair, '');
+  return !context.includes(first) || !context.includes(second);
+}
+
 export function mainQuestionSchema(materials: InterviewMaterials) {
   return main.superRefine((draft, ctx) => {
     if (materials.practice && !isConciseQuestion(draft.question))
       ctx.addIssue({ code: 'custom', path: ['question'], message: conciseQuestionMessage });
     if (missingFigures(materials.practice?.routeExercise, draft.question))
       ctx.addIssue({ code: 'custom', path: ['question'], message: 'Include the figures needed.' });
+    if (
+      materials.session &&
+      /[，；。](?:然后|再|又|同时|另外|接着|最后|并且|以及)(?:你|你会|要|会)?(?:怎么|怎样|如何|哪些|谁|什么|为什么)/u.test(
+        draft.question,
+      )
+    )
+      ctx.addIssue({
+        code: 'custom',
+        path: ['question'],
+        message: 'Only one decision. Leave secondary tasks for a follow-up.',
+      });
+    if (
+      materials.session &&
+      (missingOptionContext(materials.practice?.routeExercise, draft.question) ||
+        /(?:分别|逐一|每[一项个]|各自).{1,40}[，,](?:并|再)?各(?:自|做|给|安排|提供|说|用|列)/u.test(
+          draft.question,
+        ))
+    )
+      ctx.addIssue({
+        code: 'custom',
+        path: ['question'],
+        message: 'Define the choices, then ask for just one decision.',
+      });
+    if (materials.session && recycledCase(materials, draft.question))
+      ctx.addIssue({
+        code: 'custom',
+        path: ['question'],
+        message: 'Use an independent situation instead of reusing the same inputs.',
+      });
     if (repeatedMainQuestion(materials, draft.question))
       ctx.addIssue({ code: 'custom', path: ['question'], message: 'Main question already asked.' });
     if (!validCriteria(materials, draft.targetCriterionIds))
@@ -117,6 +179,20 @@ export function mainQuestionSchema(materials: InterviewMaterials) {
         path: ['questionTemplateId'],
         message: 'Template attribution requires the supplied original question.',
       });
+    if (
+      materials.session &&
+      !draft.basis &&
+      /(?:你的?简历(?:中|上|写|提)|你(?:刚才|前面|之前)?(?:说过|提到|提过|曾经|负责过|参与过|做过了)|你在.{1,35}期间(?:负责|完成|做了))/u.test(
+        draft.question,
+      )
+    ) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['basis'],
+        message:
+          'Quote the resume or prior answer behind this personal claim, or ask hypothetically.',
+      });
+    }
     if (draft.basis) {
       const { source, quote } = draft.basis;
       const found =
@@ -150,6 +226,21 @@ export function followUpSchema(materials: InterviewMaterials) {
           path: ['answerQuote'],
           message: 'Quote the latest candidate answer.',
         });
+      if (materials.session) {
+        const exchange = materials.history.filter(
+          (t) => t.mainIndex === materials.history.at(-1)?.mainIndex,
+        );
+        const quantities = (s: string) => s.normalize('NFKC').match(/\d+(?:\.\d+)?%?/gu) ?? [];
+        const visible = new Set(
+          exchange.flatMap((turn) => quantities(turn.question + ' ' + (turn.answer ?? ''))),
+        );
+        if (quantities(draft.question).some((number) => !visible.has(number)))
+          ctx.addIssue({
+            code: 'custom',
+            path: ['question'],
+            message: 'Do not introduce new figures into a clarification.',
+          });
+      }
       const current = comparable(draft.question);
       if (materials.history.some((turn) => comparable(turn.question) === current))
         ctx.addIssue({ code: 'custom', path: ['question'], message: 'Follow-up already asked.' });

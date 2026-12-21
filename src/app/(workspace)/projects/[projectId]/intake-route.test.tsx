@@ -1,3 +1,4 @@
+import { CoreDutyRing } from '@/components/skills/route-progress';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, it, vi } from 'vitest';
 import { projectCurriculum, snapshotSchema } from '@/server/services/project-role';
@@ -136,4 +137,20 @@ it('opens published practice while keeping queued blocks and failed actions in t
   );
   expect(details).toContain('先复核访谈对象的原话。');
   expect(details).not.toMatch(/<details[^>]* open/);
+});
+
+it('labels the progress ring by core duties instead of generated exercises', () => {
+  const html = renderToStaticMarkup(
+    <CoreDutyRing
+      duties={[
+        { title: '核对材料', status: 'confirmed' },
+        { title: '解释退件原因', status: 'needs_evidence' },
+        { title: '安排交付', status: 'missing' },
+      ]}
+    />,
+  );
+  expect(html).toContain('路线共 3 项核心职责');
+  expect(html).toContain('查看核心职责');
+  expect(html).toContain('答过待补');
+  expect(html).toContain('缺可练题');
 });

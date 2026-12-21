@@ -1,3 +1,8 @@
+import {
+  sessionCount,
+  sessionOptionsSchema,
+  type SessionOptions,
+} from '../../lib/interview-session';
 import { findClip } from '../db/repositories/answer-clips';
 import { interviewAnswer, interviewSeq } from '../../lib/interviews';
 import {
@@ -15,6 +20,7 @@ import { planInterviewTopics } from '../domain/interview-plan';
 import { readProject } from '../db/repositories/projects';
 import {
   advanceInterview,
+  remainingTime,
   createInterviewState,
   type InterviewState,
 } from '../domain/interview-state';
@@ -74,32 +80,52 @@ export async function interviewCapacity(ctx: ServiceContext, projectId: string) 
   return (await interviewPool(ctx, project)).eligibleCount;
 }
 
+export async function interviewAreas(ctx: ServiceContext, projectId: string) {
+  const project = await readProject(ctx, projectId);
+  if (!project) throw new AppError('project_not_found');
+  if (project.intakeGoal !== null && !project.intakeSnapshot) return [];
+  const { role } = await interviewPool(ctx, project);
+  return role.skills
+    .map(({ areaId, title, topics }) => ({
+      areaId,
+      title,
+      count: new Set(topics.filter((t) => !t.deprecated).map((t) => t.skillId)).size,
+    }))
+    .filter((a) => a.count > 0);
+}
+
 export async function startInterview(
   ctx: ServiceContext,
   projectId: string,
   id: string,
-  options: { skillId?: string; quick?: boolean } = {},
+  options: { skillId?: string; quick?: boolean; session?: SessionOptions } = {},
 ) {
   const project = await readProject(ctx, projectId);
   if (!project) throw new AppError('project_not_found');
   const existing = await readInterview(ctx, projectId, id);
   if (existing?.source === 'mock') return;
   if (existing) throw new AppError('not_found');
+  const single = options.quick || options.skillId !== undefined;
+  const session = options.session && sessionOptionsSchema.parse(options.session);
+  if (session && (single || (session.areaId && session.minutes !== 15)))
+    throw new AppError('validation');
   const [selection, settings] = await Promise.all([
-    prepareInterviewPractice(ctx, project),
+    prepareInterviewPractice(ctx, project, session?.round === 'hr'),
     readInterviewSettings(ctx),
   ]);
   const { role, checklist, record, routeAreas } = selection;
-  const single = options.quick || options.skillId !== undefined;
+  if (session?.areaId && !role.skills.some((area) => area.areaId === session.areaId))
+    throw new AppError('not_found');
   const topics =
     options.skillId !== undefined
       ? [chooseInterviewPracticeTopic(selection, options.skillId)]
       : planInterviewTopics(
           role,
           checklist,
-          single ? 1 : settings.mainQuestionCount,
+          single ? 1 : session ? sessionCount(session, settings) : settings.mainQuestionCount,
           parseInt(id.slice(0, 8), 16),
           {
+            session,
             memory: record,
             routeAreas,
             routeOnly: single && checklist.length > 0,
@@ -109,6 +135,7 @@ export async function startInterview(
   const state = advanceInterview(
     {
       ...createInterviewState(role, topics, single ? 0 : settings.maxFollowUps),
+      ...(session && { session }),
       ...(single ? { guidedPractice: true as const } : {}),
     },
     {
@@ -224,7 +251,11 @@ export async function skipInterviewQuestion(
     if (row.state.turns[seq - 1]?.skipped) return;
     if (row.status !== 'awaiting_answer' || row.state.turns.at(-1)?.seq !== seq)
       throw new AppError('conflict');
-    await persistTransition(tx, row, advanceInterview(row.state, { type: 'skip' }));
+    await persistTransition(
+      tx,
+      row,
+      advanceInterview(row.state, { type: 'skip', skippedAt: new Date().toISOString() }),
+    );
   });
 }
 
@@ -321,8 +352,19 @@ export async function interviewView(ctx: ServiceContext, projectId: string, id: 
       hintLevel,
     }),
   );
-  const hintLevel = row.state.turns.at(-1)?.hintLevel;
+  const latest = row.state.turns.at(-1);
+  const hintLevel = latest?.hintLevel;
+  const timed = row.state.session?.minutes !== undefined;
+  const remainingTopicsCount =
+    timed && row.endedAt
+      ? row.state.plan.length - new Set(row.state.turns.map((turn) => turn.mainIndex)).size
+      : 0;
   return {
+    session: row.state.session,
+    asOfMs: timed ? Date.now() : undefined,
+    remainingMs: timed ? Math.max(0, remainingTime(row.state)) : undefined,
+    presentedAt: timed && row.status === 'awaiting_answer' ? latest?.presentedAt : undefined,
+    remainingTopicsCount,
     guidedPractice: row.state.guidedPractice,
     assistedPractice: turns.some((turn) => turn.answer !== null && turn.hintLevel),
     practiceGuide:

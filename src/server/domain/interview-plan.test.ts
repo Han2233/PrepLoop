@@ -259,3 +259,67 @@ it('prefers a second angle that adds JD text over one contained in an earlier qu
     expect(plan.map((topic) => topic.focus)).toContain('联系候补人员');
   }
 });
+
+it('chooses fresh core duties, reserves a pinned topic, and keeps HR evidence separate', async () => {
+  const role = await loadRoleConfig('backend');
+  const parts = ['A', 'B', 'C', 'D', 'E', 'F'];
+  const pool = parts.map((skillId) => ({ skillId, title: skillId }));
+  const scoped = { ...role, skills: [{ areaId: 'one', title: '专项', topics: pool }] };
+  const route = pool.map(({ skillId }) => ({
+    skillId,
+    skillTitle: skillId,
+    priority: 'high' as const,
+    duty: skillId === 'D' ? 'A' : skillId,
+    core: !['E', 'F'].includes(skillId),
+    personal: skillId === 'F',
+    routeExercise: '怎样核对这项任务的结果？',
+  }));
+  const memory = new Map([
+    ['A', { sessions: 1, latest: 1, status: 'demonstrated' as const, questions: ['做过的判断？'] }],
+  ]);
+  const plan = planInterviewTopics(scoped, route, 3, 0, {
+    memory,
+    session: { round: 'combined', minutes: 30 },
+  });
+  expect(new Set(plan.map((t) => t.focus))).toEqual(new Set(['B', 'C', 'F']));
+  expect(plan.at(-1)?.practice?.personalSkillId).toBe('F');
+  const hr = planInterviewTopics(scoped, route, 3, 0, { session: { round: 'hr', minutes: 15 } });
+  expect(hr.map((t) => t.angle)).toEqual(['motivation', 'collaboration', 'adaptation']);
+  expect(
+    hr.every((t) => t.contextSkillId && !t.skillIds.length && !t.practice?.routeExercise),
+  ).toBe(true);
+  const long = planInterviewTopics(scoped, route, 12, 0, {
+    memory,
+    session: { round: 'professional', minutes: 60 },
+  });
+  expect(long).toHaveLength(6);
+  expect(long.find((t) => t.focus === 'C')?.practice?.recentQuestions).toContain('做过的判断？');
+  expect(long.find((t) => t.focus === 'D')?.practice?.recentQuestions).toContain('做过的判断？');
+});
+
+it('keeps a specialty inside its selected area and automatically rotates equally useful areas', async () => {
+  const bank = await loadRoleConfig('ai_app');
+  const role = {
+    ...bank,
+    skills: ['first', 'next'].map((areaId) => ({
+      areaId,
+      title: areaId,
+      topics: [1, 2, 3].map((i) => ({ skillId: areaId + i, title: areaId + i })),
+    })),
+  };
+  const memory = new Map([
+    ['first1', { sessions: 1, latest: 1, status: 'unverified' as const, questions: [] }],
+  ]);
+  const session = { round: 'manager' as const, minutes: 15 as const };
+  const automatic = planInterviewTopics(role, [], 3, 0, { session, memory });
+  expect(automatic.every((t) => t.focus.startsWith('next'))).toBe(true);
+  expect(automatic.map((t) => t.angle)).toEqual(['ownership', 'outcome', 'tradeoff']);
+  const manual = planInterviewTopics(role, [], 3, 0, {
+    session: { ...session, areaId: 'first' },
+    memory,
+  });
+  expect(manual.every((t) => t.focus.startsWith('first'))).toBe(true);
+  expect(
+    planInterviewTopics(role, [], 3, 0, { session: { ...session, areaId: 'unknown' } }),
+  ).toEqual([]);
+});

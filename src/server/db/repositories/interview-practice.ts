@@ -1,6 +1,6 @@
 import { and, desc, eq, inArray, isNotNull, isNull, ne, or, sql } from 'drizzle-orm';
 import type { ServiceContext } from '../../services/context';
-import { interviews, personalMaterialItems, personalMaterials } from '../schema';
+import { interviews, personalMaterialItems, personalMaterials, qaItems } from '../schema';
 
 export async function recentMockInterviews({ db, ownerId }: ServiceContext, projectId: string) {
   return db
@@ -74,4 +74,26 @@ export async function activeInterviewMaterialItems(
         ne(personalMaterialItems.kind, 'recollection'),
       ),
     );
+}
+
+export async function routeAnswerIds(
+  { db, ownerId }: ServiceContext,
+  projectId: string,
+  version: string,
+) {
+  const rows = await db
+    .select({ ids: qaItems.answerUtteranceIds })
+    .from(qaItems)
+    .innerJoin(
+      interviews,
+      and(eq(interviews.id, qaItems.interviewId), eq(interviews.ownerId, ownerId)),
+    )
+    .where(
+      and(
+        eq(qaItems.ownerId, ownerId),
+        eq(interviews.projectId, projectId),
+        sql`${interviews.state}->>'roleVersion' = ${version}`,
+      ),
+    );
+  return new Set(rows.flatMap((row) => row.ids));
 }

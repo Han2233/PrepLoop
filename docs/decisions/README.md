@@ -54,3 +54,4 @@
 | [0032](0032-project-practice-scope.md) | 按项目路线和资料版本决定练习范围 | 已接受实施，待个人试用 |
 | [0033](0033-interview-coverage-and-review.md) | 按岗位职责安排主问题，按实际问答复核结论 | 已实施，待个人试用 |
 | [0034](0034-progressive-preparation.md) | 按岗位职责分批发布面试准备内容 | 已实施，待个人试用 |
+| [0035](0035-interview-sessions.md) | 按面试类型组织问答，依据实际作答记录进度 | 已实施，待个人试用 |

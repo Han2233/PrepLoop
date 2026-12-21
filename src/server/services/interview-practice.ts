@@ -3,6 +3,7 @@ import { plannerPrompt } from '../agents/planner/prompts';
 import {
   activeInterviewMaterialItems,
   recentMockInterviews,
+  routeAnswerIds,
 } from '../db/repositories/interview-practice';
 import { readPrepChecklist } from '../db/repositories/prep-checklists';
 import { readProject } from '../db/repositories/projects';
@@ -45,7 +46,9 @@ export function interviewRouteRole(
     ...role,
     skills: route
       .map((area, index) => ({
-        areaId: 'practice' + (index + 1),
+        areaId: area.skills[0]?.skillId.includes('.personal.')
+          ? 'personal'
+          : 'practice' + (index + 1),
         title: area.title,
         topics: area.skills.filter((skill) => eligible.has(skill.skillId)),
       }))
@@ -72,7 +75,7 @@ export async function interviewPool(ctx: ServiceContext, project: Project) {
   return { role, selected, skills, eligibleCount: new Set(skills.map((s) => s.skillId)).size };
 }
 
-export async function prepareInterviewPractice(ctx: ServiceContext, project: Project) {
+export async function prepareInterviewPractice(ctx: ServiceContext, project: Project, hr = false) {
   const { role, selected, skills, eligibleCount } = await interviewPool(ctx, project);
   const basis =
     project.currentResumeId && project.currentJdId
@@ -85,7 +88,13 @@ export async function prepareInterviewPractice(ctx: ServiceContext, project: Pro
         }
       : null;
 
-  const [history, observations, list] = await Promise.all([
+  const snapshot = project.intakeSnapshot ? snapshotSchema.parse(project.intakeSnapshot) : null;
+  const catalogIds = new Set(
+    snapshot?.plan.areas.flatMap((area) =>
+      area.topics.flatMap((topic) => (topic.catalogSkill ? [topic.catalogSkill] : [])),
+    ),
+  );
+  const [history, observations, list, currentEvidence] = await Promise.all([
     recentMockInterviews(ctx, project.id),
     readSkillObservations(
       ctx,
@@ -93,19 +102,24 @@ export async function prepareInterviewPractice(ctx: ServiceContext, project: Pro
       skills.map((skill) => skill.skillId),
     ),
     basis ? readPrepChecklist(ctx, project.id, { current: basis }) : null,
+    !hr && catalogIds.size ? routeAnswerIds(ctx, project.id, role.version) : new Set<string>(),
   ]);
   const record = new Map<string, InterviewPracticeRecord>();
   for (const { state, endedAt } of history) {
+    if ((state.session?.round === 'hr') !== hr) continue;
     const counted = new Set<string>();
     for (const turn of state.turns) {
       if (!turn.answer || turn.hintLevel || turn.followUpIndex !== 0) continue;
       const topic = state.plan[turn.mainIndex];
       if (!topic) continue;
-      const skillIds = topic.practice?.personalSkillId
-        ? [topic.practice.personalSkillId]
-        : topic.skillIds;
+      const skillIds = topic.contextSkillId
+        ? [topic.contextSkillId]
+        : topic.practice?.personalSkillId
+          ? [topic.practice.personalSkillId]
+          : topic.skillIds;
       for (const skillId of skillIds) {
-        if (counted.has(skillId)) continue;
+        if (counted.has(skillId) || (state.roleVersion !== role.version && catalogIds.has(skillId)))
+          continue;
         counted.add(skillId);
         const previous = record.get(skillId);
         record.set(skillId, {
@@ -117,8 +131,14 @@ export async function prepareInterviewPractice(ctx: ServiceContext, project: Pro
       }
     }
   }
-  for (const skill of skills) {
-    const evidence = observations.filter((entry) => skill.skillId === entry.skillId);
+  for (const skill of hr ? [] : skills) {
+    const evidence = observations.filter(
+      (entry) =>
+        skill.skillId === entry.skillId &&
+        (!catalogIds.has(skill.skillId) ||
+          !entry.answerEvidence ||
+          currentEvidence.has(entry.answerEvidence.utteranceId)),
+    );
     if (!evidence.length) continue;
     const { progress, basis: source } = skillStateBasis(evidence);
     const lesson = evidence.findLast(
@@ -133,7 +153,6 @@ export async function prepareInterviewPractice(ctx: ServiceContext, project: Pro
     });
   }
 
-  const snapshot = project.intakeSnapshot ? snapshotSchema.parse(project.intakeSnapshot) : null;
   const areas = snapshot
     ? projectCurriculum(snapshot.plan, snapshot.bank, project.id, selected).areas
     : selected.length
@@ -149,8 +168,18 @@ export async function prepareInterviewPractice(ctx: ServiceContext, project: Pro
         readyQuestions.set(topic.skillId, { question: topic.exercise, call: topic.readyCall });
     }
   }
+  const sections = snapshot?.sections?.items ?? [];
+  const core = new Set(
+    sections.filter((item) => item.priority === 'core').flatMap((item) => item.duties),
+  );
+  const linked = new Set(
+    sections.filter((item) => item.resumeQuote).flatMap((item) => item.duties),
+  );
   const route = areas.flatMap((area) =>
     area.topics.map((topic, index) => ({
+      ...('duty' in topic &&
+        topic.duty &&
+        sections.length && { core: core.has(topic.duty), resumeLinked: linked.has(topic.duty) }),
       skillId: topic.skillId,
       skillTitle: topic.title,
       ...(area.areaId === 'personal'
@@ -175,6 +204,8 @@ export async function prepareInterviewPractice(ctx: ServiceContext, project: Pro
       return {
         ...item,
         priority: prepared?.priority ?? item.priority,
+        resumeLinked:
+          item.resumeLinked || prepared?.evidence.some((span) => span.source === 'resume'),
         jobSpan: source && { charStart: source.charStart, charEnd: source.charEnd },
       };
     }),

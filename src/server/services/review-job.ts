@@ -13,7 +13,6 @@ import {
   saveReviewItem,
 } from '../db/repositories/reviews';
 import { findings, learningTasks, qaItems, reviews, skillObservations } from '../db/schema';
-import { filledSkills } from '../domain/review-actions';
 import { buildDemonstratedObservation, locateAnswerEvidence } from '../domain/skill-status';
 import { JobFailure } from '../jobs/types';
 import type { JobHandler } from '../jobs/worker';
@@ -24,6 +23,13 @@ import { reviewKey, reviewPayload } from './reviews';
 
 type Archive = NonNullable<Awaited<ReturnType<typeof readReviewArchive>>>;
 type Item = Archive['items'][number];
+
+function reviewUsesInterviewContext(archive: Archive, item: Item) {
+  if (archive.kind !== 'mock' && archive.kind !== 'retake') return false;
+  const { turns, plan } = archive.interview.state;
+  const turn = turns.find((t) => t.seq === item.seq);
+  return turn !== undefined && !!plan[turn.mainIndex]?.contextSkillId && item.skillIds.length === 0;
+}
 
 function relatedSpeech(archive: Archive, item: Item): ReviewInput['utterances'] {
   const mainId = item.parentQaItemId ?? item.id;
@@ -78,15 +84,17 @@ async function publishReview({ db, ownerId }: ServiceContext, reviewId: string, 
     const { finding, verdict, nextAction } = row;
     if (!finding || (verdict !== 'keep' && verdict !== 'revise')) continue;
     const qa = archive.items.find((q) => q.id === row.qaItemId)!;
+    const turn =
+      archive.kind === 'mock' || archive.kind === 'retake'
+        ? archive.interview.state.turns.find((t) => t.seq === qa.seq)
+        : undefined;
+    if (turn?.hintLevel || reviewUsesInterviewContext(archive, qa)) continue;
     const span = finding.evidence.find((e) => qa.answerUtteranceIds.includes(e.utteranceId));
     const utterance = archive.speech.find((u) => u.id === span?.utteranceId);
     if (!span || !utterance) throw new Error('Missing target answer evidence.');
     const { revisionId, utteranceId, charStart, charEnd, quote } = span;
     const evidence = { revisionId, utteranceId, charStart, charEnd, quote };
-    const stamp =
-      archive.kind === 'mock' || archive.kind === 'retake'
-        ? archive.interview.state.turns.find((t) => t.seq === qa.seq)?.answeredAt
-        : null;
+    const stamp = turn?.answeredAt;
     const common = {
       ownerId,
       projectId,
@@ -160,20 +168,38 @@ async function resolveRetakeTasks(
   for (const qa of archive.items) {
     const original = qa.retakeOfQaItemId;
     if (!original) continue;
-    const filled = filledSkills(
-      verified.flatMap((row) =>
-        row.qaItemId === qa.id && row.finding && row.verdict
-          ? [
-              {
-                skillId: row.finding.skillId,
-                verdict: row.verdict,
-                issueType: row.finding.issueType,
-              },
-            ]
-          : [],
-      ),
+    const current = verified.flatMap((row) => {
+      const finding = row.finding;
+      if (!finding?.criterionId || row.qaItemId !== qa.id || !row.verdict) return [];
+      if (row.verdict !== 'keep' && row.verdict !== 'revise') return [];
+      const hasAnswerQuote = finding.evidence.some(
+        ({ revisionId, utteranceId, charStart, charEnd, quote }) =>
+          qa.answerUtteranceIds.includes(utteranceId) &&
+          archive.speech.some(
+            (utterance) =>
+              utterance.id === utteranceId &&
+              locateAnswerEvidence(utterance, {
+                revisionId,
+                utteranceId,
+                charStart,
+                charEnd,
+                quote,
+              }),
+          ),
+      );
+      return hasAnswerQuote ? [finding] : [];
+    });
+    const accepted = current.filter(
+      (f) =>
+        f.issueType === null &&
+        !current.some(
+          (other) =>
+            other.skillId === f.skillId &&
+            other.criterionId === f.criterionId &&
+            other.issueType !== null,
+        ),
     );
-    if (!filled.size) continue;
+    if (!accepted.length) continue;
     const sameQuestion = db
       .select({ id: qaItems.id })
       .from(qaItems)
@@ -183,8 +209,8 @@ async function resolveRetakeTasks(
           or(eq(qaItems.id, original), eq(qaItems.retakeOfQaItemId, original)),
         ),
       );
-    const origins = db
-      .select({ id: findings.id })
+    const origins = await db
+      .select({ id: findings.id, finding: findings.finding })
       .from(findings)
       .where(
         and(
@@ -192,8 +218,20 @@ async function resolveRetakeTasks(
           eq(findings.stage, 'verified'),
           ne(findings.reviewId, reviewId),
           inArray(findings.qaItemId, sameQuestion),
+          inArray(findings.verdict, ['keep', 'revise']),
         ),
       );
+    const matched = origins
+      .filter(
+        ({ finding }) =>
+          finding?.issueType &&
+          accepted.some(
+            (after) =>
+              after.skillId === finding.skillId && after.criterionId === finding.criterionId,
+          ),
+      )
+      .map(({ id }) => id);
+    if (!matched.length) continue;
     await db
       .update(learningTasks)
       .set({ status: 'resolved', resolvedByReviewId: reviewId, resolvedAt: new Date() })
@@ -203,8 +241,7 @@ async function resolveRetakeTasks(
           eq(learningTasks.projectId, archive.interview.projectId),
           eq(learningTasks.origin, 'finding'),
           eq(learningTasks.status, 'pending'),
-          inArray(learningTasks.skillId, [...filled]),
-          inArray(learningTasks.originFindingId, origins),
+          inArray(learningTasks.originFindingId, matched),
         ),
       );
   }
@@ -290,17 +327,43 @@ export function createReviewHandler(generate?: typeof generateStructured): JobHa
     const pending = archive.items.filter((item) => !reviewed.has(item.id));
     const reviewItem = async (item: Item) => {
       signal.throwIfAborted();
+      const contextual = reviewUsesInterviewContext(archive, item);
+      const responseSkill = role.roleId + '.interview.response';
+      const responseRole = contextual
+        ? {
+            ...role,
+            skills: [
+              {
+                areaId: 'interview',
+                title: '面试沟通',
+                topics: [{ skillId: responseSkill, title: '面试回答' }],
+              },
+            ],
+            criteria: [
+              {
+                skillId: responseSkill,
+                criterionId: responseSkill + '.relevance',
+                description: '回答紧扣本题，说明自己的动机、选择或行动。',
+              },
+              {
+                skillId: responseSkill,
+                criterionId: responseSkill + '.specificity',
+                description: '用本轮原话说明具体理由或个人贡献，区分自己的行动与团队结果。',
+              },
+            ],
+          }
+        : role;
       const input: ReviewInput = {
         revisionId,
         qaItemId: item.id,
         roleId,
         roleConfigVersion,
         rubricVersion,
-        resume: resume ? { id: resume.id, text: resume.text } : null,
-        jobDescription: jd ? { id: jd.id, text: jd.text } : null,
-        skillIds: item.skillIds,
+        resume: !contextual && resume ? { id: resume.id, text: resume.text } : null,
+        jobDescription: !contextual && jd ? { id: jd.id, text: jd.text } : null,
+        skillIds: contextual ? [responseSkill] : item.skillIds,
         followUpIndex: archive.interview.state.retake?.followUpIndex ?? item.followUpIndex,
-        supplements: archive.interview.state.retake?.supplements,
+        supplements: contextual ? undefined : archive.interview.state.retake?.supplements,
         originalContext: archive.interview.state.retake?.context,
         questionUtteranceIds: item.questionUtteranceIds,
         answerUtteranceIds: item.answerUtteranceIds,
@@ -308,22 +371,28 @@ export function createReviewHandler(generate?: typeof generateStructured): JobHa
       };
       return runReview(
         input,
-        role,
-        cards,
+        responseRole,
+        contextual ? [] : cards,
         { ...ctx, related: { type: 'review', id: report.id } },
         signal,
         generate,
-      ).catch((error: unknown) => {
-        if (error instanceof ModelCallError) {
-          const retryable =
-            error.code !== 'provider_error' ||
-            error.httpStatus === null ||
-            error.httpStatus === 429 ||
-            error.httpStatus >= 500;
-          throw new JobFailure('review_' + error.code, retryable);
-        }
-        throw error;
-      });
+      )
+        .then((result) =>
+          contextual && result.status === 'reviewed'
+            ? { ...result, verified: result.verified.map((f) => ({ ...f, nextAction: null })) }
+            : result,
+        )
+        .catch((error: unknown) => {
+          if (error instanceof ModelCallError) {
+            const retryable =
+              error.code !== 'provider_error' ||
+              error.httpStatus === null ||
+              error.httpStatus === 429 ||
+              error.httpStatus >= 500;
+            throw new JobFailure('review_' + error.code, retryable);
+          }
+          throw error;
+        });
     };
     for (let offset = 0; offset < pending.length; offset += reviewConcurrency) {
       const batch = pending.slice(offset, offset + reviewConcurrency);

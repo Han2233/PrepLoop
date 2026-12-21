@@ -9,7 +9,7 @@ import { EmptyState } from '@/components/common/page-state';
 import { StartLesson } from '@/components/lessons/start-lesson';
 import { ProjectDate } from '@/components/projects/document-meta';
 import { AnswerQuote } from '@/components/skills/answer-quote';
-import { RouteProgressRing } from '@/components/skills/route-progress';
+import { CoreDutyRing, RouteProgressRing } from '@/components/skills/route-progress';
 import { SkillArea } from '@/components/skills/skill-area';
 import { SkillStatusBadge } from '@/components/skills/skill-status-badge';
 import { Button } from '@/components/ui/button';
@@ -197,10 +197,14 @@ export default async function SkillMapPage({
             </p>
           </div>
           <div className="w-full max-w-md min-w-0 lg:justify-self-end">
-            <RouteProgressRing
-              completedLessons={view.completedLessons}
-              statuses={routeTopics.map((t) => t.status)}
-            />
+            {view.duties ? (
+              <CoreDutyRing duties={view.duties} />
+            ) : (
+              <RouteProgressRing
+                completedLessons={view.completedLessons}
+                statuses={routeTopics.map((t) => t.status)}
+              />
+            )}
           </div>
         </Card>
       )}

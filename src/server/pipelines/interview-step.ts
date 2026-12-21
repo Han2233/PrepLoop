@@ -6,6 +6,7 @@ import type { CallContext } from '../ai/call-record';
 import type { RoleConfig } from '../content/role-config';
 import {
   advanceInterview,
+  shouldSkipProbe,
   type InterviewCall,
   type InterviewState,
   type InterviewTopic,
@@ -52,12 +53,15 @@ export async function runInterviewStep(
   if (state.status === 'asking' && state.followUpIndex > 0)
     return advanceInterview(state, { type: 'present_follow_up' });
   // Once the limit is reached a provider outage cannot delay switching or finishing.
-  if (state.status === 'deciding' && state.followUpIndex >= state.maxFollowUps)
+  if (state.status === 'deciding' && shouldSkipProbe(state))
     return advanceInterview(state, { type: 'apply_limit' });
   const topic = state.plan[state.mainIndex]!;
-  const targeted = !!(topic.practice?.routeExercise || topic.practice?.personalSkillId);
+  const hr = state.session?.round === 'hr';
+  const targeted = hr || !!(topic.practice?.routeExercise || topic.practice?.personalSkillId);
   const materials: InterviewMaterials = {
     roleName: role.name,
+    ...(state.session &&
+      topic.angle && { session: { round: state.session.round, angle: topic.angle } }),
     focus: topic.focus,
     ...(topic.practice &&
       (state.status === 'asking' || targeted) && {
@@ -87,15 +91,18 @@ export async function runInterviewStep(
           .filter((t) => !t.deprecated && t.skillIds.some((id) => topic.skillIds.includes(id)))
           .slice(0, 3)
           .map(({ questionTemplateId, prompt }) => ({ questionTemplateId, prompt })),
-    rules: targeted
-      ? [
-          {
-            when: '回答缺少关键依据或适用条件',
-            ask: '围绕本题练习目标和刚才的回答，请候选人解释一个会改变判断的条件。',
-          },
-        ]
-      : role.followUpPolicy.rules,
-    ...(hints?.length &&
+    rules: hr
+      ? []
+      : targeted
+        ? [
+            {
+              when: '回答缺少关键依据或适用条件',
+              ask: '围绕本题练习目标和刚才的回答，请候选人解释一个会改变判断的条件。',
+            },
+          ]
+        : role.followUpPolicy.rules,
+    ...(!hr &&
+      hints?.length &&
       state.status === 'asking' && { personalAngles: hints.map((h) => h.focus) }),
   };
   if (state.status === 'asking') {
@@ -106,7 +113,23 @@ export async function runInterviewStep(
       call: callRef(result),
     });
   }
-  const result = await decideFollowUp(materials, ctx, signal, generate);
+  // A short spoken question may omit facts and tasks from the private exercise.
+  // The listener can only be asked to clarify what has actually been said.
+  const exchange = materials.history.filter((t) => t.mainIndex === state.mainIndex);
+  const visible: InterviewMaterials = state.session
+    ? {
+        roleName: materials.roleName,
+        session: materials.session,
+        focus: exchange[0]!.question,
+        round: materials.round,
+        history: exchange,
+        criteria: [],
+        templates: [],
+        rules: [],
+        documents: { resume: '', job_description: '' },
+      }
+    : materials;
+  const result = await decideFollowUp(visible, ctx, signal, generate);
   return advanceInterview(state, {
     type: 'decision',
     proposal: result.output,

@@ -1,3 +1,4 @@
+import type { SessionOptions } from '../../lib/interview-session';
 import type { InterviewSettings } from '../../lib/interviews';
 import type { PrepItem } from '../../lib/prep-checklist';
 import type { IssueType, SkillProgress } from '../../lib/review-status';
@@ -20,6 +21,8 @@ export type RouteItem = Pick<PrepItem, 'skillId' | 'skillTitle' | 'priority'> & 
   routeExercise?: string;
   personal?: boolean;
   duty?: string;
+  core?: boolean;
+  resumeLinked?: boolean;
   jobSpan?: JobSpan;
 };
 type Skill = RoleConfig['skills'][number]['topics'][number];
@@ -52,6 +55,46 @@ export function practiceTopic(
   };
 }
 
+type Angle = NonNullable<InterviewTopic['angle']>;
+const perspectives: Record<SessionOptions['round'], Angle[]> = {
+  hr: ['motivation', 'collaboration', 'adaptation', 'expectations', 'reflection', 'experience'],
+  manager: ['ownership', 'outcome', 'tradeoff', 'collaboration', 'scenario', 'reflection'],
+  professional: ['practice', 'diagnosis', 'scenario', 'tradeoff', 'experience', 'outcome'],
+  combined: [
+    'experience',
+    'practice',
+    'scenario',
+    'ownership',
+    'diagnosis',
+    'tradeoff',
+    'reflection',
+  ],
+};
+
+function withPerspective(topic: InterviewTopic, session: SessionOptions, index: number) {
+  const angles = perspectives[session.round];
+  const angle = angles[index % angles.length]!;
+  if (session.round !== 'hr') return { ...topic, angle };
+  // A job task can ground a conversation without being the skill assessed.
+  return {
+    focus: topic.focus,
+    angle,
+    skillIds: [],
+    contextSkillId: topic.skillIds[0] ?? topic.practice?.personalSkillId,
+    practice: {
+      approach: 'baseline' as const,
+      recentQuestions: topic.practice?.recentQuestions ?? [],
+    },
+  };
+}
+
+interface PlanOptions {
+  memory?: Map<string, InterviewPracticeRecord>;
+  routeAreas?: Map<string, string>;
+  routeOnly?: boolean;
+  session?: SessionOptions;
+}
+
 export function planInterviewTopics(
   role: RoleConfig,
   checklist: readonly RouteItem[],
@@ -61,7 +104,8 @@ export function planInterviewTopics(
     memory = new Map<string, InterviewPracticeRecord>(),
     routeAreas = new Map<string, string>(),
     routeOnly = false,
-  } = {},
+    session,
+  }: PlanOptions = {},
 ): InterviewTopic[] {
   const priority = { high: 0, medium: 1, low: 2 };
   const route = new Map(checklist.map((item) => [item.skillId, item]));
@@ -75,7 +119,21 @@ export function planInterviewTopics(
         record: memory.get(skill.skillId),
       })),
   );
-  const pool = routeOnly ? candidates.filter(({ planned }) => planned) : candidates;
+  let pool = routeOnly ? candidates.filter(({ planned }) => planned) : candidates;
+  if (session?.minutes === 15) {
+    const areas = [...new Set(pool.map((c) => c.area))].map((area) => {
+      const items = pool.filter((c) => c.area === area);
+      return {
+        area,
+        capacity: Math.min(count, items.length),
+        fresh: items.filter((c) => !c.record?.sessions && c.planned?.core !== false).length,
+        attempts: items.reduce((n, c) => n + (c.record?.sessions ?? 0), 0),
+      };
+    });
+    areas.sort((a, b) => b.capacity - a.capacity || a.attempts - b.attempts || b.fresh - a.fresh);
+    const selected = session.areaId ?? areas[0]?.area;
+    pool = pool.filter((c) => c.area === selected);
+  }
   const remaining = pool.filter(
     ({ skill }, index, all) =>
       all.findIndex((candidate) => candidate.skill.skillId === skill.skillId) === index,
@@ -113,6 +171,26 @@ export function planInterviewTopics(
       // A practiced route area still deserves a slot before unrelated bank topics.
       uncoveredRouteArea: !!candidate.planned && !areaCount.has(candidate.area),
     }));
+    const reservePersonal =
+      session &&
+      session.round !== 'hr' &&
+      count >= 3 &&
+      plan.length === count - 1 &&
+      !plan.some((t) => t.practice?.personalSkillId);
+    function rank(item: (typeof ranked)[number]) {
+      if (!session) return 0;
+      const { planned, record } = item;
+      if (reservePersonal && planned?.personal && !record?.sessions) return -1;
+      if (planned?.personal) return record?.sessions ? 6 : 3;
+      const duty = planned?.duty;
+      const used = duty ? dutyCount.has(duty) : false;
+      const prior = duty ? dutyHistory.get(duty) : record?.sessions;
+      if (planned?.core === false) return 5;
+      if (!used && !prior) return 0;
+      if (!used && record?.status === 'gap_found') return 1;
+      if (record?.sessions) return used ? 8 : 7;
+      return used ? 4 : 2;
+    }
     ranked.sort((a, b) => {
       const dutyCoverage =
         (dutyCount.get(a.planned?.duty ?? '') ?? 0) - (dutyCount.get(b.planned?.duty ?? '') ?? 0);
@@ -132,8 +210,12 @@ export function planInterviewTopics(
       const offset = (index: number) =>
         (index + remaining.length - (seed % remaining.length)) % remaining.length;
       return (
+        rank(a) - rank(b) ||
         dutyCoverage ||
         dutyFrequency ||
+        (session && (session.round === 'hr' || session.round === 'manager' || !plan.length)
+          ? Number(!!b.planned?.resumeLinked) - Number(!!a.planned?.resumeLinked)
+          : 0) ||
         b.requirementPriority - a.requirementPriority ||
         routeCoverage ||
         coverage ||
@@ -151,17 +233,30 @@ export function planInterviewTopics(
     if (pick.planned?.jobSpan) usedSpans.push(pick.planned.jobSpan);
     const duty = pick.planned?.duty;
     if (duty) dutyCount.set(duty, (dutyCount.get(duty) ?? 0) + 1);
-    plan.push(
-      practiceTopic(
-        {
-          ...pick.skill,
-          title: pick.planned?.skillTitle ?? pick.skill.title,
-          routeExercise: pick.planned?.routeExercise,
-        },
-        pick.record,
-        pick.planned?.personal,
-      ),
+    const topic = practiceTopic(
+      {
+        ...pick.skill,
+        title: pick.planned?.skillTitle ?? pick.skill.title,
+        routeExercise: pick.planned?.routeExercise,
+      },
+      pick.record,
+      pick.planned?.personal,
     );
+    if (session && topic.practice) {
+      // Near-neighbour duties can share a case even when their rubric IDs differ.
+      const earlier = pool
+        .filter((c) => (duty && c.planned?.duty === duty) || c.area === pick.area)
+        .sort(
+          (a, b) =>
+            Number(b.planned?.duty === duty) - Number(a.planned?.duty === duty) ||
+            (b.record?.latest ?? 0) - (a.record?.latest ?? 0),
+        )
+        .flatMap((c) => c.record?.questions ?? []);
+      topic.practice.recentQuestions = [
+        ...new Set([...topic.practice.recentQuestions, ...earlier]),
+      ].slice(0, 5);
+    }
+    plan.push(session ? withPerspective(topic, session, plan.length) : topic);
   }
   return plan;
 }
