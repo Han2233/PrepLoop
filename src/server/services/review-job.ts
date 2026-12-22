@@ -1,3 +1,4 @@
+import { materialForTurn } from '../domain/interview-material';
 import { and, eq, inArray, ne, or } from 'drizzle-orm';
 import { z } from 'zod';
 import { reviewPromptRefs } from '../agents/reviewer';
@@ -329,6 +330,11 @@ export function createReviewHandler(generate?: typeof generateStructured): JobHa
       signal.throwIfAborted();
       const contextual = reviewUsesInterviewContext(archive, item);
       const responseSkill = role.roleId + '.interview.response';
+      const interviewTurn =
+        archive.kind === 'mock' || archive.kind === 'retake'
+          ? archive.interview.state.turns.find((t) => t.seq === item.seq)
+          : undefined;
+      const scope = interviewTurn?.reviewScope;
       const responseRole = contextual
         ? {
             ...role,
@@ -352,7 +358,9 @@ export function createReviewHandler(generate?: typeof generateStructured): JobHa
               },
             ],
           }
-        : role;
+        : scope
+          ? { ...role, criteria: role.criteria.filter((c) => scope.includes(c.criterionId)) }
+          : role;
       const input: ReviewInput = {
         revisionId,
         qaItemId: item.id,
@@ -365,6 +373,7 @@ export function createReviewHandler(generate?: typeof generateStructured): JobHa
         followUpIndex: archive.interview.state.retake?.followUpIndex ?? item.followUpIndex,
         supplements: contextual ? undefined : archive.interview.state.retake?.supplements,
         originalContext: archive.interview.state.retake?.context,
+        questionMaterial: interviewTurn && materialForTurn(archive.interview.state, interviewTurn),
         questionUtteranceIds: item.questionUtteranceIds,
         answerUtteranceIds: item.answerUtteranceIds,
         utterances: relatedSpeech(archive, item),

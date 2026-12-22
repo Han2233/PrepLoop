@@ -163,6 +163,7 @@ export function planInterviewTopics(
     dutyHistory.set(planned.duty, (dutyHistory.get(planned.duty) ?? 0) + (record?.sessions ?? 0));
   }
   const plan: InterviewTopic[] = [];
+  const plannedAreas: string[] = [];
   while (plan.length < count && remaining.length) {
     const ranked = remaining.map((candidate, index) => ({
       ...candidate,
@@ -243,6 +244,8 @@ export function planInterviewTopics(
       pick.planned?.personal,
     );
     if (session && topic.practice) {
+      if (pick.record?.sessions) topic.practice.criterionRotation = pick.record.sessions;
+
       // Near-neighbour duties can share a case even when their rubric IDs differ.
       const earlier = pool
         .filter((c) => (duty && c.planned?.duty === duty) || c.area === pick.area)
@@ -257,8 +260,39 @@ export function planInterviewTopics(
       ].slice(0, 5);
     }
     plan.push(session ? withPerspective(topic, session, plan.length) : topic);
+    plannedAreas.push(pick.area);
   }
+  if (session && session.round !== 'hr' && (session.minutes ?? 0) >= 30)
+    return groupAdjacentTopics(plan, plannedAreas);
   return plan;
+}
+
+// Keep the opener and the exact topic sets at the first three, first six, and later
+// checkpoints. Reordering inside a block leaves room to carry a related case forward.
+function groupAdjacentTopics(plan: InterviewTopic[], areas: string[]) {
+  const order = plan.map((_, index) => index);
+  function switches(indices: number[]) {
+    return indices.slice(1).filter((index, i) => areas[index] !== areas[indices[i]!]).length;
+  }
+  for (let start = 0; start < order.length; start += 3) {
+    let best = order.slice();
+    const from = start || 1;
+    const end = Math.min(start + 3, order.length);
+    const permute = (indices: number[], position: number) => {
+      if (position >= end) {
+        if (switches(indices) < switches(best)) best = indices;
+        return;
+      }
+      for (let next = position; next < end; next++) {
+        const changed = indices.slice();
+        [changed[position], changed[next]] = [indices[next]!, indices[position]!];
+        permute(changed, position + 1);
+      }
+    };
+    permute(order, from);
+    order.splice(start, end - start, ...best.slice(start, end));
+  }
+  return order.map((index) => plan[index]!);
 }
 
 export function hasNewLesson(progress?: InterviewPracticeRecord) {

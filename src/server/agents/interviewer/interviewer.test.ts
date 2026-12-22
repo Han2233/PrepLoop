@@ -231,7 +231,9 @@ it('rejects unsupported personal assertions and recycled numerical cases in a se
   expect(accepts('假如有49人登记，只有38个位置，90分钟后要离开，你怎么办？')).toBe(false);
   expect(accepts('如果场地容纳38人、其中有一人需要协助，你会怎么安排？')).toBe(true);
   expect(accepts('你会先询问谁，然后怎么交付，又如何统计结果？')).toBe(false);
+  expect(accepts('经费只够选一项活动，你会保留哪项，并给出执行计划？')).toBe(false);
   expect(accepts('假如只能保留一个项目，你会选择哪一个？')).toBe(true);
+  expect(accepts('如果参与者同时来自三个班，你会怎么安排场地？')).toBe(true);
 });
 
 it('rejects unseen figures in a new session probe even when its quote exists', () => {
@@ -274,4 +276,105 @@ it('makes alternatives from the private material intelligible in the new questio
     true,
   );
   expect(accepts('三项记录请分别分类，并各给出处理步骤。')).toBe(false);
+});
+
+it('keeps a question after a skipped answer independent of that missing reply', () => {
+  const check = mainQuestionSchema({
+    ...materials,
+    session: { round: 'combined', angle: 'scenario' },
+    history: [...materials.history, { ...materials.history[0]!, answer: null }],
+  });
+  expect(
+    check.safeParse({
+      ...draft,
+      question: '你刚才说已经核对了结果，哪条记录能确认呢？',
+      basis: { source: 'answer', quote: materials.history[0]!.answer },
+    }).success,
+  ).toBe(false);
+  expect(
+    check.safeParse({
+      ...draft,
+      question: '假如交接后少了一条记录，你会先查哪里？',
+    }).success,
+  ).toBe(true);
+});
+
+it('asks for one answer when two clauses sound like separate assignments', () => {
+  const check = mainQuestionSchema({
+    ...materials,
+    session: { round: 'professional', angle: 'practice' },
+  });
+  const ok = (question: string) => check.safeParse({ ...draft, question }).success;
+  expect(ok('当时的主题是什么，你是怎么选择场地的？')).toBe(false);
+  expect(ok('你会优先查哪一侧、依据什么取舍？')).toBe(false);
+  expect(ok('你会先检查哪条记录并说明如何验证问题已经修复？')).toBe(false);
+  expect(ok('你会怎样记录并验证这批样品的来源？')).toBe(true);
+  expect(ok('你会先查哪些记录，再判断这是否需要重做？')).toBe(true);
+  expect(ok('这份安排里，哪一处还看不出谁负责、谁协助？')).toBe(true);
+  expect(ok('如果时间不够，你会先核实哪些订单？')).toBe(true);
+  const decide = followUpSchema({
+    ...materials,
+    session: { round: 'combined', angle: 'practice' },
+  });
+  const next = { decision: 'next_question', rationale: '已有依据', targetCriterionIds: [] };
+  expect(decide.safeParse({ ...next, continuationQuote: '分开读写' }).success).toBe(true);
+  expect(decide.safeParse({ ...next, continuationQuote: '我亲自处理' }).success).toBe(false);
+});
+
+it('keeps a retry within the spoken answer, even when the first probe tries two tasks', async () => {
+  const input: InterviewMaterials = {
+    ...materials,
+    session: { round: 'combined', angle: 'practice' },
+    criteria: [],
+  };
+  const fake = new FakeLLM({
+    'interview.follow_up': [
+      {
+        content: JSON.stringify({
+          ...follow,
+          targetCriterionIds: [],
+          question: '你当时负责哪一步？怎么跟同事确认的？',
+        }),
+      },
+      {
+        content: JSON.stringify({
+          decision: 'next_question',
+          rationale: '分工已清楚。',
+          targetCriterionIds: [],
+        }),
+      },
+    ],
+  });
+  const call = vi.spyOn(fake, 'complete');
+  const result = await decideFollowUp(
+    input,
+    { evalRunId: 'unit', recordCall: vi.fn() },
+    undefined,
+    createModelAdapter(fake, 'fake').generateStructured,
+  );
+  expect(result.output.decision).toBe('next_question');
+  expect(call.mock.calls[1]?.[0].system).toContain('不要生成下一题');
+  expect(call.mock.calls[1]?.[0].system).not.toContain('换一个考查同一能力的小场景');
+});
+it('can demonstrate the materials workflow offline without a fixed industry', async () => {
+  const input: InterviewMaterials = {
+    ...materials,
+    focus: '跟进场地布置',
+    materialOpportunity: true,
+    session: { round: 'combined', angle: 'practice' },
+  };
+  const { output } = await askMainQuestion(
+    input,
+    { evalRunId: 'unit', recordCall: vi.fn() },
+    undefined,
+    createModelAdapter(new FakeLLM(), 'fake').generateStructured,
+  );
+  expect(output.material).toContain(input.focus);
+  expect(output.question).not.toContain(output.material);
+  expect(
+    mainQuestionSchema({ ...input, materialOpportunity: false }).safeParse({
+      ...draft,
+      question: '看这份记录，哪项还没确认？',
+    }).success,
+  ).toBe(false);
 });

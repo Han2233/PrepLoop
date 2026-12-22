@@ -1,3 +1,8 @@
+import { InterviewMaterial } from '@/components/interviews/interview-material';
+import { ClosingQuestion } from '@/components/interviews/closing-question';
+import { finishInterviewClosing } from '@/app/(workspace)/interviews/closing-action';
+import { interviewClosingView } from '@/server/services/interview-closing';
+import { acknowledgeInterviewQuestion } from '@/app/(workspace)/interviews/presentation-action';
 import { InterviewTime } from '@/components/interviews/interview-time';
 import { PageHeader } from '@/components/common/page-header';
 import { comparisonPath } from '@/lib/answer-comparison';
@@ -43,11 +48,13 @@ export default async function InterviewPage({
   const view = await interviewView(ctx, projectId, id);
   if (!view) notFound();
   const { ended, turns } = view;
+  const closing = ended && view.session ? await interviewClosingView(ctx, projectId, id) : null;
   const refresh = ended && view.assistedPractice ? await routeRefreshStatus(ctx, projectId) : null;
   const current = turns.at(-1);
   const count = turns.filter((t) => t.answer !== null).length;
   // This question's exchange so far, without numbers: earlier turns of the same main question.
   const thread = current ? turns.filter((t) => t.mainIndex === current.mainIndex) : [];
+  const material = current?.material ?? thread[0]?.material;
   const exchanges = (list: typeof turns) =>
     list.map((t) => ({ question: t.question, answer: t.answer }));
   const [comparison] =
@@ -55,7 +62,13 @@ export default async function InterviewPage({
   const reviewFailed =
     view.reviewJob?.status === 'failed' || view.reviewJob?.status === 'cancelled';
   return (
-    <div className="mx-auto grid w-full max-w-[720px] gap-4">
+    <div
+      className={
+        material && !ended
+          ? 'mx-auto grid w-full max-w-5xl gap-4'
+          : 'mx-auto grid w-full max-w-[720px] gap-4'
+      }
+    >
       <PageHeader
         eyebrow={view.session && sessionLabel(view.session)}
         meta={
@@ -67,6 +80,11 @@ export default async function InterviewPage({
               remainingMs={view.remainingMs}
               presentedAt={view.presentedAt}
               asOfMs={view.asOfMs}
+              acknowledge={
+                current && view.presentationPending
+                  ? acknowledgeInterviewQuestion.bind(null, projectId, id, current.seq)
+                  : undefined
+              }
             />
           )
         }
@@ -151,6 +169,12 @@ export default async function InterviewPage({
               </Button>
             )}
           </Card>
+          {closing && (
+            <ClosingQuestion
+              exchange={closing.exchange}
+              save={finishInterviewClosing.bind(null, projectId, id)}
+            />
+          )}
           {turns.length > 0 && (
             <Card>
               <h2 className="text-title mb-2 font-semibold">本场问答</h2>
@@ -160,6 +184,7 @@ export default async function InterviewPage({
                     <p className="text-caption text-muted-foreground">
                       {questionLabel(t.mainIndex, t.followUpIndex)}
                     </p>
+                    {t.material && <InterviewMaterial text={t.material} />}
                     <h3 className="text-body font-semibold wrap-anywhere">{t.question}</h3>
                     <p className="text-body text-muted-foreground wrap-anywhere whitespace-pre-wrap">
                       {t.answer ?? (t.skipped ? '未作答 · 已跳过' : '未作答')}
@@ -192,6 +217,7 @@ export default async function InterviewPage({
               key={current.seq}
               target={{ projectId, interviewId: id, seq: current.seq }}
               question={current.question}
+              material={material}
               earlier={exchanges(thread.filter((t) => t.seq < current.seq))}
               settings={await getNarrationSettings(ctx)}
               settingsAction={updateNarrationSettings}
@@ -228,24 +254,35 @@ export default async function InterviewPage({
             />
           ) : (
             <>
-              <InterviewStage
-                earlier={exchanges(thread)}
-                phase="none"
-                status={
-                  view.failed
-                    ? '准备问题时遇到了问题'
-                    : count
-                      ? '面试官正在准备下一题'
-                      : '面试官正在准备问题'
+              <div
+                className={
+                  material
+                    ? 'grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]'
+                    : undefined
                 }
-              />
-              <Card aria-live="polite">
-                {view.failed ? (
+              >
+                {material && <InterviewMaterial text={material} />}
+                <InterviewStage
+                  earlier={exchanges(thread)}
+                  phase={view.failed ? 'none' : 'loading'}
+                  status={
+                    view.failed
+                      ? '暂时没能继续'
+                      : current?.answer
+                        ? '回答已保存 · 面试官正在准备下一题'
+                        : current?.skipped
+                          ? '已跳过 · 面试官正在准备下一题'
+                          : '面试官正在准备问题'
+                  }
+                />
+              </div>
+              {view.failed ? (
+                <Card aria-live="polite">
                   <JobProgress
                     status="failed"
-                    step="准备下一题"
+                    step="准备问题"
                     errorCode={view.jobError}
-                    reason="生成问题时遇到了问题，已提交的回答已保存。"
+                    reason={count ? '回答已保存，可以重试或结束面试。' : '可以重新生成这道题。'}
                     action={
                       <form action={retry.bind(null, projectId, id, view.version)}>
                         <SubmitButton size="sm" pendingLabel="正在重试…">
@@ -254,17 +291,13 @@ export default async function InterviewPage({
                       </form>
                     }
                   />
-                ) : (
-                  <>
-                    <JobProgress
-                      status={view.jobStatus === 'running' ? 'running' : 'queued'}
-                      step={count ? '回答已保存，面试官正在准备下一题' : '面试官正在准备问题'}
-                      waiting={<QueueNote jobId={view.jobId} />}
-                    />
-                    <RefreshWhilePending />
-                  </>
-                )}
-              </Card>
+                </Card>
+              ) : (
+                <>
+                  {view.jobStatus === 'queued' && <QueueNote jobId={view.jobId} />}
+                  <RefreshWhilePending interactive />
+                </>
+              )}
               <footer className="flex flex-wrap items-start justify-between gap-3">
                 <Button asChild variant="secondary" size="sm">
                   <Link href={'/projects/' + projectId}>稍后继续</Link>

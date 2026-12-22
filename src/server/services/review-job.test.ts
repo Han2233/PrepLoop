@@ -66,7 +66,7 @@ import {
   reviewJobType,
 } from './reviews';
 
-async function archive(db: AppDatabase) {
+async function archive(db: AppDatabase, material?: string) {
   const [owner, outsider] = await db
     .insert(users)
     .values(
@@ -103,6 +103,13 @@ async function archive(db: AppDatabase) {
   ]);
   const step = () => runNextJob(db, 'interview', steps);
   await step();
+  if (material) {
+    const active = await readInterview(ctx, projectId, interviewId);
+    await db
+      .update(interviews)
+      .set({ state: { ...active!.state, turns: [{ ...active!.state.turns[0]!, material }] } })
+      .where(eq(interviews.id, interviewId));
+  }
   const answers = [
     '我会先核对输入。我认为 EXPLAIN ANALYZE 不会实际执行查询。',
     '我会比较两个样本的结果。',
@@ -132,7 +139,11 @@ async function archive(db: AppDatabase) {
 databaseTest(
   'resumes a legacy review by question and atomically publishes traceable findings and actions once',
   async ({ db }) => {
-    const { ctx, other, source, first, follow, last, answers, resumeId, job } = await archive(db);
+    const material = '旧计划读取了全部数据。新计划读取了部分数据。';
+    const { ctx, other, source, first, follow, last, answers, resumeId, job } = await archive(
+      db,
+      material,
+    );
     const role = await loadRoleConfig('backend');
     const criterion = role.criteria.find(
       (c) => first.skillIds.includes(c.skillId) && !c.deprecated,
@@ -374,6 +385,8 @@ databaseTest(
       skillId: criterion.skillId,
     });
     const detail = await reviewDetail(ctx, source.projectId, reserved!.id);
+    expect(detail?.questions.map((q) => q.material)).toEqual([material, material, undefined]);
+    expect(detail?.speech.some((line) => line.text.includes(material))).toBe(false);
     expect(detail?.questions.map((q) => [q.main, q.followUp, q.answered])).toEqual([
       [1, 0, true],
       [1, 1, true],
@@ -511,7 +524,9 @@ databaseTest(
     const originalQuestion = detail!.speech.find(
       (s) => s.id === follow.questionUtteranceIds[0],
     )!.text;
-    expect(retake!.state.turns).toMatchObject([{ question: originalQuestion, call: null }]);
+    expect(retake!.state.turns).toMatchObject([
+      { question: originalQuestion, call: null, material },
+    ]);
     const target = { projectId, interviewId: attempt, seq: 1, clipId: randomUUID() };
     const wav = pcmWav(new Float32Array([0, 1, -1]), 16000);
     const uploaded = await uploadAnswerClip(

@@ -21,6 +21,7 @@ export interface ReportFinding {
   action: { type: 'learn' | 're_answer' | 'supply_facts' | 'clarify'; instruction: string } | null;
 }
 export interface ReportQuestion {
+  material?: string;
   supplements?: SupplementSource[];
   id: string;
   main: number;

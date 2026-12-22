@@ -168,3 +168,11 @@
 沿用 interviews.state 的 JSON。session 可选，保存 round、可选的 minutes 和专项 areaId。plan 可记录 angle 和仅供对话定位的 contextSkillId，后者不进入问答的专业 skillIds。限时问题用 presentedAt 到 answeredAt 或 skippedAt 的区间计算已用时间。由时间触发的换题和结束可记录 time_budget。没有这些字段的旧场次按原行为恢复。
 
 核心职责进度实时读取当前目录、独立回答和已核验的原话。重复职责只计一次，公共技能如果在新版题单中重新绑定，旧版问答不能使它通过。复测自动解除待办还需要核对同一道原题、同一 skillId 和 criterionId，且新回答在同一点没有仍未解决的问题。无需迁移。
+
+## 题目与反问（O8）
+
+沿用 `interviews.state`，新增字段均可选。题目中的 `publishedAt` 表示服务端发布时间，首次可见回执记录 `acknowledgedAt` 并修正 `presentedAt`，修正不超过 10 秒。旧记录沿用原计时。`decisionMs` 记录换题时已经用掉的处理时间。`prepared` 仅标记实际采用的预备题，未采用的结果只在任务内保存。
+
+主问题的 `material` 保留现场材料，追问通过 `parentSeq` 取回。专业问答的 `reviewScope` 固定可评价的要点，空数组表示未指定专业要点，缺失字段则兼容旧场次。原题复测复用材料和范围，复盘把材料作为 `questionMaterial` 单独传入，原话仍只能取自候选人发言。
+
+`closingLease` 防止多个页面同时生成反问回复，`closing` 保存一次跳过或已回答结果。反问不加入 `turns` 和归档转写，无需数据库迁移。

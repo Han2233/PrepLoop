@@ -63,6 +63,7 @@ const interviewRetryHints = new Map<string, string>([
     'question',
     '只问一项，换一个考查同一能力的小场景。候选人看不到练习材料，题面须给出所需数据和条件。最多 160 字。',
   ],
+  ['material', '仅在允许看材料时提供必要事实，题干提到材料时一定附上相应内容。材料须用短文本。'],
   ['basis', '个人经历依据只可逐字引用简历或候选人原话，否则改成假设并填 null。'],
   ['questionTemplateId', '仅逐字使用提供的模板才填对应 ID，独立出题则填 null。'],
   ['answerQuote', '只引用最后一次回答中的连续原话；无需追问时选择 next_question。'],
@@ -146,9 +147,22 @@ export function createModelAdapter(
                 }),
               ),
             ];
+            const probe =
+              purpose === 'interview.follow_up' &&
+              prompt.id.startsWith('interview.follow_up.session');
+            if (probe) {
+              // Never prompt a probe retry to invent an alternative exercise.
+              const index = hints.findIndex((hint) => hint.startsWith('question：'));
+              if (index >= 0) hints.splice(index, 1);
+              hints.push(
+                '只澄清刚才回答中最重要的一点，去掉第二个问题和“为什么”。如果没有必要继续，返回 next_question，不要生成下一题，也不填 question。',
+              );
+            }
             const retry = preparePrompt({
               id: prompt.id + '.retry',
-              version: prompt.version + '.2',
+              version:
+                prompt.version +
+                (probe || hints.some((hint) => hint.startsWith('material')) ? '.3' : '.2'),
               template:
                 prepared.system +
                 '\n\n上次输出未通过检查。重新生成一个符合 schema 的完整 JSON 对象。' +

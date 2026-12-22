@@ -27,21 +27,36 @@ export function askMainQuestion(
     : materials.practice
       ? adaptiveQuestionPrompt
       : questionPrompt;
+  const scopedPrompt = materials.materialOpportunity
+    ? {
+        ...prompt,
+        id: prompt.id + '.material',
+        version: prompt.version + '-2',
+        template:
+          prompt.template +
+          '\n这一轮优先做一次现场实操。只要这项工作中有可读的记录、片段、对话、数据或工作产物，就给候选人看一份。将事实放进 material 字符串，分成二至五行，每一行是一条相互关联、含义清楚的原始记录。使用虚构数据，去除私人信息。材料只给事实或观察，不提示判断、标准答案或评分点。question 只问材料能支持的一件事，像现场递过一份材料那样简短自然。材料可以取自当前练习的必要公开条件，勿从简历或候选人的历史作答抄用。此时 basis 和 questionTemplateId 均返回 null。提问时明确说“看这份记录”或“这份材料里”等。只有纯口头、看材料没有意义的题才省略 material。',
+      }
+    : prompt;
   return generate({
     purpose: 'interview.question',
     prompt: materials.personalAngles?.length
       ? {
-          ...prompt,
-          id: prompt.id + '.personal',
-          version: prompt.version + '-1',
+          ...scopedPrompt,
+          id: scopedPrompt.id + '.personal',
+          version: scopedPrompt.version + '-1',
           template:
-            prompt.template +
+            scopedPrompt.template +
             '\npersonalAngles 是私人面经中与本轮相符的可选考点问法。自行核实问题前提，只用它启发提问。不能作为经历证据、答案或题库模板。题意重复时另选与 focus 相符的角度。',
         }
-      : prompt,
+      : scopedPrompt,
     schema: mainQuestionSchema(materials),
     example: {
-      question: '围绕本轮考点向候选人提出的一个完整问题。',
+      ...(materials.materialOpportunity
+        ? {
+            question: '看这份记录，你觉得哪一处还得确认？',
+            material: '第一条工作记录。\n与它相关的第二条工作记录。',
+          }
+        : { question: '围绕本轮考点向候选人提出的一个完整问题。' }),
       basis: null,
       questionTemplateId: null,
       targetCriterionIds: [],
@@ -56,6 +71,19 @@ export function askMainQuestion(
       const focus = materials.focus;
       const subject = Array.from(focus.replace(/[?？]/gu, '')).slice(0, 40).join('');
       const session = materials.session;
+      if (materials.materialOpportunity && session && session.round !== 'hr' && subject) {
+        const sample = {
+          question: '看这份交接记录，你还需要哪条信息才能确认事情办妥了？',
+          material:
+            '交接事项　' +
+            subject +
+            '\n经办人　我已经按计划处理了。\n接手人　我只看到了操作记录，还没收到结果。',
+          questionTemplateId: null,
+          basis: null,
+          targetCriterionIds: [],
+        };
+        if (mainQuestionSchema(materials).safeParse(sample).success) return sample;
+      }
       const alternatives =
         session?.round === 'hr'
           ? [
@@ -120,7 +148,18 @@ export function decideFollowUp(
   };
   return generate({
     purpose: 'interview.follow_up',
-    prompt: materials.session ? sessionFollowUpPrompt : followUpPrompt,
+    prompt: materials.visibleMaterial
+      ? {
+          ...sessionFollowUpPrompt,
+          id: sessionFollowUpPrompt.id + '.material',
+          version: sessionFollowUpPrompt.version + '-1',
+          template:
+            sessionFollowUpPrompt.template +
+            '\nvisibleMaterial 是候选人看到的原材料。追问可参考其中事实，仍只针对刚才的回答补问一件事。勿将材料事实当作候选人说过的话。',
+        }
+      : materials.session
+        ? sessionFollowUpPrompt
+        : followUpPrompt,
     schema: followUpSchema(materials),
     example: next,
     offlineOutput: (): InterviewDecision => {

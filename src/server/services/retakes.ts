@@ -1,3 +1,4 @@
+import { materialForTurn } from '../domain/interview-material';
 import { alignAnswers, comparisonSide } from '../../lib/answer-comparison';
 import { completedRetakes } from '../db/repositories/retakes';
 import { questionSupplements } from './fact-supplements';
@@ -84,6 +85,8 @@ export async function startRetake(
         followUpIndex: 0,
         call: null,
         question,
+        material: materialForTurn(archive.interview.state, originatingTurn),
+        reviewScope: originatingTurn?.reviewScope,
         basis: null,
         questionTemplateId: qa.questionTemplateId,
         targetCriterionIds: [],

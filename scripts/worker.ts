@@ -8,6 +8,7 @@ import {
   type WorkerLane,
 } from '../src/server/jobs/worker';
 import { logEvent } from '../src/server/logger';
+import { createPreviewHandler, previewJobType } from '../src/server/services/interview-preview';
 import { createInterviewHandler } from '../src/server/services/interview-job';
 import { interviewJobType } from '../src/server/services/interviews';
 import { prepJobType } from '../src/server/services/prep-checklists';
@@ -44,6 +45,7 @@ const handlers = registerJobHandlers([
   [lessonJobType, createLessonHandler()],
   [transcriptionJobType, createTranscriptionHandler()],
   [interviewJobType, createInterviewHandler()],
+  [previewJobType, createPreviewHandler()],
   [prepJobType, createPrepHandler()],
   [reviewJobType, createReviewHandler()],
   [actionPlanJobType, createActionPlanHandler()],

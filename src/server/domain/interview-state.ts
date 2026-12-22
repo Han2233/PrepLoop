@@ -1,3 +1,4 @@
+import type { ClosingExchange } from '../../lib/interview-closing';
 import type { SupplementSource } from '../../lib/fact-supplement';
 import { z } from 'zod';
 import type { SessionOptions } from '../../lib/interview-session';
@@ -38,6 +39,7 @@ const topicSchema = z.strictObject({
       recentQuestions: z.array(z.string().trim().min(1).max(600)).max(5),
       // A chosen personal topic can inform the question without becoming review evidence.
       personalSkillId: z.string().optional(),
+      criterionRotation: z.int().nonnegative().optional(),
     })
     .optional(),
 });
@@ -65,12 +67,19 @@ export interface InterviewTurn extends MainQuestion {
   answerAudioId?: string;
   answeredAt?: string;
   presentedAt?: string;
+  publishedAt?: string;
+  acknowledgedAt?: string;
+  reviewScope?: string[];
+  prepared?: true;
+  decisionMs?: number;
   skippedAt?: string;
   skipped?: true;
   hintLevel?: 1 | 2;
   decision: DecisionRecord | null;
 }
 export interface InterviewState {
+  closing?: ClosingExchange;
+  closingLease?: { id: string; expiresAt: number };
   status: InterviewStatus;
   guidedPractice?: true;
   session?: SessionOptions;

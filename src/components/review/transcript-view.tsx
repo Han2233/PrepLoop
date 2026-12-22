@@ -1,3 +1,4 @@
+import { InterviewMaterial } from '../interviews/interview-material';
 import { CornerDownLeft, MessageSquareText, MessagesSquare, TextQuote } from 'lucide-react';
 import {
   feedbackGroup,
@@ -81,6 +82,7 @@ export function TranscriptView({
         id="review-transcript"
         className="grid gap-3 lg:-m-1 lg:min-h-0 lg:overflow-y-auto lg:overscroll-contain lg:p-1"
       >
+        {question.material && <InterviewMaterial text={question.material} />}
         {rows.map((u) => {
           const candidate = u.role === 'candidate';
           const atPlayhead = current.some((row) => row.id === u.id);

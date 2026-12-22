@@ -28,6 +28,7 @@ import { AppError } from '../errors';
 import type { ServiceContext } from './context';
 import { assertRouteCurrent } from './project-refresh';
 import { readProjectRole } from './project-role';
+import { queuePreview } from './interview-preview';
 import { enqueueJob } from './jobs';
 import { queueReview, reviewJob } from './reviews';
 import {
@@ -69,6 +70,8 @@ export async function persistTransition(
       );
   } else if (state.status === 'asking' || state.status === 'deciding') {
     await queueStep(ctx, saved);
+  } else if (state.status === 'awaiting_answer') {
+    await queuePreview(ctx, saved);
   }
   return true;
 }
@@ -329,7 +332,7 @@ export async function retryInterview(
   if (!row) throw new AppError('not_found');
   if (row.version !== version || row.endedAt) return;
   const job = await findJobByKey(ctx, interviewJobType, key(id, version));
-  if (job) await retryFailedJob(ctx, interviewJobType, job.id);
+  if (job) await retryFailedJob(ctx, interviewJobType, job.id, !!row.state.session);
 }
 
 export async function interviewView(ctx: ServiceContext, projectId: string, id: string) {
@@ -341,11 +344,22 @@ export async function interviewView(ctx: ServiceContext, projectId: string, id: 
   const pending = row.status === 'asking' || row.status === 'deciding';
   const job = pending ? await findJobByKey(ctx, interviewJobType, key(id, row.version)) : null;
   const turns = row.state.turns.map(
-    ({ seq, mainIndex, followUpIndex, question, answer, answerAudioId, skipped, hintLevel }) => ({
+    ({
       seq,
       mainIndex,
       followUpIndex,
       question,
+      answer,
+      answerAudioId,
+      skipped,
+      hintLevel,
+      material,
+    }) => ({
+      seq,
+      mainIndex,
+      followUpIndex,
+      question,
+      ...(material && { material }),
       answer,
       answerAudioId,
       skipped,
@@ -364,6 +378,10 @@ export async function interviewView(ctx: ServiceContext, projectId: string, id: 
     asOfMs: timed ? Date.now() : undefined,
     remainingMs: timed ? Math.max(0, remainingTime(row.state)) : undefined,
     presentedAt: timed && row.status === 'awaiting_answer' ? latest?.presentedAt : undefined,
+    ...(timed &&
+      row.status === 'awaiting_answer' &&
+      latest?.publishedAt &&
+      !latest.acknowledgedAt && { presentationPending: true }),
     remainingTopicsCount,
     guidedPractice: row.state.guidedPractice,
     assistedPractice: turns.some((turn) => turn.answer !== null && turn.hintLevel),

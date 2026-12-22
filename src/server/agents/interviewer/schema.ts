@@ -7,6 +7,9 @@ export interface InterviewMaterials {
   roleName: string;
   session?: { round: SessionOptions['round']; angle: NonNullable<InterviewTopic['angle']> };
   personalAngles?: string[];
+  materialOpportunity?: boolean;
+  visibleMaterial?: string;
+  continuationQuote?: string;
   focus: string;
   practice?: {
     approach: 'baseline' | 'clarify_foundation' | 'explain' | 'apply' | 'different_judgment';
@@ -55,13 +58,14 @@ const conciseQuestionMessage =
   'Ask one question in at most 160 characters. Retain only the facts needed for the decision.';
 const targetCriterionIds = z.array(z.string());
 const basis = z.strictObject({ source: z.enum(['resume', 'answer']), quote });
-const main = z.strictObject({
+export const mainQuestionDraft = z.strictObject({
   question,
+  material: text.max(650).optional(),
   basis: basis.nullable(),
   questionTemplateId: z.string().nullable(),
   targetCriterionIds,
 });
-export type MainQuestion = z.infer<typeof main>;
+export type MainQuestion = z.infer<typeof mainQuestionDraft>;
 
 const decision = z.discriminatedUnion('decision', [
   z.strictObject({
@@ -73,6 +77,7 @@ const decision = z.discriminatedUnion('decision', [
   }),
   z.strictObject({
     decision: z.literal('next_question'),
+    continuationQuote: quote.nullable().optional(),
     rationale: text.max(400),
     targetCriterionIds: z.array(z.string()).length(0),
   }),
@@ -125,26 +130,69 @@ function missingOptionContext(exercise: string | undefined, questionText: string
   return !context.includes(first) || !context.includes(second);
 }
 
-export function mainQuestionSchema(materials: InterviewMaterials) {
-  return main.superRefine((draft, ctx) => {
-    if (materials.practice && !isConciseQuestion(draft.question))
-      ctx.addIssue({ code: 'custom', path: ['question'], message: conciseQuestionMessage });
-    if (missingFigures(materials.practice?.routeExercise, draft.question))
-      ctx.addIssue({ code: 'custom', path: ['question'], message: 'Include the figures needed.' });
-    if (
-      materials.session &&
-      /[，；。](?:然后|再|又|同时|另外|接着|最后|并且|以及)(?:你|你会|要|会)?(?:怎么|怎样|如何|哪些|谁|什么|为什么)/u.test(
-        draft.question,
-      )
+const singleDecisionMessage = 'Ask one short question. Leave secondary tasks for later.';
+
+function isSingleSpokenQuestion(text: string) {
+  const normalized = text.normalize('NFKC');
+  return (
+    isConciseQuestion(text) &&
+    !/(?:什么|哪[一个项些份种条里]|怎么|如何|谁)[^。?]{0,22}并(?:且)?(?:说明|解释|列出|验证)(?:你会|你要|要)?(?:如何|怎样|为什么|怎么|哪|什么|是否|谁)/u.test(
+      normalized,
+    ) &&
+    !/(?:什么|哪(?:一|些|个|种|条|里)|怎么|如何|谁)[^。,.、?]{0,14}[,、](?:你(?:会|是|要)?|依据|又|还|再)?(?:怎么|为什么|如何|什么|哪(?:个|些|一|里)|谁(?:来|是|会))/u.test(
+      normalized,
+    ) &&
+    !/[，,；;。]\s*(?:并且?|然后|再|又|同时|另外|接着|最后|以及)(?:请|你)?(?:也|要|会|需要)?(?:怎么|怎样|如何|哪些|谁|什么|为什么|解释|说明|列出|说说|给出|判断(?!这?是否)|核实|验证)/u.test(
+      normalized,
     )
+  );
+}
+
+export function mainQuestionSchema(materials: InterviewMaterials) {
+  // The JSON Schema itself is a model instruction. Never advertise a field the turn cannot use.
+  const shape: z.ZodType<MainQuestion, MainQuestion> = materials.materialOpportunity
+    ? mainQuestionDraft
+    : mainQuestionDraft.omit({ material: true });
+  return shape.superRefine((draft, ctx) => {
+    if (
+      draft.material &&
+      (!materials.materialOpportunity ||
+        draft.basis ||
+        draft.questionTemplateId ||
+        !/(?:材料|这[段份张几]|上面|下[面列]|记录|片段|表中)/u.test(draft.question))
+    ) {
       ctx.addIssue({
         code: 'custom',
-        path: ['question'],
-        message: 'Only one decision. Leave secondary tasks for a follow-up.',
+        path: ['material'],
+        message:
+          'Use material only in its designated slot and ask a question that directly refers to it.',
       });
+    }
+    if (
+      (materials.materialOpportunity || materials.session) &&
+      !draft.material &&
+      /(?:看|根据|参考)(?:一下)?(?:这份材料|这份记录|这段材料|以下材料|下面的材料|这[几三两四五]行日志)/u.test(
+        draft.question,
+      )
+    ) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['material'],
+        message: 'Include the material referred to in the spoken question.',
+      });
+    }
+    if (materials.practice && !isConciseQuestion(draft.question))
+      ctx.addIssue({ code: 'custom', path: ['question'], message: conciseQuestionMessage });
+    if (missingFigures(materials.practice?.routeExercise, draft.question + (draft.material ?? '')))
+      ctx.addIssue({ code: 'custom', path: ['question'], message: 'Include the figures needed.' });
+    if (materials.session && !isSingleSpokenQuestion(draft.question))
+      ctx.addIssue({ code: 'custom', path: ['question'], message: singleDecisionMessage });
     if (
       materials.session &&
-      (missingOptionContext(materials.practice?.routeExercise, draft.question) ||
+      (missingOptionContext(
+        materials.practice?.routeExercise,
+        draft.question + (draft.material ? '\n' + draft.material : ''),
+      ) ||
         /(?:分别|逐一|每[一项个]|各自).{1,40}[，,](?:并|再)?各(?:自|做|给|安排|提供|说|用|列)/u.test(
           draft.question,
         ))
@@ -193,6 +241,19 @@ export function mainQuestionSchema(materials: InterviewMaterials) {
           'Quote the resume or prior answer behind this personal claim, or ask hypothetically.',
       });
     }
+    if (
+      materials.session &&
+      /(?:你(?:刚才|刚刚|刚)说|你(?:刚才|刚刚|刚)提到)/u.test(draft.question) &&
+      !(
+        draft.basis?.source === 'answer' &&
+        materials.history.at(-1)?.answer?.includes(draft.basis.quote)
+      )
+    )
+      ctx.addIssue({
+        code: 'custom',
+        path: ['basis'],
+        message: 'Refer to the latest answer only if the candidate actually gave one.',
+      });
     if (draft.basis) {
       const { source, quote } = draft.basis;
       const found =
@@ -217,6 +278,17 @@ export function followUpSchema(materials: InterviewMaterials) {
         path: ['targetCriterionIds'],
         message: 'Unknown or repeated criterion.',
       });
+    if (
+      draft.decision === 'next_question' &&
+      draft.continuationQuote &&
+      !materials.history.at(-1)?.answer?.includes(draft.continuationQuote)
+    ) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['continuationQuote'],
+        message: 'Use words from the latest answer or omit the cue.',
+      });
+    }
     if (draft.decision === 'follow_up') {
       if (!isConciseQuestion(draft.question))
         ctx.addIssue({ code: 'custom', path: ['question'], message: conciseQuestionMessage });
@@ -226,14 +298,17 @@ export function followUpSchema(materials: InterviewMaterials) {
           path: ['answerQuote'],
           message: 'Quote the latest candidate answer.',
         });
+      if (materials.session && !isSingleSpokenQuestion(draft.question))
+        ctx.addIssue({ code: 'custom', path: ['question'], message: singleDecisionMessage });
       if (materials.session) {
         const exchange = materials.history.filter(
           (t) => t.mainIndex === materials.history.at(-1)?.mainIndex,
         );
         const quantities = (s: string) => s.normalize('NFKC').match(/\d+(?:\.\d+)?%?/gu) ?? [];
-        const visible = new Set(
-          exchange.flatMap((turn) => quantities(turn.question + ' ' + (turn.answer ?? ''))),
-        );
+        const visible = new Set([
+          ...exchange.flatMap((turn) => quantities(turn.question + ' ' + (turn.answer ?? ''))),
+          ...quantities(materials.visibleMaterial ?? ''),
+        ]);
         if (quantities(draft.question).some((number) => !visible.has(number)))
           ctx.addIssue({
             code: 'custom',

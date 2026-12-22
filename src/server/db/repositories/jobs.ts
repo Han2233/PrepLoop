@@ -17,10 +17,21 @@ export async function findJobByKey({ db, ownerId }: ServiceContext, type: string
   return job ?? null;
 }
 
-export async function retryFailedJob({ db, ownerId }: ServiceContext, type: string, id: string) {
+export async function retryFailedJob(
+  { db, ownerId }: ServiceContext,
+  type: string,
+  id: string,
+  freshBudget = false,
+) {
   await db
     .update(jobs)
-    .set({ status: 'queued', attempts: 0, lastError: null, runAfter: sql`statement_timestamp()` })
+    .set({
+      ...(freshBudget && { state: sql`${jobs.state} || '{"freshBudget":true}'::jsonb` }),
+      status: 'queued',
+      attempts: 0,
+      lastError: null,
+      runAfter: sql`statement_timestamp()`,
+    })
     .where(
       and(
         eq(jobs.ownerId, ownerId),

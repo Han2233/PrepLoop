@@ -5,7 +5,8 @@ import { jobs, users } from '../db/schema';
 import { claimNextJob } from '../jobs/queue';
 import { interviewJobType } from './interviews';
 import { enqueueJob } from './jobs';
-import { queueWait } from './job-lanes';
+import { queueWait, workerLanes } from './job-lanes';
+import { previewJobType } from './interview-preview';
 
 databaseTest('places a queued job in its own lane without revealing other jobs', async ({ db }) => {
   const [mine, theirs] = await db
@@ -18,6 +19,12 @@ databaseTest('places a queued job in its own lane without revealing other jobs',
     enqueueJob(owner, { type, idempotencyKey: key, payload: {} });
   const busy = await job(other, 'lesson.generate', 'busy');
   expect((await claimNextJob(db, 'test', ['lesson.generate']))?.id).toBe(busy);
+  const preview = await job(ctx, previewJobType, 'ahead');
+  expect(await queueWait(ctx, preview)).toBeNull();
+  expect(workerLanes.find((lane) => lane.types?.includes(previewJobType))).toMatchObject({
+    slots: 1,
+    types: [previewJobType],
+  });
   const earlier = await job(other, 'review.generate', 'earlier');
   await job(ctx, interviewJobType, 'asking');
   const review = await job(ctx, 'review.generate', 'mine');

@@ -26,6 +26,7 @@ export const reviewInputSchema = z.strictObject({
   jobDescription: document,
   skillIds: ids,
   supplements: z.array(supplementSource).optional(),
+  questionMaterial: z.string().max(650).optional(),
   originalContext: z
     .array(z.strictObject({ speakerRole: z.enum(['interviewer', 'candidate']), text: z.string() }))
     .optional(),
@@ -66,6 +67,12 @@ export function prepareReviewInput(input: ReviewInput, role: RoleConfig) {
   const materials = {
     roleName: role.name,
     followUpIndex: qa.followUpIndex,
+    ...(qa.questionMaterial && {
+      questionMaterial: {
+        source: '候选人看到的题目材料。可用来理解题目或核对事实，不属于候选人的回答。',
+        text: qa.questionMaterial,
+      },
+    }),
     ...(qa.originalContext?.length ? { originalContext: qa.originalContext } : {}),
     ...(qa.supplements?.length
       ? {

@@ -323,3 +323,36 @@ it('keeps a specialty inside its selected area and automatically rotates equally
     planInterviewTopics(role, [], 3, 0, { session: { ...session, areaId: 'unknown' } }),
   ).toEqual([]);
 });
+
+it('makes related tasks adjacent without moving the opener or losing early core responsibilities', async () => {
+  const bank = await loadRoleConfig('backend');
+  const role = {
+    ...bank,
+    skills: ['Handover', 'Inventory', 'Support'].map((areaId) => ({
+      areaId,
+      title: areaId,
+      topics: [1, 2, 3].map((i) => ({ skillId: areaId + i, title: areaId + i })),
+    })),
+  };
+  const route = role.skills.flatMap(({ topics }) =>
+    topics.map(({ skillId, title }) => ({
+      skillId,
+      skillTitle: title,
+      priority: 'high' as const,
+      core: true,
+      duty: skillId,
+    })),
+  );
+  const round = 'professional' as const;
+  const original = planInterviewTopics(role, route, 9, 0, { session: { round } });
+  const grouped = planInterviewTopics(role, route, 9, 0, {
+    session: { round, minutes: 45 },
+  });
+  const transitions = (topics: typeof original) =>
+    topics.slice(1).filter((topic, i) => topic.focus.slice(0, -1) !== topics[i]!.focus.slice(0, -1))
+      .length;
+  expect(grouped[0]).toEqual(original[0]);
+  for (const checkpoint of [3, 6, 9])
+    expect(new Set(grouped.slice(0, checkpoint))).toEqual(new Set(original.slice(0, checkpoint)));
+  expect(transitions(grouped)).toBeLessThan(transitions(original));
+});

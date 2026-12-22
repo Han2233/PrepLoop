@@ -1,3 +1,4 @@
+import { materialForTurn, materialOpportunity } from '../domain/interview-material';
 import type { MaterialHint } from '../../lib/personal-materials';
 import { askMainQuestion, decideFollowUp } from '../agents/interviewer';
 import type { InterviewMaterials } from '../agents/interviewer/schema';
@@ -30,6 +31,15 @@ export function interviewTopicCriteria(role: RoleConfig, topic: InterviewTopic) 
   );
 }
 
+export function interviewMainCriteria(role: RoleConfig, state: InterviewState) {
+  if (state.session?.round === 'hr') return [];
+  const topic = state.plan[state.mainIndex]!;
+  const criteria = interviewTopicCriteria(role, topic);
+  if (!state.session || criteria.length < 2) return criteria;
+  const rotation = topic.practice?.criterionRotation ?? 0;
+  return [criteria[rotation % criteria.length]!];
+}
+
 /** One checkpoint per step: a failed main-question call never repeats an accepted decision. */
 export async function runInterviewStep(
   state: InterviewState,
@@ -58,11 +68,21 @@ export async function runInterviewStep(
   const topic = state.plan[state.mainIndex]!;
   const hr = state.session?.round === 'hr';
   const targeted = hr || !!(topic.practice?.routeExercise || topic.practice?.personalSkillId);
+  const criteria = interviewMainCriteria(role, state);
+  const singleJudgment = Boolean(state.session);
+  const previousDecision = state.turns.at(-1)?.decision?.proposal;
   const materials: InterviewMaterials = {
     roleName: role.name,
     ...(state.session &&
       topic.angle && { session: { round: state.session.round, angle: topic.angle } }),
     focus: topic.focus,
+    ...(singleJudgment &&
+      state.status === 'asking' &&
+      previousDecision?.decision === 'next_question' &&
+      previousDecision.continuationQuote && {
+        continuationQuote: previousDecision.continuationQuote,
+      }),
+    ...(state.status === 'asking' && materialOpportunity(state) && { materialOpportunity: true }),
     ...(topic.practice &&
       (state.status === 'asking' || targeted) && {
         practice: {
@@ -80,17 +100,15 @@ export async function runInterviewStep(
       question,
       answer,
     })),
-    criteria: interviewTopicCriteria(role, topic).map(({ criterionId, description }) => ({
-      criterionId,
-      description,
-    })),
+    criteria: criteria.map(({ criterionId, description }) => ({ criterionId, description })),
     // A route exercise has a narrower scope than the matched catalog skill.
-    templates: targeted
-      ? []
-      : role.questionTemplates
-          .filter((t) => !t.deprecated && t.skillIds.some((id) => topic.skillIds.includes(id)))
-          .slice(0, 3)
-          .map(({ questionTemplateId, prompt }) => ({ questionTemplateId, prompt })),
+    templates:
+      targeted || singleJudgment
+        ? []
+        : role.questionTemplates
+            .filter((t) => !t.deprecated && t.skillIds.some((id) => topic.skillIds.includes(id)))
+            .slice(0, 3)
+            .map(({ questionTemplateId, prompt }) => ({ questionTemplateId, prompt })),
     rules: hr
       ? []
       : targeted
@@ -123,6 +141,7 @@ export async function runInterviewStep(
         focus: exchange[0]!.question,
         round: materials.round,
         history: exchange,
+        visibleMaterial: materialForTurn(state, state.turns.at(-1)),
         criteria: [],
         templates: [],
         rules: [],

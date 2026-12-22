@@ -1,3 +1,4 @@
+import { interviewClosingView, saveInterviewClosing } from './interview-closing';
 import { randomUUID } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import { expect, vi } from 'vitest';
@@ -638,3 +639,73 @@ databaseTest(
     expect([...record.values()].some((entry) => entry.sessions)).toBe(false);
   },
 );
+
+databaseTest(
+  'optional closing uses the saved JD and leaves archived assessment untouched',
+  async ({ db }) => {
+    const { ctx, other, project, id, step, view } = await setup(db);
+    const quote = '每月参与一次轮值';
+    await saveProjectDocument(ctx, project, 'job_description', randomUUID(), {
+      mode: 'text',
+      text: quote + '。',
+    });
+    await saveInterviewSettings(ctx, { mainQuestionCount: 2, maxFollowUps: 0 });
+    await startInterview(ctx, project, id, { session: { round: 'hr' } });
+    expect(await interviewClosingView(ctx, project, id)).toBeNull();
+    for (let seq = 1; seq <= 2; seq++) {
+      await step();
+      await submitInterviewAnswer(ctx, project, id, seq, '我会先确认需求，再协调同事。');
+      await step();
+    }
+    const closed = await view();
+    expect(closed).toMatchObject({ status: 'completed', ended: true });
+    expect(closed?.reviewJob).toBeDefined();
+    await saveProjectDocument(ctx, project, 'job_description', randomUUID(), {
+      mode: 'text',
+      text: '新版本，每周参与一次轮值。',
+    });
+    const input = {
+      projectId: project,
+      interviewId: id,
+      question: '这个岗位多久轮一次班？',
+    };
+    expect(await saveInterviewClosing(other, input)).toBe(false);
+    expect(await interviewClosingView(other, project, id)).toBeNull();
+    const before = await db.select().from(utterances);
+    const fake = new FakeLLM({
+      'interview.closing': [{ content: JSON.stringify({ quoteIndex: 0, suggestion: null }) }],
+    });
+    const complete = vi.spyOn(fake, 'complete');
+    const generate = createModelAdapter(fake, 'fake').generateStructured;
+    const concurrent = await Promise.all([
+      saveInterviewClosing(ctx, input, generate),
+      saveInterviewClosing(ctx, input, generate),
+    ]);
+    expect(concurrent).toContain(true);
+    expect(complete).toHaveBeenCalledTimes(1);
+    expect(await saveInterviewClosing(ctx, { ...input, question: null })).toBe(true);
+    expect(await interviewClosingView(ctx, project, id)).toMatchObject({
+      exchange: { kind: 'answered', question: input.question, jdQuote: quote },
+    });
+    expect(await db.select().from(utterances)).toEqual(before);
+    expect((await view())?.reviewJob?.id).toBe(closed?.reviewJob?.id);
+  },
+);
+
+databaseTest('skipping the closing exchange survives page refresh', async ({ db }) => {
+  const { ctx, project, id, step, view } = await setup(db);
+  await saveInterviewSettings(ctx, { mainQuestionCount: 2, maxFollowUps: 0 });
+  await startInterview(ctx, project, id, { session: { round: 'hr' } });
+  for (let seq = 1; seq <= 2; seq++) {
+    await step();
+    await submitInterviewAnswer(ctx, project, id, seq, '我先了解工作中每个人负责哪一部分。');
+    await step();
+  }
+  const reviewId = (await view())?.reviewJob?.id;
+  expect(reviewId).toBeDefined();
+  const input = { projectId: project, interviewId: id, question: null };
+  expect(await saveInterviewClosing(ctx, input)).toBe(true);
+  expect(await saveInterviewClosing(ctx, { ...input, question: '团队怎么分工？' })).toBe(true);
+  expect(await interviewClosingView(ctx, project, id)).toEqual({ exchange: { kind: 'skipped' } });
+  expect((await view())?.reviewJob?.id).toBe(reviewId);
+});

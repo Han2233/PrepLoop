@@ -7,6 +7,9 @@ import { readDocument } from '../db/repositories/project-documents';
 import { JobFailure, type JobData } from '../jobs/types';
 import type { JobHandler } from '../jobs/worker';
 import { interviewTopicCriteria, runInterviewStep } from '../pipelines/interview-step';
+import { advanceInterview } from '../domain/interview-state';
+import { ModelCallError } from '../ai/types';
+import { tryPreparedQuestion } from './interview-preview';
 import { persistTransition } from './interviews';
 
 import { materialCandidates } from './personal-materials';
@@ -15,7 +18,7 @@ import { materialHintSchema } from '../../lib/personal-materials';
 
 const payload = interviewIds.extend({ version: z.int().positive() });
 export function createInterviewHandler(generate?: typeof generateStructured): JobHandler {
-  return async ({ ctx, job, checkpoint, signal }) => {
+  return async ({ ctx, job, checkpoint, signal: lease }) => {
     const parsed = payload.safeParse(job.payload);
     if (!parsed.success) throw new JobFailure('interview_invalid_input', false);
     const { projectId, interviewId, version } = parsed.data;
@@ -23,54 +26,101 @@ export function createInterviewHandler(generate?: typeof generateStructured): Jo
     if (!row) throw new JobFailure('interview_missing', false);
     const done = { status: 'succeeded', step: 'saved', state: {} } as const;
     if (row.version !== version || row.endedAt) return done;
-    const [role, resume, jd] = await Promise.all([
-      readProjectRole(ctx, projectId, row.state.roleVersion),
-      row.resumeId ? readDocument(ctx, projectId, 'resume', row.resumeId) : undefined,
-      row.jdId ? readDocument(ctx, projectId, 'job_description', row.jdId) : undefined,
-    ]);
-    const callContext = { ...ctx, related: { type: 'interview', id: interviewId } };
-    const topic = row.state.plan[row.state.mainIndex];
-    let hints = z.array(materialHintSchema).max(2).optional().parse(job.state.personalReferences);
-    if (
-      !hints &&
-      topic &&
-      row.state.session?.round !== 'hr' &&
-      !topic.practice?.personalSkillId &&
-      row.state.status === 'asking' &&
-      row.state.followUpIndex === 0 &&
-      !row.state.retake
-    ) {
-      const target = [
-        topic.focus,
-        ...(topic.practice?.routeExercise ? [topic.practice.routeExercise] : []),
-        ...interviewTopicCriteria(role, topic).map((c) => c.description),
-      ].join(' ');
-      hints = await matchMaterialHints(
-        await materialCandidates(ctx, projectId, target),
-        target,
-        callContext,
-        signal,
-        generate,
-      );
-      await checkpoint({ step: 'asking', state: { personalReferences: hints } });
+    const session = row.state.session;
+    const previous = row.state.turns.at(-1);
+    // Both steps share the same model time budget. A manual retry starts a new window.
+    const budget = session
+      ? AbortSignal.timeout(
+          Math.max(
+            1,
+            24000 -
+              (row.state.status === 'asking' && !job.state.freshBudget
+                ? (previous?.decisionMs ?? 0)
+                : 0),
+          ),
+        )
+      : undefined;
+    const signal = budget ? AbortSignal.any([lease, budget]) : lease;
+    const started = Date.now();
+    try {
+      const [role, resume, jd] = await Promise.all([
+        readProjectRole(ctx, projectId, row.state.roleVersion),
+        row.resumeId ? readDocument(ctx, projectId, 'resume', row.resumeId) : undefined,
+        row.jdId ? readDocument(ctx, projectId, 'job_description', row.jdId) : undefined,
+      ]);
+      const callContext = { ...ctx, related: { type: 'interview', id: interviewId } };
+      const topic = row.state.plan[row.state.mainIndex];
+      let hints = z.array(materialHintSchema).max(2).optional().parse(job.state.personalReferences);
+      if (
+        !hints &&
+        topic &&
+        row.state.session?.round !== 'hr' &&
+        !topic.practice?.personalSkillId &&
+        row.state.status === 'asking' &&
+        row.state.followUpIndex === 0 &&
+        !row.state.retake
+      ) {
+        const target = [
+          topic.focus,
+          ...(topic.practice?.routeExercise ? [topic.practice.routeExercise] : []),
+          ...interviewTopicCriteria(role, topic).map((c) => c.description),
+        ].join(' ');
+        hints = await matchMaterialHints(
+          await materialCandidates(ctx, projectId, target),
+          target,
+          callContext,
+          signal,
+          generate,
+        );
+        await checkpoint({ step: 'asking', state: { personalReferences: hints } });
+      }
+      // The preview may have finished between the decision and the foreground claim.
+      const ready =
+        session && row.state.status === 'asking' && !hints?.length
+          ? await tryPreparedQuestion(ctx, row, row.state, role)
+          : undefined;
+      let next =
+        ready ??
+        (await runInterviewStep(
+          row.state,
+          role,
+          { resume: resume?.text ?? '', job_description: jd?.text ?? '' },
+          callContext,
+          signal,
+          generate,
+          hints,
+        ));
+      if (session && row.state.status === 'deciding' && next.status === 'asking') {
+        next.turns.at(-1)!.decisionMs = Date.now() - started;
+        if (next.followUpIndex > 0) next = advanceInterview(next, { type: 'present_follow_up' });
+        else next = (await tryPreparedQuestion(ctx, row, next, role)) ?? next;
+      }
+      const state: JobData = hints?.length ? { personalReferences: hints } : {};
+      await ctx.db.transaction(async (db) => {
+        await checkpoint({ step: 'saved', state }, db);
+        const current = next.turns.at(-1);
+        if (next.session && next.turns.length > row.state.turns.length && current) {
+          if (next.session.minutes) {
+            current.publishedAt = new Date().toISOString();
+            current.presentedAt = current.publishedAt;
+          }
+          if (next.session.round !== 'hr') {
+            current.reviewScope =
+              current.parentSeq === null
+                ? current.targetCriterionIds
+                : next.turns[current.parentSeq - 1]?.reviewScope;
+          }
+        }
+        await persistTransition({ ...ctx, db }, row, next);
+      });
+      return { ...done, state };
+    } catch (error) {
+      lease.throwIfAborted();
+      // The adapter already retries a malformed result once. Do not replay both calls.
+      if (budget?.aborted) throw new JobFailure('interview_wait_timeout', false);
+      if (session && error instanceof ModelCallError)
+        throw new JobFailure('interview_' + error.code, false);
+      throw error;
     }
-    const next = await runInterviewStep(
-      row.state,
-      role,
-      { resume: resume?.text ?? '', job_description: jd?.text ?? '' },
-      callContext,
-      signal,
-      generate,
-      hints,
-    );
-    const state: JobData = hints?.length ? { personalReferences: hints } : {};
-    await ctx.db.transaction(async (db) => {
-      await checkpoint({ step: 'saved', state }, db);
-      const current = next.turns.at(-1);
-      if (next.session?.minutes && next.turns.length > row.state.turns.length && current)
-        current.presentedAt = new Date().toISOString();
-      await persistTransition({ ...ctx, db }, row, next);
-    });
-    return { ...done, state };
   };
 }

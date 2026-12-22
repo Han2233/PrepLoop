@@ -8,6 +8,7 @@ import { narrationUrl, type NarrationResult, type NarrationSettings } from '@/li
 import { stageButton } from '../common/stage-avatar';
 import { Card } from '../ui/card';
 import { AnswerForm, type PracticeGuide } from './answer-form';
+import { InterviewMaterial } from './interview-material';
 import { InterviewStage, type StageExchange } from './interview-stage';
 import { useNarrationPlayer } from './use-narration-player';
 
@@ -24,6 +25,7 @@ export function SpokenQuestion({
   guide,
   earlier = [],
   context,
+  material,
   settingsAction,
 }: {
   target: Omit<ClipTarget, 'clipId'>;
@@ -40,6 +42,7 @@ export function SpokenQuestion({
   earlier?: StageExchange[];
   /** Extra material above the answer box, such as a retake's original context. */
   context?: ReactNode;
+  material?: string;
   /** Saves narration settings from the stage without leaving the question (O1-19). */
   settingsAction: (previous: NarrationResult, form: FormData) => Promise<NarrationResult>;
 }) {
@@ -98,33 +101,40 @@ export function SpokenQuestion({
 
   return (
     <>
-      <InterviewStage
-        earlier={earlier}
-        question={question}
-        phase={phase}
-        status={status}
-        controls={
-          <>
-            <button
-              type="button"
-              className={stageButton}
-              disabled={capturing}
-              onClick={() => (active ? stop() : speak())}
-            >
-              {active ? <Square aria-hidden /> : <Volume2 aria-hidden />}
-              {playback?.phase === 'loading' ? '准备朗读…' : active ? '停止朗读' : '朗读题目'}
-            </button>
-            <SettingsDialog
-              label="朗读设置"
-              title="朗读设置"
-              description="保存后，下一次朗读题目就会使用新的音色和语速。"
-              appearance="stage"
-            >
-              <NarrationSettingsForm initial={settings} action={settingsAction} />
-            </SettingsDialog>
-          </>
+      <div
+        className={
+          material ? 'grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]' : undefined
         }
-      />
+      >
+        {material && <InterviewMaterial text={material} />}
+        <InterviewStage
+          earlier={earlier}
+          question={question}
+          phase={phase}
+          status={status}
+          controls={
+            <>
+              <button
+                type="button"
+                className={stageButton}
+                disabled={capturing}
+                onClick={() => (active ? stop() : speak())}
+              >
+                {active ? <Square aria-hidden /> : <Volume2 aria-hidden />}
+                {playback?.phase === 'loading' ? '准备朗读…' : active ? '停止朗读' : '朗读题目'}
+              </button>
+              <SettingsDialog
+                label="朗读设置"
+                title="朗读设置"
+                description="保存后，下一次朗读题目就会使用新的音色和语速。"
+                appearance="stage"
+              >
+                <NarrationSettingsForm initial={settings} action={settingsAction} />
+              </SettingsDialog>
+            </>
+          }
+        />
+      </div>
       <Card className="grid gap-4">
         {context}
         <AnswerForm

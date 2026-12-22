@@ -7,7 +7,7 @@ import {
   createInterviewState,
   type InterviewState,
 } from '../domain/interview-state';
-import { runInterviewStep } from './interview-step';
+import { interviewMainCriteria, runInterviewStep } from './interview-step';
 
 const role = await loadRoleConfig('backend');
 const documents = { resume: '我维护排班表。', job_description: '参与服务可靠性建设。' };
@@ -332,4 +332,31 @@ it('probes only the conversation the candidate actually saw, never private exerc
   expect(input).not.toContain(documents.resume);
   expect(input).toContain(main.question);
   expect(JSON.parse(input)).toMatchObject({ criteria: [], templates: [], rules: [] });
+});
+
+it('rotates the single scoped criterion when a responsibility is practiced again', () => {
+  const config = {
+    ...role,
+    criteria: [
+      { skillId: plan[0]!.skillIds[0]!, criterionId: 'one', description: '交接依据' },
+      { skillId: plan[0]!.skillIds[0]!, criterionId: 'two', description: '结果核验' },
+    ],
+  };
+  const forAttempt = (criterionRotation: number) => ({
+    ...start(),
+    session: { round: 'professional' as const },
+    plan: [
+      {
+        ...plan[0]!,
+        angle: 'practice' as const,
+        practice: {
+          approach: 'apply' as const,
+          criterionRotation,
+          recentQuestions: [],
+        },
+      },
+    ],
+  });
+  expect(interviewMainCriteria(config, forAttempt(0))).toEqual([config.criteria[0]]);
+  expect(interviewMainCriteria(config, forAttempt(1))).toEqual([config.criteria[1]]);
 });

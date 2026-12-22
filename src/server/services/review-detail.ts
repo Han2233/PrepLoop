@@ -1,3 +1,4 @@
+import { materialForTurn } from '../domain/interview-material';
 import { speechRange } from '../../lib/review-audio';
 import { feedbackGroup, type ReportFinding, type ReportQuestion } from '../../lib/review-detail';
 import { readProject } from '../db/repositories/projects';
@@ -83,6 +84,7 @@ export async function reviewDetail(ctx: ServiceContext, projectId: string, revie
     });
     return {
       id: qa.id,
+      material: materialForTurn(archive.interview.state, turn),
       supplements: archive.interview.state.retake?.supplements,
       original:
         qa.retakeOfReviewId && qa.retakeOfQaItemId

@@ -3,18 +3,30 @@
 import { useRouter } from 'next/navigation';
 import { useEffect } from 'react';
 
-export function RefreshWhilePending() {
+export function RefreshWhilePending({ interactive = false }: { interactive?: boolean }) {
   const router = useRouter();
   useEffect(() => {
     const refresh = () => {
       if (document.visibilityState === 'visible') router.refresh();
     };
-    const timer = window.setInterval(refresh, 2500);
+    // Avoid repeatedly fetching a whole page at the fast rate during a long queue.
+    const started = performance.now();
+    let timer: number;
+    function schedule() {
+      timer = window.setTimeout(
+        () => {
+          refresh();
+          schedule();
+        },
+        interactive && performance.now() - started < 10000 ? 750 : 2500,
+      );
+    }
+    schedule();
     document.addEventListener('visibilitychange', refresh);
     return () => {
-      window.clearInterval(timer);
+      window.clearTimeout(timer);
       document.removeEventListener('visibilitychange', refresh);
     };
-  }, [router]);
+  }, [router, interactive]);
   return null;
 }
