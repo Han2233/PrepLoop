@@ -37,14 +37,17 @@ export function InterviewSettingsForm({
   start,
   availableTopics,
   sessionAreas,
+  returning = false,
 }: {
   initial: InterviewSettings;
   action: (previous: SettingsResult, form: FormData) => Promise<SettingsResult>;
   start?: { action: (form: FormData) => Promise<void>; label: string; secondary?: boolean };
   availableTopics?: number;
+  returning?: boolean;
   sessionAreas?: readonly { areaId: string; title: string; count: number }[];
 }) {
   const [minutes, setMinutes] = useState<SessionOptions['minutes']>(undefined);
+  const [round, setRound] = useState<SessionOptions['round']>('combined');
   const [areaId, setAreaId] = useState('');
   const sessionSetup = sessionAreas !== undefined;
   const roundArea = sessionAreas?.find((area) => area.areaId === areaId);
@@ -141,7 +144,15 @@ export function InterviewSettingsForm({
               <div className="grid gap-4 @[360px]:grid-cols-2">
                 <label className="grid gap-2">
                   <span className="text-body font-medium">面试类型</span>
-                  <select className={fieldClass} name="round" defaultValue="combined">
+                  <select
+                    className={fieldClass}
+                    name="round"
+                    value={round}
+                    onChange={(event) => {
+                      const option = sessionOptionsSchema.safeParse({ round: event.target.value });
+                      if (option.success) setRound(option.data.round);
+                    }}
+                  >
                     {Object.entries(roundLabels).map(([value, label]) => (
                       <option key={value} value={value}>
                         {label}
@@ -173,6 +184,15 @@ export function InterviewSettingsForm({
                   </select>
                 </label>
               </div>
+              {returning && round !== 'hr' && minutes !== 5 && (
+                <label className="grid gap-2">
+                  <span className="text-body font-medium">本场目标</span>
+                  <select className={fieldClass} name="intent" defaultValue="expand">
+                    <option value="expand">拓展新场景</option>
+                    <option value="review">复练薄弱点</option>
+                  </select>
+                </label>
+              )}
               {minutes === 15 && (
                 <label className="grid gap-2">
                   <span className="text-body font-medium">专项方向</span>

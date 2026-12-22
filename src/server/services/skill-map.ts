@@ -210,6 +210,11 @@ export async function coreDutyProgress(
           ) as skill(value)
           where nullif(btrim(question.value->>'answer'), '') is not null
             and not question.value ? 'hintLevel'
+            and not question.value ? 'recovery'
+            and not coalesce(
+              (${interviews.state}->'turns'->((question.value->>'parentSeq')::int - 1)) ? 'recovery',
+              false
+            )
         )`,
       })
       .from(interviews)

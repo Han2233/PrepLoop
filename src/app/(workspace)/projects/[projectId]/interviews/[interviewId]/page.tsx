@@ -1,3 +1,5 @@
+import { readReviewPreview } from '@/server/services/reviews';
+import { ReviewPreview } from '@/components/review/review-preview';
 import { InterviewMaterial } from '@/components/interviews/interview-material';
 import { ClosingQuestion } from '@/components/interviews/closing-question';
 import { finishInterviewClosing } from '@/app/(workspace)/interviews/closing-action';
@@ -48,6 +50,8 @@ export default async function InterviewPage({
   const view = await interviewView(ctx, projectId, id);
   if (!view) notFound();
   const { ended, turns } = view;
+  const preview =
+    ended && !view.reviewId && view.reviewJob ? await readReviewPreview(ctx, projectId, id) : null;
   const closing = ended && view.session ? await interviewClosingView(ctx, projectId, id) : null;
   const refresh = ended && view.assistedPractice ? await routeRefreshStatus(ctx, projectId) : null;
   const current = turns.at(-1);
@@ -175,6 +179,7 @@ export default async function InterviewPage({
               save={finishInterviewClosing.bind(null, projectId, id)}
             />
           )}
+          <ReviewPreview preview={preview} />
           {turns.length > 0 && (
             <Card>
               <h2 className="text-title mb-2 font-semibold">本场问答</h2>

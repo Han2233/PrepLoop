@@ -9,6 +9,7 @@ export interface InterviewPracticeRecord {
   sessions: number;
   latest: number;
   questions: readonly string[];
+  askedCriterionIds?: readonly string[];
   status: SkillProgress['status'];
   issueType?: IssueType | null;
   recentLessonAt?: number;
@@ -108,6 +109,11 @@ export function planInterviewTopics(
   }: PlanOptions = {},
 ): InterviewTopic[] {
   const priority = { high: 0, medium: 1, low: 2 };
+  const relevantHistory = [...memory.values()].some((record) => record.questions.length > 0);
+  const intent =
+    session && session.round !== 'hr' && session.minutes !== 5
+      ? (session.intent ?? (relevantHistory ? 'expand' : undefined))
+      : undefined;
   const route = new Map(checklist.map((item) => [item.skillId, item]));
   const candidates = role.skills.flatMap(({ areaId, topics }) =>
     topics
@@ -117,6 +123,15 @@ export function planInterviewTopics(
         area: routeAreas.get(skill.skillId) ?? areaId,
         planned: route.get(skill.skillId),
         record: memory.get(skill.skillId),
+        unaskedCriterion: role.criteria.find((criterion) => {
+          if (criterion.deprecated || criterion.skillId !== skill.skillId) return false;
+          if (
+            route.get(skill.skillId)?.routeExercise &&
+            !/^\.(practice-)?check[1-9]\d*$/.test(criterion.criterionId.slice(skill.skillId.length))
+          )
+            return false;
+          return !memory.get(skill.skillId)?.askedCriterionIds?.includes(criterion.criterionId);
+        })?.criterionId,
       })),
   );
   let pool = routeOnly ? candidates.filter(({ planned }) => planned) : candidates;
@@ -186,6 +201,14 @@ export function planInterviewTopics(
       const duty = planned?.duty;
       const used = duty ? dutyCount.has(duty) : false;
       const prior = duty ? dutyHistory.get(duty) : record?.sessions;
+      if (intent === 'review' && record?.status === 'gap_found') return 0;
+      if (intent === 'review') return prior ? 2 : 1;
+      if (intent === 'expand') {
+        const optional = planned?.core === false ? 1 : 0;
+        if (!record?.sessions) return optional;
+        if (item.unaskedCriterion) return 2 + optional;
+        return 4 + optional;
+      }
       if (planned?.core === false) return 5;
       if (!used && !prior) return 0;
       if (!used && record?.status === 'gap_found') return 1;
@@ -245,6 +268,13 @@ export function planInterviewTopics(
     );
     if (session && topic.practice) {
       if (pick.record?.sessions) topic.practice.criterionRotation = pick.record.sessions;
+      if (intent === 'expand' && !pick.planned?.personal) {
+        if (pick.unaskedCriterion) topic.practice.criterionId = pick.unaskedCriterion;
+        if (pick.record?.questions.length) {
+          topic.practice.newScenario = true;
+          topic.practice.approach = 'different_judgment';
+        }
+      }
 
       // Near-neighbour duties can share a case even when their rubric IDs differ.
       const earlier = pool
@@ -259,7 +289,8 @@ export function planInterviewTopics(
         ...new Set([...topic.practice.recentQuestions, ...earlier]),
       ].slice(0, 5);
     }
-    plan.push(session ? withPerspective(topic, session, plan.length) : topic);
+    const angleOffset = topic.practice?.newScenario ? (pick.record?.sessions ?? 0) : 0;
+    plan.push(session ? withPerspective(topic, session, plan.length + angleOffset) : topic);
     plannedAreas.push(pick.area);
   }
   if (session && session.round !== 'hr' && (session.minutes ?? 0) >= 30)

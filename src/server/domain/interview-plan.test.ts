@@ -356,3 +356,75 @@ it('makes related tasks adjacent without moving the opener or losing early core 
     expect(new Set(grouped.slice(0, checkpoint))).toEqual(new Set(original.slice(0, checkpoint)));
   expect(transitions(grouped)).toBeLessThan(transitions(original));
 });
+
+it('prioritizes an unasked review criterion for practice expansion and a verified gap in review mode', async () => {
+  const bank = await loadRoleConfig('backend');
+  const [a, b] = bank.skills[0]!.topics;
+  const role = {
+    ...bank,
+    skills: [{ ...bank.skills[0]!, topics: [a!, b!] }],
+  };
+  const criteria = role.criteria.filter((c) => c.skillId === a!.skillId && !c.deprecated);
+  const previous = {
+    sessions: 1,
+    latest: 0,
+    questions: ['前一场的问题？'],
+    status: 'unverified' as const,
+  };
+  const memory = new Map<string, InterviewPracticeRecord>([
+    [a!.skillId, { ...previous, askedCriterionIds: [criteria[0]!.criterionId] }],
+    [
+      b!.skillId,
+      {
+        ...previous,
+        askedCriterionIds: role.criteria
+          .filter((c) => c.skillId === b!.skillId)
+          .map((c) => c.criterionId),
+        status: 'gap_found',
+      },
+    ],
+  ]);
+  expect(
+    planInterviewTopics(role, [], 1, 0, {
+      memory,
+      session: { round: 'professional', intent: 'expand' },
+    })[0]?.practice,
+  ).toMatchObject({
+    criterionId: criteria[1]!.criterionId,
+    newScenario: true,
+  });
+  expect(
+    planInterviewTopics(role, [], 1, 0, {
+      memory,
+      session: { round: 'professional', intent: 'review' },
+    })[0]?.skillIds,
+  ).toEqual([b!.skillId]);
+});
+
+it('plans a different situation after every known point has been asked', async () => {
+  const bank = await loadRoleConfig('ai_app');
+  const skill = bank.skills[0]!.topics[0]!;
+  const role = { ...bank, skills: [{ ...bank.skills[0]!, topics: [skill] }] };
+  const session = { round: 'combined' as const, minutes: 60 as const };
+  const first = planInterviewTopics(role, [], 1, 0, { session })[0]!;
+  const next = planInterviewTopics(role, [], 1, 0, {
+    session,
+    memory: new Map([
+      [
+        skill.skillId,
+        {
+          sessions: 1,
+          latest: 0,
+          questions: ['上次是怎么做的？'],
+          status: 'unverified',
+          askedCriterionIds: role.criteria.map((criterion) => criterion.criterionId),
+        },
+      ],
+    ]),
+  })[0]!;
+  expect(first.practice).not.toHaveProperty('newScenario');
+  expect(next.practice).toMatchObject({ newScenario: true, approach: 'different_judgment' });
+  expect(next.practice).not.toHaveProperty('criterionId');
+  expect(next.skillIds).toEqual(first.skillIds);
+  expect(next.angle).not.toBe(first.angle);
+});

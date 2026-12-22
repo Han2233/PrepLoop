@@ -7,6 +7,7 @@ export const sessionOptionsSchema = z.strictObject({
     .union([z.literal(5), z.literal(15), z.literal(30), z.literal(45), z.literal(60)])
     .optional(),
   areaId: z.string().trim().min(1).optional(),
+  intent: z.enum(['expand', 'review']).optional(),
 });
 export type SessionOptions = z.infer<typeof sessionOptionsSchema>;
 

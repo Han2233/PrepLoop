@@ -132,6 +132,13 @@ export default async function ProjectInterviewsPage({
               availableTopics={availableTopics}
               action={saveSettings}
               sessionAreas={areas}
+              returning={interviews.some(
+                (session) =>
+                  session.source === 'mock' &&
+                  !session.guidedPractice &&
+                  session.session?.round !== 'hr' &&
+                  session.endedAt,
+              )}
               start={
                 availableTopics === 0
                   ? undefined

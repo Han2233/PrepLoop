@@ -63,3 +63,19 @@ it('offers an optional session setup with role and time while keeping saved ques
   expect(html.indexOf('预计用时')).toBe(-1);
   expect(html.match(/<form /g)).toHaveLength(2);
 });
+
+it('offers an intent for a returning candidate without a second start form', () => {
+  const html = renderToStaticMarkup(
+    <InterviewSettingsForm
+      initial={initial}
+      sessionAreas={[{ areaId: 'studio', title: '场地协调', count: 3 }]}
+      returning
+      action={async () => ({})}
+      start={{ label: '开始面试', action: async () => {} }}
+    />,
+  );
+  expect(html).toContain('name="intent"');
+  expect(html).toContain('拓展新场景');
+  expect(html).toContain('复练薄弱点');
+  expect(html.match(/<form /g)).toHaveLength(2);
+});

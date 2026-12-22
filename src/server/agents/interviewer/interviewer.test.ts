@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createModelAdapter } from '../../ai/model';
+import { resolveClosingQuestion } from './closing';
 import { FakeLLM } from '../../ai/fake';
 import { askMainQuestion, decideFollowUp } from './index';
 import { followUpSchema, mainQuestionSchema, type InterviewMaterials } from './schema';
@@ -228,7 +229,7 @@ it('rejects unsupported personal assertions and recycled numerical cases in a se
   });
   const accepts = (question: string) => current.safeParse({ ...draft, question }).success;
   expect(accepts('你提到组织过一场排练，当时是怎么安排的？')).toBe(false);
-  expect(accepts('假如有49人登记，只有38个位置，90分钟后要离开，你怎么办？')).toBe(false);
+  expect(accepts('假如排练室容纳38人，登记49人，时长90分钟，你怎么办？')).toBe(false);
   expect(accepts('如果场地容纳38人、其中有一人需要协助，你会怎么安排？')).toBe(true);
   expect(accepts('你会先询问谁，然后怎么交付，又如何统计结果？')).toBe(false);
   expect(accepts('经费只够选一项活动，你会保留哪项，并给出执行计划？')).toBe(false);
@@ -377,4 +378,141 @@ it('can demonstrate the materials workflow offline without a fixed industry', as
       question: '看这份记录，哪项还没确认？',
     }).success,
   ).toBe(false);
+});
+
+it('allows different work using the same counts but prevents replaying the same question with new counts', () => {
+  const checked = mainQuestionSchema({
+    ...materials,
+    session: { round: 'professional', angle: 'tradeoff' },
+    practice: {
+      approach: 'apply',
+      recentQuestions: ['展厅有2个出口、3名志愿者和4批观众，你会先把志愿者安排在哪？'],
+      selectedPersonalTopic: false,
+    },
+  });
+  const ok = (question: string) => checked.safeParse({ ...draft, question }).success;
+  expect(ok('餐厅有2台炉灶、3份配菜和4口锅，你会先做哪道菜？')).toBe(true);
+  expect(ok('展厅有5个出口、6名志愿者和7批观众，你会先把志愿者安排在哪？')).toBe(false);
+  expect(ok('还是同一个展厅，2个出口够用吗？')).toBe(false);
+  expect(ok('那7份投诉里，哪类需要先处理？')).toBe(false);
+  expect(ok('假设一个小展厅只有两个出口，安排人流前你会先确认什么？')).toBe(true);
+});
+
+it('does not turn a clarification into an extra task or an unsupported numerical guess', () => {
+  const checked = followUpSchema({
+    ...materials,
+    session: { round: 'manager', angle: 'ownership' },
+  });
+  const ok = (question: string) => checked.safeParse({ ...follow, question }).success;
+  expect(ok('你会先查哪一项，又根据什么来定方向？')).toBe(false);
+  expect(ok('先看记录的时候，你会重点看哪一段、想确认什么？')).toBe(false);
+  expect(ok('具体的门槛你会定在多少？')).toBe(false);
+  expect(ok('你会先核对哪一项？')).toBe(true);
+});
+
+it('respects a candidate who explicitly asks to skip the current question', () => {
+  const checked = followUpSchema({
+    ...materials,
+    history: [{ ...materials.history[0]!, answer: '这题我不方便回答。' }],
+    session: { round: 'manager', angle: 'ownership' },
+  });
+  expect(
+    checked.safeParse({ ...follow, answerQuote: '不方便回答', question: '哪部分方便跟我讲？' })
+      .success,
+  ).toBe(false);
+  expect(
+    checked.safeParse({
+      decision: 'next_question',
+      rationale: '换个话题。',
+      targetCriterionIds: [],
+    }).success,
+  ).toBe(true);
+});
+
+it('keeps the closing quote but drops a suggestion that assumes an unstated schedule', async () => {
+  const suggestion = '培训那周，学员能跟督导一起实践吗？';
+  const fake = createModelAdapter(
+    new FakeLLM({
+      'interview.closing': [{ content: JSON.stringify({ quoteIndex: 0, suggestion }) }],
+    }),
+    'fake',
+  );
+  const result = await resolveClosingQuestion(
+    '入职会有培训吗？',
+    ['新员工接受督导培训。'],
+    0,
+    { evalRunId: 'unit', recordCall: vi.fn() },
+    new AbortController().signal,
+    fake.generateStructured,
+  );
+  expect(result.output).toEqual({ quoteIndex: 0, suggestion: null });
+});
+
+it('preserves the original standard or dimension in a follow-up', () => {
+  const scope = (question: string, answer: string) =>
+    followUpSchema({
+      ...materials,
+      history: [{ ...materials.history[0]!, question, answer }],
+      session: { round: 'professional', angle: 'diagnosis' },
+    });
+  const current = scope('你怎么核对引用的条款仍然有效？', '我会先找到最新的通知。');
+  const ok = (question: string) =>
+    current.safeParse({ ...follow, answerQuote: '最新的通知', question }).success;
+  expect(ok('你一般从哪里确认它是最新版本？')).toBe(false);
+  expect(ok('最新通知还没生效时，你会用哪份？')).toBe(true);
+  expect(ok('你会先查哪条生效信息？')).toBe(true);
+  const diagnose = scope('现在这条流转记录停住了，你会先查哪个环节？', '我先查记录。');
+  const diagnostic = (question: string) =>
+    diagnose.safeParse({ ...follow, answerQuote: '我先查记录', question }).success;
+  expect(diagnostic('你会先看哪一段时间的记录？')).toBe(false);
+  expect(diagnostic('你会先去查哪个环节的记录？')).toBe(true);
+});
+
+it('checks references to past events inside a question against the current conversation', () => {
+  const base: InterviewMaterials = {
+    ...materials,
+    history: [],
+    session: { round: 'professional', angle: 'tradeoff' },
+  };
+  const question = '如果运力紧张，和那批退货一起排，你会先安排哪项？';
+  const current = mainQuestionSchema(base);
+  expect(current.safeParse({ ...draft, question }).success).toBe(false);
+  const inContext = mainQuestionSchema({
+    ...base,
+    history: [
+      {
+        mainIndex: 0,
+        followUpIndex: 0,
+        question: '今天有一批退货等着入库。你第一步做什么？',
+        answer: '先按到货时段登记。',
+      },
+    ],
+  });
+  expect(inContext.safeParse({ ...draft, question }).success).toBe(true);
+});
+
+it('requires visible figures when referring to a pair of amounts', () => {
+  const base: InterviewMaterials = {
+    ...materials,
+    history: [],
+    session: { round: 'professional', angle: 'tradeoff' },
+  };
+  const current = mainQuestionSchema(base);
+  const question = '如果对方坚持要今天答复，你会怎么核对这两个金额？';
+  expect(current.safeParse({ ...draft, question }).success).toBe(false);
+  expect(
+    current.safeParse({ ...draft, question: '报价单写540元，确认单写570元。' + question }).success,
+  ).toBe(true);
+  const last = mainQuestionSchema({
+    ...base,
+    history: [
+      {
+        mainIndex: 0,
+        followUpIndex: 0,
+        question: '两份报价有何不同？',
+        answer: '其中一份是五百元，另一份是六百元。',
+      },
+    ],
+  });
+  expect(last.safeParse({ ...draft, question }).success).toBe(true);
 });

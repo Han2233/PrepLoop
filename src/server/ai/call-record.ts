@@ -21,6 +21,7 @@ type RunContext = {
 };
 export type CallContext = (ServiceContext | RunContext) & {
   related?: { type: string; id: string };
+  onInterviewIssue?: (category: string) => void;
   beforeCall?: (purpose: LlmPurpose) => void | Promise<void>;
 };
 

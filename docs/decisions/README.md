@@ -56,3 +56,4 @@
 | [0034](0034-progressive-preparation.md) | 按岗位职责分批发布面试准备内容 | 已实施，待个人试用 |
 | [0035](0035-interview-sessions.md) | 按面试类型组织问答，依据实际作答记录进度 | 已实施，待个人试用 |
 | [0036](0036-conversational-interviews.md) | 单次提问范围、预备题、候选人反问和现场材料 | 已实施，待个人试用 |
+| [0037](0037-interview-quality-and-recovery.md) | 模拟面试的出题恢复、复练和逐题复盘 | 已实施，待真人体验验收 |

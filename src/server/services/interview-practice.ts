@@ -105,11 +105,12 @@ export async function prepareInterviewPractice(ctx: ServiceContext, project: Pro
     !hr && catalogIds.size ? routeAnswerIds(ctx, project.id, role.version) : new Set<string>(),
   ]);
   const record = new Map<string, InterviewPracticeRecord>();
+  const asked = new Map<string, Set<string>>();
   for (const { state, endedAt } of history) {
     if ((state.session?.round === 'hr') !== hr) continue;
     const counted = new Set<string>();
     for (const turn of state.turns) {
-      if (!turn.answer || turn.hintLevel || turn.followUpIndex !== 0) continue;
+      if (turn.followUpIndex !== 0 || turn.recovery) continue;
       const topic = state.plan[turn.mainIndex];
       if (!topic) continue;
       const skillIds = topic.contextSkillId
@@ -118,8 +119,11 @@ export async function prepareInterviewPractice(ctx: ServiceContext, project: Pro
           ? [topic.practice.personalSkillId]
           : topic.skillIds;
       for (const skillId of skillIds) {
-        if (counted.has(skillId) || (state.roleVersion !== role.version && catalogIds.has(skillId)))
-          continue;
+        if (state.roleVersion !== role.version && catalogIds.has(skillId)) continue;
+        const criteria = asked.get(skillId) ?? new Set<string>();
+        for (const id of turn.reviewScope ?? turn.targetCriterionIds) criteria.add(id);
+        asked.set(skillId, criteria);
+        if (counted.has(skillId) || !turn.answer || turn.hintLevel) continue;
         counted.add(skillId);
         const previous = record.get(skillId);
         record.set(skillId, {
@@ -130,6 +134,16 @@ export async function prepareInterviewPractice(ctx: ServiceContext, project: Pro
         });
       }
     }
+  }
+  for (const [skillId, criteria] of asked) {
+    if (!criteria.size) continue;
+    const previous = record.get(skillId) ?? {
+      sessions: 0,
+      latest: 0,
+      questions: [],
+      status: 'unverified' as const,
+    };
+    record.set(skillId, { ...previous, askedCriterionIds: [...criteria] });
   }
   for (const skill of hr ? [] : skills) {
     const evidence = observations.filter(

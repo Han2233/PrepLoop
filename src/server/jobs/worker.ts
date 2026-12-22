@@ -20,6 +20,7 @@ import { JobFailure, jobTypeSchema, type JobOutcome, type JobProgress } from './
 interface JobExecution {
   ctx: ServiceContext;
   job: Readonly<Pick<ClaimedJob, 'id' | 'type' | 'step' | 'state' | 'payload' | 'attempts'>>;
+  queueMs?: number;
   signal: AbortSignal;
   checkpoint: (progress: JobProgress, transaction?: AppDatabase) => Promise<void>;
 }
@@ -82,6 +83,7 @@ export async function runNextJob(
         attempts: job.attempts,
       },
       signal: execution.signal,
+      queueMs: job.queueMs,
       checkpoint: (progress, transaction = db) => {
         execution.signal.throwIfAborted();
         return saveCheckpoint(transaction, job, progress);
@@ -171,14 +173,19 @@ async function claimLoop(
   signal: AbortSignal,
 ) {
   const workerId = randomUUID();
+  let activeUntil = 0;
   while (!signal.aborted) {
     try {
-      if (await runNextJob(db, workerId, handlers)) continue;
+      if (await runNextJob(db, workerId, handlers)) {
+        if (lane === 'interactive' || lane === 'preview') activeUntil = Date.now() + 30_000;
+        continue;
+      }
     } catch {
+      activeUntil = 0;
       logEvent({ event: 'worker.unavailable', lane });
     }
     try {
-      await delay(1000, undefined, { signal });
+      await delay(Date.now() < activeUntil ? 200 : 1000, undefined, { signal });
     } catch (error) {
       if (!signal.aborted) throw error;
     }

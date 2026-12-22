@@ -138,6 +138,14 @@ databaseTest(
     expect((await f.row(corrected))?.state.turns[1]).toMatchObject({ question: f.question });
     expect((await f.row(corrected))?.state.turns[1]?.prepared).toBeUndefined();
     expect(f.calls).toHaveBeenCalledTimes(3);
+    const diagnostic = (await db.select().from(jobs)).find(
+      (j) => j.payload.interviewId === corrected && j.state.preview === 'exchange_changed',
+    );
+    expect(diagnostic?.state).toMatchObject({
+      preview: 'exchange_changed',
+      queueMs: expect.any(Number),
+    });
+    expect(JSON.stringify(diagnostic?.state)).not.toContain('同事负责');
   },
 );
 
@@ -223,5 +231,33 @@ databaseTest(
     expect((await db.select().from(jobs)).find((job) => job.type === previewJobType)).toMatchObject(
       { status: 'succeeded', step: 'unused', state: {} },
     );
+  },
+);
+
+databaseTest(
+  'classifies bad preview drafts without serving a recovery or copying invalid text',
+  async ({ db }) => {
+    const f = await fixture(db);
+    const id = await f.start();
+    const wrong = {
+      content: JSON.stringify({
+        ...f.reply,
+        question: '你在简历里提到敏感内容？',
+        targetCriterionIds: ['unknown'],
+      }),
+    };
+    const fake = new FakeLLM({ 'interview.question': [wrong, wrong] });
+    await f.preview(createModelAdapter(fake, 'fake').generateStructured);
+    const diagnostic = (await db.select().from(jobs)).find((j) => j.type === previewJobType);
+    expect(diagnostic).toMatchObject({
+      status: 'failed',
+      lastError: 'interview_invalid_schema',
+      state: {
+        issues: expect.arrayContaining(['targetCriterionIds']),
+        queueMs: expect.any(Number),
+      },
+    });
+    expect(JSON.stringify(diagnostic?.state)).not.toContain('敏感内容');
+    expect((await f.row(id))?.state.turns).toHaveLength(1);
   },
 );

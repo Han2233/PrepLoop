@@ -63,10 +63,12 @@ import {
   listPendingReviewActions,
   queueReview,
   readCompletedReview,
+  readReviewPreview,
+  retryReview,
   reviewJobType,
 } from './reviews';
 
-async function archive(db: AppDatabase, material?: string) {
+async function archive(db: AppDatabase, material?: string, answerLast = false) {
   const [owner, outsider] = await db
     .insert(users)
     .values(
@@ -119,6 +121,7 @@ async function archive(db: AppDatabase, material?: string) {
     await step();
     await step();
   }
+  if (answerLast) await submitInterviewAnswer(ctx, projectId, interviewId, 3, '我先看执行计划。');
   await finishInterview(ctx, projectId, interviewId);
   const [job] = await db.select().from(jobs).where(eq(jobs.type, reviewJobType));
   const [first, follow, last] = await db.select().from(qaItems).orderBy(qaItems.seq);
@@ -756,6 +759,33 @@ databaseTest(
   },
 );
 
+databaseTest(
+  'queues a new pinned review when retrying an obsolete prompt version',
+  async ({ db }) => {
+    const { ctx, source, job } = await archive(db);
+    await db
+      .update(jobs)
+      .set({
+        status: 'failed',
+        lastError: 'review_version_changed',
+        idempotencyKey: 'obsolete-prompt',
+      })
+      .where(eq(jobs.id, job.id));
+    await retryReview(ctx, source.projectId, source.interviewId, source.revisionId);
+    const revisions = await db.select().from(jobs).where(eq(jobs.type, reviewJobType));
+    expect(revisions).toHaveLength(2);
+    expect(revisions).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: job.id, status: 'failed' }),
+        expect.objectContaining({
+          status: 'queued',
+          payload: expect.objectContaining({ revisionId: source.revisionId }),
+        }),
+      ]),
+    );
+  },
+);
+
 databaseTest('links a first demonstrated answer to its exact verified finding', async ({ db }) => {
   const { ctx, source, first, answers } = await archive(db);
   const criterion = (await loadRoleConfig('backend')).criteria.find(
@@ -972,6 +1002,60 @@ databaseTest(
       supplements: pinned,
       findings: [{ verdict: 'insufficient_evidence', evidence: [] }],
     });
+  },
+);
+
+databaseTest(
+  'saves verified questions while a slower question is still running',
+  async ({ db }) => {
+    const { ctx, other, source, first, follow, last } = await archive(db, undefined, true);
+    const model = createModelAdapter(new FakeLLM(), 'test-model');
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const questions: string[] = [];
+    let observed = false;
+    const handlers = registerJobHandlers([
+      [
+        reviewJobType,
+        createReviewHandler(async (input) => {
+          if (input.purpose === 'review.generate') {
+            const [id] = JSON.parse(input.messages[0]!.content).questionUtteranceIds;
+            questions.push(id);
+            if (id === first.questionUtteranceIds[0]) await gate;
+            if (id === last.questionUtteranceIds[0]) {
+              try {
+                expect(
+                  await readReviewPreview(ctx, source.projectId, source.interviewId),
+                ).toMatchObject({ total: 3, checked: 1 });
+                expect(
+                  await readReviewPreview(other, source.projectId, source.interviewId),
+                ).toBeNull();
+                expect(await latestReportId(ctx, source.projectId, source.interviewId)).toBeNull();
+                observed = true;
+              } finally {
+                release();
+              }
+            }
+          }
+          return model.generateStructured(input);
+        }),
+      ],
+    ]);
+    const timer = setTimeout(release, 1800);
+    try {
+      await runNextJob(db, 'review', handlers);
+    } finally {
+      clearTimeout(timer);
+    }
+    expect(questions).toEqual([
+      first.questionUtteranceIds[0],
+      follow.questionUtteranceIds[0],
+      last.questionUtteranceIds[0],
+    ]);
+    expect(observed).toBe(true);
+    expect(await readReviewPreview(ctx, source.projectId, source.interviewId)).toBeNull();
   },
 );
 

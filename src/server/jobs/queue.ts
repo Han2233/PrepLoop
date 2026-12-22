@@ -18,6 +18,7 @@ const released = { lockedBy: null, heartbeatAt: null, claimToken: null };
 
 const workFields = {
   id: jobs.id,
+  queueMs: sql<number>`least(2147483647, greatest(0, extract(epoch from (${now} - ${jobs.runAfter})) * 1000))::int`,
   ownerId: jobs.ownerId,
   type: jobs.type,
   step: jobs.step,

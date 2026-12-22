@@ -22,7 +22,7 @@ databaseTest('places a queued job in its own lane without revealing other jobs',
   const preview = await job(ctx, previewJobType, 'ahead');
   expect(await queueWait(ctx, preview)).toBeNull();
   expect(workerLanes.find((lane) => lane.types?.includes(previewJobType))).toMatchObject({
-    slots: 1,
+    slots: 2,
     types: [previewJobType],
   });
   const earlier = await job(other, 'review.generate', 'earlier');

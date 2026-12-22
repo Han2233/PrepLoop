@@ -40,6 +40,8 @@ const topicSchema = z.strictObject({
       // A chosen personal topic can inform the question without becoming review evidence.
       personalSkillId: z.string().optional(),
       criterionRotation: z.int().nonnegative().optional(),
+      criterionId: z.string().min(1).optional(),
+      newScenario: z.literal(true).optional(),
     })
     .optional(),
 });
@@ -55,7 +57,7 @@ interface DecisionRecord {
   proposal: InterviewDecision | null;
   call: InterviewCall | null;
   applied: 'follow_up' | 'next_question' | 'completed';
-  override: 'follow_up_limit' | 'time_budget' | null;
+  override: 'follow_up_limit' | 'time_budget' | 'invalid_probe' | null;
 }
 export interface InterviewTurn extends MainQuestion {
   seq: number;
@@ -71,6 +73,7 @@ export interface InterviewTurn extends MainQuestion {
   acknowledgedAt?: string;
   reviewScope?: string[];
   prepared?: true;
+  recovery?: 'invalid_json' | 'invalid_schema' | 'truncated' | 'empty_content';
   decisionMs?: number;
   skippedAt?: string;
   skipped?: true;
@@ -128,6 +131,8 @@ export function createInterviewState(
 type InterviewEvent =
   | { type: 'start' | 'abandon' | 'present_follow_up' | 'apply_limit' }
   | { type: 'skip'; skippedAt?: string }
+  | { type: 'recover_main'; draft: MainQuestion; reason: NonNullable<InterviewTurn['recovery']> }
+  | { type: 'skip_invalid_probe' }
   | { type: 'present_main'; draft: MainQuestion; call: InterviewCall }
   | { type: 'answer'; text: string; answeredAt?: string; answerAudioId?: string }
   | { type: 'decision'; proposal: InterviewDecision; call: InterviewCall };
@@ -164,12 +169,26 @@ export function advanceInterview(state: InterviewState, event: InterviewEvent): 
     case 'abandon':
       if (state.status === 'completed' || state.status === 'abandoned') return state;
       return { ...state, status: 'abandoned' };
+    case 'recover_main':
     case 'present_main':
     case 'present_follow_up': {
       if (state.status !== 'asking') break;
       let draft: MainQuestion;
-      let call: InterviewCall;
-      if (event.type === 'present_main') {
+      let call: InterviewCall | null;
+      if (event.type === 'recover_main') {
+        if (
+          !state.session ||
+          state.followUpIndex ||
+          state.retake ||
+          event.draft.basis ||
+          event.draft.questionTemplateId ||
+          event.draft.targetCriterionIds.length ||
+          event.draft.material
+        )
+          break;
+        draft = event.draft;
+        call = null;
+      } else if (event.type === 'present_main') {
         if (state.followUpIndex !== 0) break;
         draft = event.draft;
         call = event.call;
@@ -194,6 +213,7 @@ export function advanceInterview(state: InterviewState, event: InterviewEvent): 
       const seq = state.turns.length + 1;
       const turn: InterviewTurn = {
         ...draft,
+        ...(event.type === 'recover_main' && { recovery: event.reason }),
         call,
         seq,
         parentSeq: state.followUpIndex ? seq - state.followUpIndex : null,
@@ -239,12 +259,15 @@ export function advanceInterview(state: InterviewState, event: InterviewEvent): 
           },
         ],
       };
+    case 'skip_invalid_probe':
     case 'apply_limit':
     case 'decision': {
       if (state.status !== 'deciding' || !latest) break;
       const atLimit = state.followUpIndex >= state.maxFollowUps;
       const skipProbe = shouldSkipProbe(state);
       if (event.type === 'apply_limit' && !skipProbe) break;
+      if (event.type === 'skip_invalid_probe' && (!state.session || state.retake || skipProbe))
+        break;
       const timedOut = remainingTime(state) <= 0;
       const proposal = event.type === 'decision' ? event.proposal : null;
       const followUp = proposal?.decision === 'follow_up' && !skipProbe;
@@ -256,11 +279,13 @@ export function advanceInterview(state: InterviewState, event: InterviewEvent): 
         call: event.type === 'decision' ? event.call : null,
         applied,
         override:
-          timedOut || (skipProbe && !atLimit && proposal?.decision !== 'next_question')
-            ? 'time_budget'
-            : atLimit && proposal?.decision !== 'next_question'
-              ? 'follow_up_limit'
-              : null,
+          event.type === 'skip_invalid_probe'
+            ? 'invalid_probe'
+            : timedOut || (skipProbe && !atLimit && proposal?.decision !== 'next_question')
+              ? 'time_budget'
+              : atLimit && proposal?.decision !== 'next_question'
+                ? 'follow_up_limit'
+                : null,
       };
       const turns = [...state.turns.slice(0, -1), { ...latest, decision }];
       switch (applied) {

@@ -6,6 +6,22 @@ import { createModelAdapter } from './model';
 import { preparePrompt, prepareStructuredPrompt } from './prompt';
 import type { CallRecord } from './types';
 
+it('reports only safe interview issue categories, even for model-supplied keys', async () => {
+  const { model, input } = setup({
+    'interview.question': [
+      { content: '{"private-user-content":"secret"}' },
+      { content: '{"ready":true}' },
+    ],
+  });
+  const issues: string[] = [];
+  await model.generateStructured({
+    ...input,
+    purpose: 'interview.question',
+    ctx: { ...input.ctx, onInterviewIssue: (kind: string) => issues.push(kind) },
+  });
+  expect(issues).toEqual(['shape']);
+});
+
 const prompt = { id: 'unit.ready', version: '1', template: 'Return the requested state.' };
 const schema = z.strictObject({ ready: z.boolean() });
 const example = { ready: true };

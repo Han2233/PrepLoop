@@ -72,6 +72,18 @@ const interviewRetryHints = new Map<string, string>([
   ['rationale', '用一句话说明决定的理由。'],
 ]);
 
+// Diagnostic labels are allow-listed. Paths, messages and input text can all include user data.
+function interviewIssue(issue: z.core.$ZodIssue) {
+  const rule = issue.code === 'custom' ? issue.params?.rule : undefined;
+  if (
+    typeof rule === 'string' &&
+    ['repeat', 'context', 'numbers', 'options', 'multi_task', 'drift'].includes(rule)
+  )
+    return rule;
+  const key = issue.path[0];
+  return typeof key === 'string' && interviewRetryHints.has(key) ? key : 'shape';
+}
+
 export function createModelAdapter(
   source: ModelTransport | ((ctx: CallContext) => Promise<ModelTransport>),
   model: string,
@@ -86,7 +98,7 @@ export function createModelAdapter(
       model,
       system: prepared.system,
       messages,
-      params: generationParams(purpose, 'json_object'),
+      params: generationParams(purpose, 'json_object', prompt.id),
       exampleJson: JSON.stringify(example),
       offlineOutput: input.offlineOutput,
     };
@@ -109,6 +121,12 @@ export function createModelAdapter(
         const parsed = parseOutput(content, schema);
         if (!parsed.success) {
           interviewIssues = parsed.issues;
+          if (
+            ctx.onInterviewIssue &&
+            (purpose === 'interview.question' || purpose === 'interview.follow_up')
+          )
+            for (const kind of new Set(interviewIssues.map(interviewIssue)))
+              ctx.onInterviewIssue(kind);
           if (
             attempt === 1 &&
             (purpose === 'lesson.generate' ||
@@ -150,6 +168,14 @@ export function createModelAdapter(
             const probe =
               purpose === 'interview.follow_up' &&
               prompt.id.startsWith('interview.follow_up.session');
+            const repeated =
+              purpose === 'interview.question' &&
+              prompt.id.startsWith('interview.question.session') &&
+              interviewIssues.some((issue) => interviewIssue(issue) === 'repeat');
+            if (repeated)
+              hints.push(
+                '这个案例已经问过。不用原练习中的数字、代号或选项。保留当前考点，另设一个完整的小场景，例如出现了两份相冲突的记录，问对方如何做一个决定。不要只改数值或换个措辞。',
+              );
             if (probe) {
               // Never prompt a probe retry to invent an alternative exercise.
               const index = hints.findIndex((hint) => hint.startsWith('question：'));
@@ -162,7 +188,11 @@ export function createModelAdapter(
               id: prompt.id + '.retry',
               version:
                 prompt.version +
-                (probe || hints.some((hint) => hint.startsWith('material')) ? '.3' : '.2'),
+                (repeated
+                  ? '.4'
+                  : probe || hints.some((hint) => hint.startsWith('material'))
+                    ? '.3'
+                    : '.2'),
               template:
                 prepared.system +
                 '\n\n上次输出未通过检查。重新生成一个符合 schema 的完整 JSON 对象。' +

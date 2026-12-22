@@ -12,6 +12,7 @@ export interface InterviewMaterials {
   continuationQuote?: string;
   focus: string;
   practice?: {
+    newScenario?: boolean;
     approach: 'baseline' | 'clarify_foundation' | 'explain' | 'apply' | 'different_judgment';
     recentQuestions: string[];
     routeExercise?: string;
@@ -48,7 +49,7 @@ function missingFigures(exercise: string | undefined, question: string) {
   return (
     exercise &&
     (exercise.match(/[0-9０-９]+/gu)?.length ?? 0) >= 2 &&
-    !/[0-9０-９]/u.test(question) &&
+    (question.match(/[0-9０-９]+/gu)?.length ?? 0) < 2 &&
     /^(?:请)?(?:根据|依据|结合|基于|参照)[^，。？：]{0,20}(?:数据|数值|数字|报表|表格)[，。：]/u.test(
       question,
     )
@@ -101,17 +102,67 @@ export function repeatedMainQuestion(materials: InterviewMaterials, questionText
 }
 
 function recycledCase(materials: InterviewMaterials, questionText: string) {
-  const quantities = (s: string) => new Set(s.normalize('NFKC').match(/\d+(?:\.\d+)?%?/gu));
+  const normalize = (s: string) => s.normalize('NFKC');
+  const skeleton = (s: string) => comparable(normalize(s).replace(/\d+(?:\.\d+)?%?/gu, '#'));
+  const quantities = (s: string) =>
+    new Set(
+      normalize(s)
+        .replace(/\s/gu, '')
+        .match(/\d+(?:\.\d+)?(?:%|[\p{L}]{1,2})/gu),
+    );
   const values = quantities(questionText);
-  if (values.size < 3) return false;
+  const hasNumbers = /\d/u.test(questionText);
   return [
     ...(materials.practice?.recentQuestions ?? []),
     ...materials.history.filter((t) => !t.followUpIndex).map((t) => t.question),
   ].some((prior) => {
+    // Replacing only quantities leaves the same decision and wording.
+    if (hasNumbers && skeleton(prior) === skeleton(questionText)) return true;
+    if (values.size < 3) return false;
+    const before = comparable(prior);
+    const after = comparable(questionText);
+    // Small counts can recur even in unrelated scenarios. Require shared wording near the figures.
+    const numberContexts = [...after.matchAll(/\d+(?:\.\d+)?%?/gu)].map(({ index, 0: value }) =>
+      after.slice(Math.max(0, index - 2), index + value.length + 2),
+    );
+    if (numberContexts.filter((context) => before.includes(context)).length < 2) return false;
     const previous = quantities(prior);
     const common = [...values].filter((value) => previous.has(value)).length;
     return common >= 3 && common >= 0.75 * Math.min(previous.size, values.size);
   });
+}
+
+const caseReference =
+  /^(?:(?:好|明白|接着|继续)[,，。]?\s*)?(?:还是(?:同一个|那次|那批|这次)|沿用(?:上一题|上次|刚才)|(?:刚才|上次|上一场)(?:那|这)(?:道|个|次|批|组)|那[0-9０-９一二三四五六七八九十两百]+(?:件|条|名|人|份|批|个|组))/u;
+
+function missingCaseReference(materials: InterviewMaterials, draft: MainQuestion) {
+  const question = draft.question.trim();
+  if (caseReference.test(question) && !draft.material) return true;
+  const visible = [
+    draft.material ?? '',
+    draft.basis?.quote ?? '',
+    ...materials.history
+      .filter((turn) => turn.mainIndex === materials.history.at(-1)?.mainIndex)
+      .flatMap((turn) => [turn.question, turn.answer ?? '']),
+  ];
+  // Definite numerical comparisons need both values. Count only what was
+  // disclosed, not the private route exercise or the reference itself.
+  const pair =
+    /(?:这|那|上述|前述|以上)(?:两|俩|二|2)(?:个|笔|项|组|份)?(?:数字|数值|金额|数额|价格|报价|比例|单价|数目)/u;
+  const reference = pair.exec(question.normalize('NFKC'));
+  if (reference) {
+    const context = [reference.input.slice(0, reference.index), ...visible]
+      .join(' ')
+      .normalize('NFKC');
+    const values = context.match(
+      /\d+(?:[.,]\d+)*|[零〇一二三四五六七八九十百千万亿两]+(?=[元块万亿%])|百分之[零一二三四五六七八九十百]+/gu,
+    );
+    if ((values?.length ?? 0) < 2) return true;
+  }
+  // A definite reference to a group needs a visible antecedent, even in the middle of a sentence.
+  return [...question.matchAll(/那(?:批|组)([\p{Script=Han}]{2})/gu)].some(
+    ([, subject]) => subject && !visible.some((text) => text.includes(subject)),
+  );
 }
 
 // A compressed exercise can accidentally refer to labels that were never introduced.
@@ -139,7 +190,7 @@ function isSingleSpokenQuestion(text: string) {
     !/(?:什么|哪[一个项些份种条里]|怎么|如何|谁)[^。?]{0,22}并(?:且)?(?:说明|解释|列出|验证)(?:你会|你要|要)?(?:如何|怎样|为什么|怎么|哪|什么|是否|谁)/u.test(
       normalized,
     ) &&
-    !/(?:什么|哪(?:一|些|个|种|条|里)|怎么|如何|谁)[^。,.、?]{0,14}[,、](?:你(?:会|是|要)?|依据|又|还|再)?(?:怎么|为什么|如何|什么|哪(?:个|些|一|里)|谁(?:来|是|会))/u.test(
+    !/(?:什么|哪(?:一|些|个|种|条|里)|怎么|如何|谁)[^。,.、?]{0,14}[,、](?:你(?:会|是|要)?|依据|又|还|再)?(?:根据|依据|想确认|要确认|想看|要看)?(?:怎么|为什么|如何|什么|哪(?:个|些|一|里)|谁(?:来|是|会))/u.test(
       normalized,
     ) &&
     !/[，,；;。]\s*(?:并且?|然后|再|又|同时|另外|接着|最后|以及)(?:请|你)?(?:也|要|会|需要)?(?:怎么|怎样|如何|哪些|谁|什么|为什么|解释|说明|列出|说说|给出|判断(?!这?是否)|核实|验证)/u.test(
@@ -184,9 +235,19 @@ export function mainQuestionSchema(materials: InterviewMaterials) {
     if (materials.practice && !isConciseQuestion(draft.question))
       ctx.addIssue({ code: 'custom', path: ['question'], message: conciseQuestionMessage });
     if (missingFigures(materials.practice?.routeExercise, draft.question + (draft.material ?? '')))
-      ctx.addIssue({ code: 'custom', path: ['question'], message: 'Include the figures needed.' });
+      ctx.addIssue({
+        code: 'custom',
+        path: ['question'],
+        params: { rule: 'numbers' },
+        message: 'Include the figures needed.',
+      });
     if (materials.session && !isSingleSpokenQuestion(draft.question))
-      ctx.addIssue({ code: 'custom', path: ['question'], message: singleDecisionMessage });
+      ctx.addIssue({
+        code: 'custom',
+        path: ['question'],
+        params: { rule: 'multi_task' },
+        message: singleDecisionMessage,
+      });
     if (
       materials.session &&
       (missingOptionContext(
@@ -200,16 +261,30 @@ export function mainQuestionSchema(materials: InterviewMaterials) {
       ctx.addIssue({
         code: 'custom',
         path: ['question'],
+        params: { rule: 'options' },
         message: 'Define the choices, then ask for just one decision.',
+      });
+    if (materials.session && missingCaseReference(materials, draft))
+      ctx.addIssue({
+        code: 'custom',
+        path: ['question'],
+        params: { rule: 'context' },
+        message: 'State the facts of the scenario in this question. Do not assume an earlier case.',
       });
     if (materials.session && recycledCase(materials, draft.question))
       ctx.addIssue({
         code: 'custom',
         path: ['question'],
+        params: { rule: 'repeat' },
         message: 'Use an independent situation instead of reusing the same inputs.',
       });
     if (repeatedMainQuestion(materials, draft.question))
-      ctx.addIssue({ code: 'custom', path: ['question'], message: 'Main question already asked.' });
+      ctx.addIssue({
+        code: 'custom',
+        path: ['question'],
+        params: { rule: 'repeat' },
+        message: 'Main question already asked.',
+      });
     if (!validCriteria(materials, draft.targetCriterionIds))
       ctx.addIssue({
         code: 'custom',
@@ -290,6 +365,17 @@ export function followUpSchema(materials: InterviewMaterials) {
       });
     }
     if (draft.decision === 'follow_up') {
+      if (
+        materials.session &&
+        /^(?:不好意思[，,]\s*)?(?:这个问题我(?:想|就)?(?:跳过|不回答)|我(?:想|要)跳过(?:这道题|这一题|这题)|(?:这道题|这一题|这题)我不(?:想|方便)回答)(?:[，。！？,!?]|$)/u.test(
+          materials.history.at(-1)?.answer?.trim() ?? '',
+        )
+      )
+        ctx.addIssue({
+          code: 'custom',
+          path: ['decision'],
+          message: 'Respect the candidate’s explicit request to skip this question.',
+        });
       if (!isConciseQuestion(draft.question))
         ctx.addIssue({ code: 'custom', path: ['question'], message: conciseQuestionMessage });
       if (!materials.history.at(-1)?.answer?.includes(draft.answerQuote))
@@ -299,11 +385,48 @@ export function followUpSchema(materials: InterviewMaterials) {
           message: 'Quote the latest candidate answer.',
         });
       if (materials.session && !isSingleSpokenQuestion(draft.question))
-        ctx.addIssue({ code: 'custom', path: ['question'], message: singleDecisionMessage });
+        ctx.addIssue({
+          code: 'custom',
+          path: ['question'],
+          params: { rule: 'multi_task' },
+          message: singleDecisionMessage,
+        });
       if (materials.session) {
         const exchange = materials.history.filter(
           (t) => t.mainIndex === materials.history.at(-1)?.mainIndex,
         );
+        const original = exchange[0]?.question ?? '';
+        const asksAboutValidity = /现行|当前有效|仍然有效|仍有效|已生效|何时生效|适用(?:的|哪)/u;
+        const asksAboutStage = /哪.{0,3}(?:环节|阶段|个步骤|一步)/u;
+        if (
+          (asksAboutValidity.test(original) &&
+            /最新|最近更新/u.test(draft.question) &&
+            !/有效|现行|生效|适用|能(?:不)?能用|还(?:可)?以用|是否可用|该用哪/u.test(
+              draft.question,
+            )) ||
+          (asksAboutStage.test(original) &&
+            /哪.{0,3}(?:段时间|个时间点|个时段)/u.test(draft.question) &&
+            !asksAboutStage.test(draft.question))
+        )
+          ctx.addIssue({
+            code: 'custom',
+            path: ['question'],
+            params: { rule: 'drift' },
+            message:
+              'Preserve the original standard or dimension. Current applicability can differ from recency, and a process stage can differ from a time window.',
+          });
+
+        if (
+          /(?:定在|设[在为到]|调到|要给|需要报)[^，。？！?]{0,8}(?:多少|几成|百分之几)/u.test(
+            draft.question,
+          ) &&
+          !/(?:多少|几成|百分之几)/u.test(original)
+        )
+          ctx.addIssue({
+            code: 'custom',
+            path: ['question'],
+            message: 'Clarify the original judgment instead of requiring a new numerical choice.',
+          });
         const quantities = (s: string) => s.normalize('NFKC').match(/\d+(?:\.\d+)?%?/gu) ?? [];
         const visible = new Set([
           ...exchange.flatMap((turn) => quantities(turn.question + ' ' + (turn.answer ?? ''))),
@@ -313,12 +436,18 @@ export function followUpSchema(materials: InterviewMaterials) {
           ctx.addIssue({
             code: 'custom',
             path: ['question'],
+            params: { rule: 'numbers' },
             message: 'Do not introduce new figures into a clarification.',
           });
       }
       const current = comparable(draft.question);
       if (materials.history.some((turn) => comparable(turn.question) === current))
-        ctx.addIssue({ code: 'custom', path: ['question'], message: 'Follow-up already asked.' });
+        ctx.addIssue({
+          code: 'custom',
+          path: ['question'],
+          params: { rule: 'repeat' },
+          message: 'Follow-up already asked.',
+        });
     }
   });
 }

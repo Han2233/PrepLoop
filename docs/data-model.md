@@ -176,3 +176,11 @@
 主问题的 `material` 保留现场材料，追问通过 `parentSeq` 取回。专业问答的 `reviewScope` 固定可评价的要点，空数组表示未指定专业要点，缺失字段则兼容旧场次。原题复测复用材料和范围，复盘把材料作为 `questionMaterial` 单独传入，原话仍只能取自候选人发言。
 
 `closingLease` 防止多个页面同时生成反问回复，`closing` 保存一次跳过或已回答结果。反问不加入 `turns` 和归档转写，无需数据库迁移。
+
+## 复练、出题恢复和复盘预览（O9）
+
+`interviews.state.session.intent` 可选，`expand` 用于拓展新场景，`review` 用于复练薄弱点。题目计划在 `practice` 中可选记录指定的 `criterionId` 和 `newScenario`。正式发布的主问题仍通过 `reviewScope` 保存可评价范围。
+
+由程序恢复的主问题可记录 `recovery`，以空调用引用与模型题区分。跳过无效追问可记录 `invalid_probe`。交互任务检查点可记录排队时长 `queueMs`、预备题取舍 `preview` 和校验类别 `issues`。这些字段均兼容旧记录。
+
+复盘预览读取生成中报告已经保存的核验条目，沿用原有题目与证据引用。报告完成与下游进度同步发布。无需数据库迁移。

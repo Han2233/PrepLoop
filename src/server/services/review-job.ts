@@ -403,22 +403,32 @@ export function createReviewHandler(generate?: typeof generateStructured): JobHa
           throw error;
         });
     };
-    for (let offset = 0; offset < pending.length; offset += reviewConcurrency) {
-      const batch = pending.slice(offset, offset + reviewConcurrency);
-      // Drain the batch before releasing the lease, even if a model call fails.
-      const results = await Promise.allSettled(batch.map(reviewItem));
-      for (const [index, result] of results.entries()) {
-        signal.throwIfAborted();
-        if (result.status === 'rejected') throw result.reason;
-        await ctx.db.transaction(async (db) => {
-          await checkpoint(
-            { step: 'reviewing', state: { ...done.state, lastQaItemId: batch[index]!.id } },
-            db,
-          );
-          await saveReviewItem({ ...ctx, db }, report.id, result.value);
-        });
+    let nextItem = 0;
+    let failed = false;
+    const processItems = async () => {
+      try {
+        while (!failed && nextItem < pending.length) {
+          const item = pending[nextItem++]!;
+          const result = await reviewItem(item);
+          signal.throwIfAborted();
+          await ctx.db.transaction(async (db) => {
+            await checkpoint(
+              { step: 'reviewing', state: { ...done.state, lastQaItemId: item.id } },
+              db,
+            );
+            await saveReviewItem({ ...ctx, db }, report.id, result);
+          });
+        }
+      } catch (error) {
+        failed = true;
+        throw error;
       }
-    }
+    };
+    // Drain in-flight work before releasing the lease. Each verified item can be read independently.
+    const results = await Promise.allSettled(
+      Array.from({ length: Math.min(reviewConcurrency, pending.length) }, processItems),
+    );
+    for (const result of results) if (result.status === 'rejected') throw result.reason;
     await ctx.db.transaction(async (db) => {
       await checkpoint({ step: done.step, state: done.state }, db);
       await publishReview({ ...ctx, db }, report.id, archive);

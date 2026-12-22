@@ -1,10 +1,11 @@
-import { and, desc, eq, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { interviewIds } from '../../lib/interviews';
 import { reviewPromptRefs } from '../agents/reviewer';
 import { retryFailedJob } from '../db/repositories/jobs';
 import { AppError } from '../errors';
-import { jobs } from '../db/schema';
+import { findings, jobs, qaItems, reviewItems, reviews, utterances } from '../db/schema';
+import { readReviewArchive } from '../db/repositories/reviews';
 import type { ServiceContext } from './context';
 import { enqueueJob } from './jobs';
 
@@ -54,14 +55,20 @@ export async function queueReview(
   });
 }
 
-export async function reviewJob(
+async function currentReviewJob(
   ctx: ServiceContext,
   projectId: string,
   interviewId: string,
   revisionId?: string,
 ) {
   const [job] = await ctx.db
-    .select({ id: jobs.id, status: jobs.status, lastError: jobs.lastError })
+    .select({
+      id: jobs.id,
+      status: jobs.status,
+      lastError: jobs.lastError,
+      state: jobs.state,
+      payload: jobs.payload,
+    })
     .from(jobs)
     .where(
       and(
@@ -75,13 +82,135 @@ export async function reviewJob(
     .limit(1);
   return job;
 }
+export async function reviewJob(
+  ctx: ServiceContext,
+  projectId: string,
+  interviewId: string,
+  revisionId?: string,
+) {
+  const job = await currentReviewJob(ctx, projectId, interviewId, revisionId);
+  if (!job) return undefined;
+  const { id, status, lastError } = job;
+  return { id, status, lastError };
+}
+
+/** Read only immutable checked items from the current generating review. */
+export async function readReviewPreview(
+  ctx: ServiceContext,
+  projectId: string,
+  interviewId: string,
+) {
+  const { db, ownerId } = ctx;
+  const job = await currentReviewJob(ctx, projectId, interviewId);
+  if (!job || job.status === 'succeeded' || job.status === 'cancelled') return null;
+  const reviewId = z.uuid().safeParse(job.state.reviewId);
+  if (!reviewId.success) return null;
+  const source = reviewPayload.safeParse(job.payload);
+  if (!source.success) return null;
+  const [report] = await db
+    .select({ id: reviews.id })
+    .from(reviews)
+    .where(
+      and(
+        eq(reviews.ownerId, ownerId),
+        eq(reviews.id, reviewId.data),
+        eq(reviews.projectId, projectId),
+        eq(reviews.interviewId, interviewId),
+        eq(reviews.revisionId, source.data.revisionId),
+        eq(reviews.status, 'generating'),
+      ),
+    );
+  if (!report) return null;
+  const [questions, checked, verified] = await Promise.all([
+    db
+      .select({ id: qaItems.id, speechIds: qaItems.questionUtteranceIds })
+      .from(qaItems)
+      .where(
+        and(
+          eq(qaItems.ownerId, ownerId),
+          eq(qaItems.interviewId, interviewId),
+          eq(qaItems.revisionId, source.data.revisionId),
+        ),
+      )
+      .orderBy(asc(qaItems.seq)),
+    db
+      .select({ id: reviewItems.qaItemId })
+      .from(reviewItems)
+      .where(and(eq(reviewItems.ownerId, ownerId), eq(reviewItems.reviewId, report.id))),
+    db
+      .select({ id: findings.id, questionId: findings.qaItemId, finding: findings.finding })
+      .from(findings)
+      .where(
+        and(
+          eq(findings.ownerId, ownerId),
+          eq(findings.reviewId, report.id),
+          eq(findings.stage, 'verified'),
+          inArray(findings.verdict, ['keep', 'revise']),
+        ),
+      )
+      .orderBy(asc(findings.id)),
+  ]);
+  const checkedIds = new Set(checked.map(({ id }) => id));
+  const visibleQuestions = questions.filter(({ id }) => checkedIds.has(id));
+  const speechIds = visibleQuestions.flatMap(({ speechIds }) => speechIds);
+  const speech = speechIds.length
+    ? await db
+        .select({ id: utterances.id, text: utterances.text })
+        .from(utterances)
+        .where(
+          and(
+            eq(utterances.ownerId, ownerId),
+            eq(utterances.revisionId, source.data.revisionId),
+            inArray(utterances.id, speechIds),
+          ),
+        )
+    : [];
+  const text = new Map(speech.map(({ id, text }) => [id, text]));
+  return {
+    checked: visibleQuestions.length,
+    total: questions.length,
+    items: visibleQuestions.flatMap(({ id, speechIds }) =>
+      verified
+        .filter((row) => row.questionId === id)
+        .flatMap((row) =>
+          row.finding
+            ? [
+                {
+                  id: row.id,
+                  question: speechIds.map((speechId) => text.get(speechId)).join(' '),
+                  claim: row.finding.claim,
+                  quote: row.finding.evidence[0]?.quote,
+                  clarification:
+                    row.finding.issueType === 'insufficient_context'
+                      ? row.finding.suggestion
+                      : null,
+                },
+              ]
+            : [],
+        ),
+    ),
+  };
+}
+
 export async function retryReview(
   ctx: ServiceContext,
   projectId: string,
   interviewId: string,
   revisionId?: string,
 ) {
-  const job = await reviewJob(ctx, projectId, interviewId, revisionId);
+  const job = await currentReviewJob(ctx, projectId, interviewId, revisionId);
   if (!job) throw new AppError('not_found');
+  if (job.status === 'failed' && job.lastError === 'review_version_changed') {
+    const source = reviewPayload.parse(job.payload);
+    const archive = await readReviewArchive(ctx, source);
+    if (!archive) throw new AppError('not_found');
+    const { projectId, interviewId, revisionId } = source;
+    await queueReview(
+      ctx,
+      { projectId, interviewId, revisionId },
+      archive.interview.state.rubricVersion,
+    );
+    return;
+  }
   await retryFailedJob(ctx, reviewJobType, job.id);
 }

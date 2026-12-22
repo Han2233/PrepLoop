@@ -58,6 +58,7 @@ export async function beginSession(projectId: string, id: string, form: FormData
     round: form.get('round'),
     minutes: time === null || time === '' ? undefined : Number(time),
     areaId: form.get('areaId') || undefined,
+    intent: form.get('intent') || undefined,
   });
   if (!parsed.success) notFound();
   return launch(projectId, id, { session: parsed.data });

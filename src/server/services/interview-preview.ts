@@ -2,6 +2,7 @@ import { and, eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { interviewIds } from '../../lib/interviews';
 import { mainQuestionDraft } from '../agents/interviewer/schema';
+import { ModelCallError } from '../ai/types';
 import type { generateStructured } from '../ai';
 import { readInterview, type SavedInterview } from '../db/repositories/interviews';
 import { readDocument } from '../db/repositories/project-documents';
@@ -53,7 +54,7 @@ export async function queuePreview(ctx: ServiceContext, row: SavedInterview) {
 
 /** Background lane only. The job cannot change the interview or make a draft visible. */
 export function createPreviewHandler(generate?: typeof generateStructured): JobHandler {
-  return async ({ ctx, job, signal }) => {
+  return async ({ ctx, job, signal, checkpoint, queueMs }) => {
     const parsed = payload.safeParse(job.payload);
     if (!parsed.success) throw new JobFailure('interview_invalid_input', false);
     const anchor = parsed.data;
@@ -82,14 +83,35 @@ export function createPreviewHandler(generate?: typeof generateStructured): JobH
       resumeId ? readDocument(ctx, projectId, 'resume', resumeId) : null,
       jdId ? readDocument(ctx, projectId, 'job_description', jdId) : null,
     ]);
-    const next = await runInterviewStep(
-      state,
-      role,
-      { resume: resume?.text ?? '', job_description: jd?.text ?? '' },
-      { ...ctx, related: { type: 'interview', id: interviewId } },
-      AbortSignal.any([signal, AbortSignal.timeout(18_000)]),
-      generate,
-    );
+    const issues = new Set<string>();
+    const diagnostic = () => ({
+      ...(queueMs !== undefined && { queueMs }),
+      ...(issues.size && { issues: [...issues] }),
+    });
+    let next;
+    try {
+      next = await runInterviewStep(
+        state,
+        role,
+        { resume: resume?.text ?? '', job_description: jd?.text ?? '' },
+        {
+          ...ctx,
+          onInterviewIssue: (kind) => {
+            issues.add(kind);
+          },
+          related: { type: 'interview', id: interviewId },
+        },
+        AbortSignal.any([signal, AbortSignal.timeout(18_000)]),
+        generate,
+        undefined,
+        'preview',
+      );
+    } catch (error) {
+      signal.throwIfAborted();
+      if (!(error instanceof ModelCallError)) throw error;
+      await checkpoint({ step: 'discarded', state: diagnostic() });
+      throw new JobFailure('interview_' + error.code, false);
+    }
     const { call, question, material, basis, questionTemplateId, targetCriterionIds } =
       next.turns.at(-1)!;
     if (basis) return unused;
@@ -126,6 +148,7 @@ export async function tryPreparedQuestion(
   row: SavedInterview,
   state: InterviewState,
   role: RoleConfig,
+  observe?: (reason: string) => void,
 ) {
   if (
     state.status !== 'asking' ||
@@ -139,18 +162,28 @@ export async function tryPreparedQuestion(
   const first = state.turns[(last.parentSeq ?? last.seq) - 1];
   if (!first?.publishedAt) return;
   const [job] = await ctx.db
-    .select({ state: jobs.state })
+    .select({ state: jobs.state, status: jobs.status })
     .from(jobs)
     .where(
       and(
         eq(jobs.ownerId, ctx.ownerId),
         eq(jobs.type, previewJobType),
-        eq(jobs.status, 'succeeded'),
         eq(jobs.idempotencyKey, ctx.ownerId + '/' + previewKey(row.id, first.seq)),
       ),
     );
-  const parsed = preview.safeParse(job?.state);
-  if (!parsed.success) return;
+  if (!job) {
+    observe?.('not_scheduled');
+    return;
+  }
+  if (job.status !== 'succeeded') {
+    observe?.(job.status);
+    return;
+  }
+  const parsed = preview.safeParse(job.state);
+  if (!parsed.success) {
+    observe?.('unused');
+    return;
+  }
   const { anchor, roleVersion, resumeId, jdId, mainIndex, draft, call } = parsed.data;
   if (
     anchor.projectId !== row.projectId ||
@@ -160,14 +193,31 @@ export async function tryPreparedQuestion(
     roleVersion !== state.roleVersion ||
     resumeId !== row.resumeId ||
     jdId !== row.jdId ||
-    mainIndex !== state.mainIndex ||
-    (draft.material && !materialOpportunity(state)) ||
-    !fitsExchange(state, draft)
-  )
+    mainIndex !== state.mainIndex
+  ) {
+    observe?.('stale');
     return;
+  }
+  if (draft.material && !materialOpportunity(state)) {
+    observe?.('material');
+    return;
+  }
+  if (!fitsExchange(state, draft)) {
+    observe?.(
+      last.decision.proposal?.decision === 'next_question' &&
+        last.decision.proposal.continuationQuote
+        ? 'continuation'
+        : 'exchange_changed',
+    );
+    return;
+  }
   const criteria = interviewMainCriteria(role, state);
-  if (draft.targetCriterionIds.some((id) => !criteria.some((c) => c.criterionId === id))) return;
+  if (draft.targetCriterionIds.some((id) => !criteria.some((c) => c.criterionId === id))) {
+    observe?.('criterion');
+    return;
+  }
   const next = advanceInterview(state, { type: 'present_main', draft, call });
+  observe?.('adopted');
   next.turns.at(-1)!.prepared = true;
   return next;
 }

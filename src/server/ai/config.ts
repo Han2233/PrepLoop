@@ -41,7 +41,17 @@ export const generationConfig = {
 } as const;
 export type LlmPurpose = keyof typeof generationConfig;
 
-export function generationParams(purpose: LlmPurpose, format: 'json_object' | 'text') {
-  return { ...generationConfig[purpose], thinking: 'enabled' as const, responseFormat: format };
+export function generationParams(
+  purpose: LlmPurpose,
+  format: 'json_object' | 'text',
+  promptId?: string,
+) {
+  return {
+    ...generationConfig[purpose],
+    ...(purpose === 'interview.question' &&
+      promptId?.startsWith('interview.question.session') && { reasoningEffort: 'low' as const }),
+    thinking: 'enabled' as const,
+    responseFormat: format,
+  };
 }
 export type GenerationParams = ReturnType<typeof generationParams>;

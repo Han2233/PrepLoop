@@ -1,7 +1,8 @@
 import { materialForTurn, materialOpportunity } from '../domain/interview-material';
 import type { MaterialHint } from '../../lib/personal-materials';
 import { askMainQuestion, decideFollowUp } from '../agents/interviewer';
-import type { InterviewMaterials } from '../agents/interviewer/schema';
+import { ModelCallError } from '../ai/types';
+import { mainQuestionSchema, type InterviewMaterials } from '../agents/interviewer/schema';
 import type { generateStructured } from '../ai';
 import type { CallContext } from '../ai/call-record';
 import type { RoleConfig } from '../content/role-config';
@@ -36,6 +37,8 @@ export function interviewMainCriteria(role: RoleConfig, state: InterviewState) {
   const topic = state.plan[state.mainIndex]!;
   const criteria = interviewTopicCriteria(role, topic);
   if (!state.session || criteria.length < 2) return criteria;
+  const selected = criteria.find((c) => c.criterionId === topic.practice?.criterionId);
+  if (selected) return [selected];
   const rotation = topic.practice?.criterionRotation ?? 0;
   return [criteria[rotation % criteria.length]!];
 }
@@ -49,6 +52,7 @@ export async function runInterviewStep(
   signal?: AbortSignal,
   generate?: typeof generateStructured,
   hints?: MaterialHint[],
+  mode: 'interactive' | 'preview' = 'interactive',
 ) {
   signal?.throwIfAborted();
   if (state.status !== 'asking' && state.status !== 'deciding')
@@ -87,6 +91,7 @@ export async function runInterviewStep(
       (state.status === 'asking' || targeted) && {
         practice: {
           approach: topic.practice.approach,
+          newScenario: topic.practice.newScenario,
           routeExercise: topic.practice.routeExercise,
           recentQuestions: topic.practice.recentQuestions,
           selectedPersonalTopic: !!topic.practice.personalSkillId,
@@ -124,7 +129,22 @@ export async function runInterviewStep(
       state.status === 'asking' && { personalAngles: hints.map((h) => h.focus) }),
   };
   if (state.status === 'asking') {
-    const result = await askMainQuestion(materials, ctx, signal, generate);
+    let result;
+    try {
+      result = await askMainQuestion(materials, ctx, signal, generate);
+    } catch (error) {
+      if (
+        mode === 'preview' ||
+        !materials.session ||
+        state.retake ||
+        signal?.aborted ||
+        !malformed(error)
+      )
+        throw error;
+      const draft = recoveryQuestion(materials);
+      if (!draft) throw error;
+      return advanceInterview(state, { type: 'recover_main', draft, reason: error.code });
+    }
     return advanceInterview(state, {
       type: 'present_main',
       draft: result.output,
@@ -148,10 +168,60 @@ export async function runInterviewStep(
         documents: { resume: '', job_description: '' },
       }
     : materials;
-  const result = await decideFollowUp(visible, ctx, signal, generate);
+  let result;
+  try {
+    result = await decideFollowUp(visible, ctx, signal, generate);
+  } catch (error) {
+    if (
+      mode === 'preview' ||
+      !materials.session ||
+      state.retake ||
+      signal?.aborted ||
+      !malformed(error)
+    )
+      throw error;
+    return advanceInterview(state, { type: 'skip_invalid_probe' });
+  }
   return advanceInterview(state, {
     type: 'decision',
     proposal: result.output,
     call: callRef(result),
   });
+}
+
+function malformed(error: unknown): error is ModelCallError & {
+  code: 'invalid_schema' | 'invalid_json' | 'empty_content' | 'truncated';
+} {
+  return (
+    error instanceof ModelCallError &&
+    ['invalid_schema', 'invalid_json', 'empty_content', 'truncated'].includes(error.code)
+  );
+}
+
+// Local recovery uses the public topic title only. Never interpolate a hidden
+// exercise, a criterion, or anything the model returned on a failed attempt.
+function recoveryQuestion(materials: InterviewMaterials) {
+  const subject = materials.focus.trim();
+  if (!/^[\p{L}\p{N}\p{Zs}（）()、·+.#/，,：:—&%\-]{1,100}$/u.test(subject)) return;
+  const questions =
+    materials.session?.round === 'hr'
+      ? [
+          '谈到「' + subject + '」，你对下一份工作有什么期待？',
+          '在「' + subject + '」这方面，你希望自己有怎样的成长？',
+        ]
+      : [
+          '如果让你接手「' + subject + '」这项工作，你会先确认什么？',
+          '做「' + subject + '」时，你怎么判断结果能不能交付？',
+          '关于「' + subject + '」，什么情况会让你改变原来的做法？',
+        ];
+  const schema = mainQuestionSchema(materials);
+  for (const question of questions) {
+    const checked = schema.safeParse({
+      question,
+      basis: null,
+      questionTemplateId: null,
+      targetCriterionIds: [],
+    });
+    if (checked.success) return checked.data;
+  }
 }

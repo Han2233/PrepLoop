@@ -18,7 +18,11 @@ export function RefreshWhilePending({ interactive = false }: { interactive?: boo
           refresh();
           schedule();
         },
-        interactive && performance.now() - started < 10000 ? 750 : 2500,
+        interactive && performance.now() - started < 10000
+          ? 450
+          : interactive && performance.now() - started < 25000
+            ? 1000
+            : 2500,
       );
     }
     schedule();

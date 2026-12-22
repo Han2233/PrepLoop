@@ -18,7 +18,7 @@ import { materialHintSchema } from '../../lib/personal-materials';
 
 const payload = interviewIds.extend({ version: z.int().positive() });
 export function createInterviewHandler(generate?: typeof generateStructured): JobHandler {
-  return async ({ ctx, job, checkpoint, signal: lease }) => {
+  return async ({ ctx, job, checkpoint, signal: lease, queueMs }) => {
     const parsed = payload.safeParse(job.payload);
     if (!parsed.success) throw new JobFailure('interview_invalid_input', false);
     const { projectId, interviewId, version } = parsed.data;
@@ -48,7 +48,18 @@ export function createInterviewHandler(generate?: typeof generateStructured): Jo
         row.resumeId ? readDocument(ctx, projectId, 'resume', row.resumeId) : undefined,
         row.jdId ? readDocument(ctx, projectId, 'job_description', row.jdId) : undefined,
       ]);
-      const callContext = { ...ctx, related: { type: 'interview', id: interviewId } };
+      const diagnostics: JobData = queueMs === undefined ? {} : { queueMs };
+      const observe = (reason: string) => {
+        diagnostics.preview = reason;
+      };
+      const issues: string[] = [];
+      const callContext = {
+        ...ctx,
+        onInterviewIssue: (category: string) => {
+          issues.push(category);
+        },
+        related: { type: 'interview', id: interviewId },
+      };
       const topic = row.state.plan[row.state.mainIndex];
       let hints = z.array(materialHintSchema).max(2).optional().parse(job.state.personalReferences);
       if (
@@ -77,7 +88,7 @@ export function createInterviewHandler(generate?: typeof generateStructured): Jo
       // The preview may have finished between the decision and the foreground claim.
       const ready =
         session && row.state.status === 'asking' && !hints?.length
-          ? await tryPreparedQuestion(ctx, row, row.state, role)
+          ? await tryPreparedQuestion(ctx, row, row.state, role, observe)
           : undefined;
       let next =
         ready ??
@@ -93,9 +104,13 @@ export function createInterviewHandler(generate?: typeof generateStructured): Jo
       if (session && row.state.status === 'deciding' && next.status === 'asking') {
         next.turns.at(-1)!.decisionMs = Date.now() - started;
         if (next.followUpIndex > 0) next = advanceInterview(next, { type: 'present_follow_up' });
-        else next = (await tryPreparedQuestion(ctx, row, next, role)) ?? next;
+        else next = (await tryPreparedQuestion(ctx, row, next, role, observe)) ?? next;
       }
-      const state: JobData = hints?.length ? { personalReferences: hints } : {};
+      const state: JobData = {
+        ...(hints?.length && { personalReferences: hints }),
+        ...(session && diagnostics),
+        ...(issues.length && { issues }),
+      };
       await ctx.db.transaction(async (db) => {
         await checkpoint({ step: 'saved', state }, db);
         const current = next.turns.at(-1);

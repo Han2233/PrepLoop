@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import { expect } from 'vitest';
 import { loadRoleConfig } from '../content/load-role-config';
-import { projects, qaItems, skillObservations, users } from '../db/schema';
+import { interviews, projects, qaItems, skillObservations, users } from '../db/schema';
 import { databaseTest } from '../db/testing/database-test';
 import { readProject } from '../db/repositories/projects';
 import { prepareInterviewPractice } from './interview-practice';
@@ -322,6 +322,46 @@ databaseTest(
       'unpracticed',
       'missing',
     ]);
+    const recoveryInterview = randomUUID();
+    await startInterview(ctx, projectId, recoveryInterview, {
+      session: { round: 'professional', minutes: 30 },
+    });
+    const original = (await readInterview(ctx, projectId, recoveryInterview))!.state;
+    const fallback = {
+      seq: 1,
+      mainIndex: 0,
+      followUpIndex: 0,
+      parentSeq: null,
+      question: '接手这项工作，你会先确认什么？',
+      answer: '我会先找同事核对。',
+      call: null,
+      decision: null,
+      basis: null,
+      questionTemplateId: null,
+      targetCriterionIds: [],
+      reviewScope: [],
+      recovery: 'invalid_schema' as const,
+    };
+    const { recovery: _, ...followUp } = fallback;
+    await db
+      .update(interviews)
+      .set({
+        state: {
+          ...original,
+          status: 'completed',
+          plan: [{ focus: '核对来源', skillIds: [skillId] }],
+          turns: [
+            fallback,
+            { ...followUp, seq: 2, parentSeq: 1, followUpIndex: 1, question: '你会先找哪位同事？' },
+          ],
+        },
+        status: 'completed',
+        endedAt: new Date(),
+      })
+      .where(eq(interviews.id, recoveryInterview));
+    expect((await projectSkillMap(ctx, projectId))?.duties?.[0]?.status).toBe('unpracticed');
+    const afterRecovery = await prepareInterviewPractice(ctx, (await readProject(ctx, projectId))!);
+    expect(afterRecovery.record.get(skillId)?.sessions ?? 0).toBe(0);
     const guided = randomUUID();
     await startInterview(ctx, projectId, guided, { skillId });
     await revealInterviewHint(ctx, projectId, guided, 1, 1);

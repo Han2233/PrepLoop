@@ -10,10 +10,10 @@ import { interviewJobType } from './interviews';
 
 /**
  * Interview steps have a person waiting in the page, so they get their own lane. Speculative work
- * gets one separate slot and cannot block a lesson or a review. The worker and the queue notes read this together.
+ * gets its own slots and cannot block a lesson or a review. The worker and the queue notes read this together.
  */
 const interactive = { name: 'interactive', types: [interviewJobType], slots: 2 };
-const preview = { name: 'preview', types: [previewJobType], slots: 1 };
+const preview = { name: 'preview', types: [previewJobType], slots: 2 };
 const background = { name: 'background', slots: 2 };
 export const workerLanes: WorkerLane[] = [interactive, preview, background];
 const interactiveTypes: readonly string[] = interactive.types;
