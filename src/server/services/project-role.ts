@@ -38,6 +38,23 @@ export const sectionProgressSchema = z.strictObject({
     .min(2)
     .max(8),
   audit: status,
+  growthRequests: z
+    .array(
+      z.strictObject({
+        amount: z.int().positive().max(12),
+        area: z.int().min(0).max(7).optional(),
+        target: z.int().min(1).max(12).optional(),
+      }),
+    )
+    // Eight areas, whole project, manual refill and a longer follow-on session.
+    .max(11)
+    .optional(),
+  growth: z
+    .strictObject({
+      batch: z.int().positive(),
+      added: z.int().nonnegative().max(12),
+    })
+    .optional(),
   uncertain: z.array(z.string()),
 });
 export const snapshotSchema = z.strictObject({

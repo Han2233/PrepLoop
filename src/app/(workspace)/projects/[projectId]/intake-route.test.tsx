@@ -4,6 +4,7 @@ import { expect, it, vi } from 'vitest';
 import { projectCurriculum, snapshotSchema } from '@/server/services/project-role';
 import { GeneratedRoute, Planning, TopicDetails } from './intake-route';
 
+vi.mock('./practice-growth-action', () => ({ addPracticeQuestions: vi.fn() }));
 vi.mock('./section-actions', () => ({ prioritizePreparationSection: vi.fn() }));
 vi.mock('../intake-actions', () => ({ retryPreparationIntake: vi.fn() }));
 
@@ -122,11 +123,18 @@ it('opens published practice while keeping queued blocks and failed actions in t
   });
   const curriculum = projectCurriculum(snapshot.plan, snapshot.bank, 'project');
   const html = renderToStaticMarkup(
-    <GeneratedRoute projectId="project" snapshot={snapshot} areas={curriculum.areas} states={{}} />,
+    <GeneratedRoute
+      projectId="project"
+      snapshot={snapshot}
+      areas={curriculum.areas}
+      states={{}}
+      growth={{ status: 'idle', added: 0 }}
+    />,
   );
   expect(html).toContain('1 题可练');
   expect(html).toContain('可练 · 待补充');
   expect(html).toContain('优先准备');
+  expect(html).not.toContain('补充新题');
   expect(html).toContain('准备失败');
   expect(html).toContain('重试查漏');
   expect(html).toContain('研究结论是否要提供行动建议');
@@ -153,4 +161,77 @@ it('labels the progress ring by core duties instead of generated exercises', () 
   expect(html).toContain('查看核心职责');
   expect(html).toContain('答过待补');
   expect(html).toContain('缺可练题');
+});
+
+it('shows the latest supplement and the selected exercise without expanding the route', () => {
+  const topics = Array.from({ length: 9 }, (_, i) => ({
+    ...topic,
+    title: '练习 ' + (i + 1),
+    practiceId: i > 4 ? 'added' + (i - 5) : undefined,
+    expansion:
+      i > 4
+        ? {
+            batch: 1,
+            angleId: 'general-verification',
+            angleVersion: 1,
+            difference: '本题需要核对实测结果。',
+            checkedBy: {
+              invocationId: 'd94bc646-c458-49dd-b549-19e52ae53b37',
+              attempt: 1,
+              promptRef: 'planner.growth@1#fake',
+            },
+          }
+        : undefined,
+  }));
+  const snapshot = snapshotSchema.parse({
+    plan: {
+      title: '访谈',
+      roleName: '用户研究员',
+      summary: '先尝试再核对。',
+      bank: null,
+      resumeExcerpt: null,
+      jdExcerpt: null,
+      areas: [
+        { title: '访谈准备', topics },
+        { title: '整理观察', topics: [topic] },
+      ],
+    },
+    bank: null,
+    model: 'fake',
+    promptRef: 'planner.outline@1#fake',
+    sections: {
+      generationId: '642c3fd3-d8cd-4207-8039-295dfe5a76ef',
+      audit: 'ready',
+      uncertain: [],
+      items: ['访谈准备', '整理观察'].map((title) => ({
+        title,
+        duties: [title],
+        priority: 'core',
+        jdQuote: null,
+        resumeQuote: null,
+        status: 'ready',
+        requested: false,
+      })),
+    },
+  });
+  const [area] = projectCurriculum(snapshot.plan, snapshot.bank, 'project').areas;
+  const html = renderToStaticMarkup(
+    <GeneratedRoute
+      projectId="project"
+      snapshot={snapshot}
+      areas={[area!]}
+      recommendedSkill="added0"
+      states={{}}
+      growth={{ status: 'ready', added: 4 }}
+    />,
+  );
+  expect(html).toContain('补充新题');
+  expect(html).toContain('已新增 4 题');
+  expect(html).toContain('9 题可练');
+  expect(html).toContain('查看另外 2 题');
+  const [visible, collapsed] = html.split('查看另外 2 题');
+  expect(visible).toContain('skill=added3');
+  expect(visible).toMatch(/<a[^>]*aria-current="true"[^>]*skill=added0"/);
+  expect(collapsed).toContain('skill=added1');
+  expect(collapsed).toContain('skill=added2');
 });

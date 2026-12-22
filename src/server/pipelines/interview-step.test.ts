@@ -285,7 +285,7 @@ it('keeps HR prompts, follow-ups and time limits isolated from professional rubr
   expect(first.turns[0]?.call?.promptRef).toMatch(/^interview\.question\.session@/);
   const reply = advanceInterview(first, { type: 'answer', text: '我想得到实际合作的机会。' });
   const follow = await step(reply);
-  expect(follow.turns[0]?.decision?.call?.promptRef).toMatch(/^interview\.follow_up\.session@/);
+  expect(follow.turns[0]?.decision?.call?.promptRef).toMatch(/^interview\.follow_up\.session\.hr@/);
   for (const [request] of calls.mock.calls) {
     expect(JSON.parse(request.messages[0]!.content)).toMatchObject({
       session: { round: 'hr', angle: 'motivation' },

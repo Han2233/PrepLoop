@@ -17,6 +17,11 @@ import { QueueNote } from '@/app/(workspace)/queue-note';
 import type { intakeStatus } from '@/server/services/project-intake';
 import type { projectCurriculum, snapshotSchema } from '@/server/services/project-role';
 import { SubmitButton } from '@/components/common/submit-button';
+import {
+  PracticeGrowthControl,
+  type PracticeGrowthStatus,
+} from '@/components/projects/practice-growth-control';
+import { addPracticeQuestions } from './practice-growth-action';
 import { prioritizePreparationSection } from './section-actions';
 import { retryPreparationIntake } from '../intake-actions';
 
@@ -154,6 +159,7 @@ export function GeneratedRoute({
   completedLessons,
   duties,
   stopped,
+  growth,
 }: {
   projectId: string;
   snapshot: ReturnType<typeof snapshotSchema.parse>;
@@ -163,6 +169,7 @@ export function GeneratedRoute({
   completedLessons?: number;
   duties?: React.ComponentProps<typeof CoreDutyRing>['duties'] | null;
   stopped?: boolean;
+  growth?: PracticeGrowthStatus;
 }) {
   const { plan, bank, matching, sections } = snapshot;
   const changes = sections?.changes;
@@ -220,6 +227,13 @@ export function GeneratedRoute({
           {available} 题可练 · {prepared} / {sections.items.length} 个板块已备齐
         </p>
       )}
+      {growth && sections?.audit === 'ready' && (
+        <PracticeGrowthControl
+          key={sections.generationId}
+          growth={growth}
+          action={addPracticeQuestions.bind(null, projectId, sections.generationId)}
+        />
+      )}
       {stopped && (
         <div className="flex items-center justify-between gap-2">
           <span className="text-caption text-muted-foreground">后台准备已暂停</span>
@@ -243,6 +257,44 @@ export function GeneratedRoute({
         <ol className="divide-border-subtle divide-y">
           {areas.map((area, index) => {
             const item = sections?.items[index];
+            const original = area.topics.filter(
+              (topic) => !('expansion' in topic && topic.expansion),
+            );
+            const added = area.topics.filter((topic) => 'expansion' in topic && topic.expansion);
+            const visibleTopics = [...original.slice(0, 5), ...added.slice(-1)];
+            const selected = area.topics.find((topic) => topic.skillId === recommendedSkill);
+            if (selected && !visibleTopics.includes(selected)) visibleTopics.push(selected);
+            const moreTopics = area.topics.filter((topic) => !visibleTopics.includes(topic));
+            const topicLink = (t: Topic) => {
+              const current = t.skillId === recommendedSkill;
+              return (
+                <Link
+                  key={t.skillId}
+                  href={home + '?skill=' + encodeURIComponent(t.skillId)}
+                  aria-current={current ? 'true' : undefined}
+                  className={cn(
+                    'rounded-item text-meta lg:text-body flex min-h-10 items-center gap-2 px-2 py-2 lg:px-3',
+                    current
+                      ? 'bg-primary-soft text-primary-soft-foreground font-semibold'
+                      : 'hover:bg-muted font-medium',
+                  )}
+                >
+                  <span className="shrink-0">
+                    <SkillStatusIcon status={status(t)} />
+                  </span>
+                  <span className="min-w-0 flex-1 wrap-anywhere">
+                    {t.title}
+                    {'expansion' in t && !!t.expansion && (
+                      <span className="text-caption text-subtle-foreground ml-1">补充</span>
+                    )}
+                    {states[t.skillId]?.unavailable && (
+                      <span className="text-caption">（未启用）</span>
+                    )}
+                  </span>
+                  {current && <ChevronRight aria-hidden className="size-4 shrink-0" />}
+                </Link>
+              );
+            };
             return (
               <li
                 key={area.areaId}
@@ -294,33 +346,15 @@ export function GeneratedRoute({
                 )}
                 {item?.status === 'failed' && sectionButton(index, '重试')}
                 {item?.status === 'pending' && !item.requested && sectionButton(index, '优先准备')}
-                {area.topics.map((t) => {
-                  const current = t.skillId === recommendedSkill;
-                  return (
-                    <Link
-                      key={t.skillId}
-                      href={home + '?skill=' + encodeURIComponent(t.skillId)}
-                      aria-current={current ? 'true' : undefined}
-                      className={cn(
-                        'rounded-item text-meta lg:text-body flex min-h-10 items-center gap-2 px-2 py-2 lg:px-3',
-                        current
-                          ? 'bg-primary-soft text-primary-soft-foreground font-semibold'
-                          : 'hover:bg-muted font-medium',
-                      )}
-                    >
-                      <span className="shrink-0">
-                        <SkillStatusIcon status={status(t)} />
-                      </span>
-                      <span className="min-w-0 flex-1 wrap-anywhere">
-                        {t.title}
-                        {states[t.skillId]?.unavailable && (
-                          <span className="text-caption">（未启用）</span>
-                        )}
-                      </span>
-                      {current && <ChevronRight aria-hidden className="size-4 shrink-0" />}
-                    </Link>
-                  );
-                })}
+                {visibleTopics.map(topicLink)}
+                {moreTopics.length > 0 && (
+                  <details className="text-caption text-muted-foreground px-1">
+                    <summary className="w-fit cursor-pointer px-1 py-1">
+                      查看另外 {moreTopics.length} 题
+                    </summary>
+                    {moreTopics.map(topicLink)}
+                  </details>
+                )}
               </li>
             );
           })}

@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { maxDocumentChars } from '../../../lib/project-documents';
+import { selectInterviewLibraryAngles } from '../../domain/interview-library';
 import { generateStructured } from '../../ai';
 import type { CallContext } from '../../ai/call-record';
 
@@ -156,13 +157,23 @@ export function expandSection(
   generate = generateStructured,
 ) {
   const section = input.sections[input.index]!;
+  const angles = section.duties.map((duty) => ({
+    duty,
+    prompts: selectInterviewLibraryAngles({
+      roleName: input.roleName,
+      duty,
+      skill: section.title,
+      limit: 5,
+    }).map((a) => a.prompt),
+  }));
   return generate({
     purpose: 'planner.expand_section',
     prompt: {
       id: 'planner.sections.expand',
-      version: '2',
+      version: '3',
       template: [
         safety,
+        'angles 仅为提问角度。请用本岗位的原始职责和适合候选人年资的工作决定改写。与职责无关的场景、行业术语必须舍弃。不能把它们当作工作经历、招聘要求或评分标准。要求实测、比较变化或归因时，先核对材料能否证明结论，允许说明证据边界。',
         '只展开 section 指定的板块。先按 duties 检查哪些职责缺少可独立回答的题，优先覆盖缺口，再沿同一职责补不同的判断。比如先辨别两种处理方式，再在条件改变时选方案，或用一条结果记录检查选择是否有效。案例与依据只来自本次目标和可核对的资料。材料支持时写2–4题；只有一个独立判断时写1题；5题只用于确有足够不同要求的板块。每题 duty 必须逐字选自本板块 duties。existing 是已经开放的练习，不能复制。其他板块供判断边界，不要替它们出题。',
         exerciseGuide,
       ].join('\n'),
@@ -183,7 +194,7 @@ export function expandSection(
         criteria: ['说出可核对的结果', '说明如何检查结果是否满足要求'],
       })),
     }),
-    messages: [{ role: 'user', content: JSON.stringify({ ...input, section }) }],
+    messages: [{ role: 'user', content: JSON.stringify({ ...input, section, angles }) }],
     ctx,
     signal,
   });

@@ -56,10 +56,14 @@ function exercise(
   decisions: unknown[],
   source = input,
   sourceCards = cards,
+  boundary?: unknown,
 ) {
   const fake = new FakeLLM({
     'review.generate': [{ content: JSON.stringify({ findings }) }],
-    'review.verify': [{ content: JSON.stringify({ decisions }) }],
+    'review.verify': [
+      ...(boundary ? [{ content: JSON.stringify(boundary) }] : []),
+      { content: JSON.stringify({ decisions }) },
+    ],
   });
   const complete = vi.spyOn(fake, 'complete');
   const recordCall = vi.fn();
@@ -70,6 +74,7 @@ function exercise(
     { evalRunId: 'unit', recordCall },
     undefined,
     createModelAdapter(fake, 'fake').generateStructured,
+    { checkMaterialEvidence: boundary !== undefined },
   );
   return { result, complete, recordCall };
 }
@@ -557,4 +562,61 @@ it('reads spoken half units without taking a partial number or changing the evid
       expect(report.verified[0]?.validationErrors).toEqual(['unanchored_quantity_check']);
     }
   }
+});
+
+it('checks only what was visible before grading and withholds unsupported feedback', async () => {
+  const material = '计划处理 120 件，系统只显示批次已开始。';
+  const boundary = {
+    observable: [{ quote: '计划处理 120 件', meaning: '目标处理量' }],
+    unknown: '没有批次完成记录，不能确认实际完成量。',
+  };
+  const { result, complete } = exercise(
+    [proposal],
+    [{ ...keep, evidenceCheck: { relation: 'undetermined' } }],
+    { ...input, questionMaterial: material },
+    cards,
+    boundary,
+  );
+  const report = await result;
+  expect(complete.mock.calls[0]![0].messages[0]!.content).toContain(material);
+  expect(complete.mock.calls[0]![0].messages[0]!.content).not.toContain(quote);
+  expect(complete.mock.calls[0]![0].messages[0]!.content).not.toContain('合成资料');
+  expect(complete.mock.calls[1]![0].messages[0]!.content).toContain(boundary.unknown);
+  expect(report.verified[0]).toMatchObject({
+    verdict: 'insufficient_evidence',
+    finding: null,
+    nextAction: null,
+  });
+  expect(report.calls.map(({ purpose }) => purpose)).toEqual([
+    'review.verify',
+    'review.generate',
+    'review.verify',
+  ]);
+});
+
+it('accepts a scoped decision with a literal material citation', async () => {
+  const material = '扣减已经提交，此后才开始加分。';
+  const { result } = exercise(
+    [proposal],
+    [{ ...keep, evidenceCheck: { relation: 'supported', materialQuote: '扣减已经提交' } }],
+    { ...input, questionMaterial: material },
+    cards,
+    { observable: [{ quote: '扣减已经提交', meaning: '已提交第一步' }], unknown: null },
+  );
+  expect((await result).verified[0]).toMatchObject({ verdict: 'keep', validationErrors: [] });
+});
+
+it('withholds feedback citing a nonexistent piece of material', async () => {
+  const { result } = exercise(
+    [proposal],
+    [{ ...keep, evidenceCheck: { relation: 'supported', materialQuote: '已经提交' } }],
+    { ...input, questionMaterial: '只有处理计划。' },
+    cards,
+    { observable: [], unknown: '没有完成记录。' },
+  );
+  expect((await result).verified[0]).toMatchObject({
+    verdict: 'insufficient_evidence',
+    finding: null,
+    validationErrors: ['invalid_material_evidence'],
+  });
 });

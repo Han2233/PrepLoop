@@ -42,6 +42,16 @@ const quantityCheck = z.union([
 ]);
 export type QuantityCheck = z.infer<typeof quantityCheck>;
 
+export const materialEvidenceCheck = z.discriminatedUnion('relation', [
+  z.strictObject({ relation: z.literal('supported'), materialQuote: quote }),
+  z.strictObject({ relation: z.literal('candidate_only') }),
+  z.strictObject({ relation: z.literal('undetermined') }),
+]);
+export const materialBoundarySchema = z.strictObject({
+  observable: z.array(z.strictObject({ quote, meaning: text.max(250) })).max(6),
+  unknown: text.max(500).nullable(),
+});
+export type MaterialBoundary = z.infer<typeof materialBoundarySchema>;
 const decision = z.strictObject({ draftId: z.int().positive(), reason: text });
 export const verificationSchema = z.strictObject({
   decisions: z.array(
@@ -57,6 +67,20 @@ export const verificationSchema = z.strictObject({
         replacement: proposalSchema,
         quantityCheck: quantityCheck.optional(),
         replay: text.optional(),
+      }),
+    ]),
+  ),
+});
+
+export const evidenceVerificationSchema = verificationSchema.extend({
+  decisions: z.array(
+    z.discriminatedUnion('verdict', [
+      verificationSchema.shape.decisions.element.options[0].extend({
+        evidenceCheck: materialEvidenceCheck,
+      }),
+      verificationSchema.shape.decisions.element.options[1],
+      verificationSchema.shape.decisions.element.options[2].extend({
+        evidenceCheck: materialEvidenceCheck,
       }),
     ]),
   ),

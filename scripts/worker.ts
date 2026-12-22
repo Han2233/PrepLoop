@@ -11,6 +11,7 @@ import { logEvent } from '../src/server/logger';
 import { createPreviewHandler, previewJobType } from '../src/server/services/interview-preview';
 import { createInterviewHandler } from '../src/server/services/interview-job';
 import { interviewJobType } from '../src/server/services/interviews';
+import { growthJobType, createPracticeGrowthHandler } from '../src/server/services/practice-growth';
 import { prepJobType } from '../src/server/services/prep-checklists';
 import { createPrepHandler } from '../src/server/services/prepare-checklist-job';
 import { createReviewHandler } from '../src/server/services/review-job';
@@ -40,6 +41,7 @@ import { createMaterialHandler, materialJobType } from '../src/server/services/p
 const handlers = registerJobHandlers([
   [materialJobType, createMaterialHandler()],
   [intakeJobType, createProgressiveIntakeHandler()],
+  [growthJobType, createPracticeGrowthHandler()],
   [sectionJobType, createSectionHandler()],
   [supplementJobType, createSupplementHandler()],
   [lessonJobType, createLessonHandler()],

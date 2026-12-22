@@ -3,6 +3,7 @@ import { plannerPrompt } from '../agents/planner/prompts';
 import {
   activeInterviewMaterialItems,
   recentMockInterviews,
+  practicedRouteSkills,
   routeAnswerIds,
 } from '../db/repositories/interview-practice';
 import { readPrepChecklist } from '../db/repositories/prep-checklists';
@@ -133,6 +134,12 @@ export async function prepareInterviewPractice(ctx: ServiceContext, project: Pro
           status: 'unverified',
         });
       }
+    }
+  }
+  if (!hr && snapshot?.sections?.growth && history.length === 24) {
+    for (const id of await practicedRouteSkills(ctx, project.id, role.version)) {
+      if (!record.has(id))
+        record.set(id, { sessions: 1, latest: 0, questions: [], status: 'unverified' });
     }
   }
   for (const [skillId, criteria] of asked) {

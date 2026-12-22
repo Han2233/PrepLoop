@@ -14,11 +14,14 @@ export const generationConfig = {
   'planner.match': { reasoningEffort: 'high', maxTokens: 8192 },
   'planner.outline': { reasoningEffort: 'low', maxTokens: 8192 },
   'planner.expand_section': { reasoningEffort: 'low', maxTokens: 8192 },
+  'planner.grow_practice': { reasoningEffort: 'low', maxTokens: 8192 },
+  'planner.check_practice': { reasoningEffort: 'low', maxTokens: 8192 },
   'planner.audit_sections': { reasoningEffort: 'low', maxTokens: 8192 },
   'planner.intake': { reasoningEffort: 'high', maxTokens: 16384 },
   'planner.prepare': { reasoningEffort: 'low', maxTokens: 8192 },
   'planner.rank_actions': { reasoningEffort: 'low', maxTokens: 4096 },
   'interview.question': { reasoningEffort: 'high', maxTokens: 4096 },
+  'interview.check_material': { reasoningEffort: 'low', maxTokens: 2048 },
   'interview.follow_up': { reasoningEffort: 'low', maxTokens: 2048 },
   'interview.closing': { reasoningEffort: 'low', maxTokens: 2048 },
   'review.supplement': reviewParams,
@@ -50,6 +53,11 @@ export function generationParams(
     ...generationConfig[purpose],
     ...(purpose === 'interview.question' &&
       promptId?.startsWith('interview.question.session') && { reasoningEffort: 'low' as const }),
+    ...(purpose === 'review.verify' &&
+      promptId === 'review.material_boundary' && {
+        reasoningEffort: 'low' as const,
+        maxTokens: Math.min(generationConfig[purpose].maxTokens, 2048),
+      }),
     thinking: 'enabled' as const,
     responseFormat: format,
   };

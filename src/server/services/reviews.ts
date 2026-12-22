@@ -1,7 +1,7 @@
 import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { interviewIds } from '../../lib/interviews';
-import { reviewPromptRefs } from '../agents/reviewer';
+import { productReviewPromptRefs } from '../agents/reviewer';
 import { retryFailedJob } from '../db/repositories/jobs';
 import { AppError } from '../errors';
 import { findings, jobs, qaItems, reviewItems, reviews, utterances } from '../db/schema';
@@ -23,8 +23,10 @@ export function reviewKey(revisionId: string, rubricVersion: string) {
     'review',
     revisionId,
     rubricVersion,
-    reviewPromptRefs.generate,
-    reviewPromptRefs.verify,
+    productReviewPromptRefs.generate,
+    productReviewPromptRefs.verify,
+    productReviewPromptRefs.verifyWithoutMaterial,
+    productReviewPromptRefs.materialBoundary,
   ].join(':');
 }
 

@@ -1,3 +1,4 @@
+import { hasJoinedQuestions } from '../../domain/question-scope';
 import type { SessionOptions } from '../../../lib/interview-session';
 import type { InterviewTopic } from '../../domain/interview-state';
 import { z } from 'zod';
@@ -68,11 +69,23 @@ export const mainQuestionDraft = z.strictObject({
 });
 export type MainQuestion = z.infer<typeof mainQuestionDraft>;
 
+const probeReason = z.discriminatedUnion('kind', [
+  z.strictObject({ kind: z.literal('missing_answer'), requestedQuote: quote }),
+  z.strictObject({ kind: z.literal('unsupported_claim'), assertedQuote: quote }),
+  z.strictObject({
+    kind: z.literal('failure_between_steps'),
+    goalQuote: quote,
+    firstStepQuote: quote,
+    secondStepQuote: quote,
+  }),
+]);
+
 const decision = z.discriminatedUnion('decision', [
   z.strictObject({
     decision: z.literal('follow_up'),
     question,
     answerQuote: quote,
+    probeReason: probeReason.optional(),
     targetCriterionIds,
     rationale: text.max(400),
   }),
@@ -133,7 +146,7 @@ function recycledCase(materials: InterviewMaterials, questionText: string) {
 }
 
 const caseReference =
-  /^(?:(?:好|明白|接着|继续)[,，。]?\s*)?(?:还是(?:同一个|那次|那批|这次)|沿用(?:上一题|上次|刚才)|(?:刚才|上次|上一场)(?:那|这)(?:道|个|次|批|组)|那[0-9０-９一二三四五六七八九十两百]+(?:件|条|名|人|份|批|个|组))/u;
+  /^(?:(?:好|明白|接着|继续)[,，。]?\s*)?(?:还是(?:同一(?:个|件|次)|那(?:个|件|次|批|组|笔|条|段)|这(?:个|件|次|批|组|笔|条|段))|沿用(?:上一题|上次|刚才)|(?:刚才|上次|上一场)(?:那|这)(?:道|个|次|批|组)|那[0-9０-９一二三四五六七八九十两百]+(?:件|条|名|人|份|批|个|组))/u;
 
 function missingCaseReference(materials: InterviewMaterials, draft: MainQuestion) {
   const question = draft.question.trim();
@@ -160,9 +173,11 @@ function missingCaseReference(materials: InterviewMaterials, draft: MainQuestion
     if ((values?.length ?? 0) < 2) return true;
   }
   // A definite reference to a group needs a visible antecedent, even in the middle of a sentence.
-  return [...question.matchAll(/那(?:批|组)([\p{Script=Han}]{2})/gu)].some(
-    ([, subject]) => subject && !visible.some((text) => text.includes(subject)),
-  );
+  return [
+    ...question.matchAll(
+      /(?:那|^这(?=[批组][\p{Script=Han}]{2,10}(?:时|前|后)[，,]))(?:批|组)([\p{Script=Han}]{2})/gu,
+    ),
+  ].some(([, subject]) => subject && !visible.some((text) => text.includes(subject)));
 }
 
 // A compressed exercise can accidentally refer to labels that were never introduced.
@@ -187,6 +202,7 @@ function isSingleSpokenQuestion(text: string) {
   const normalized = text.normalize('NFKC');
   return (
     isConciseQuestion(text) &&
+    !hasJoinedQuestions(normalized) &&
     !/(?:什么|哪[一个项些份种条里]|怎么|如何|谁)[^。?]{0,22}并(?:且)?(?:说明|解释|列出|验证)(?:你会|你要|要)?(?:如何|怎样|为什么|怎么|哪|什么|是否|谁)/u.test(
       normalized,
     ) &&
@@ -345,7 +361,13 @@ export function mainQuestionSchema(materials: InterviewMaterials) {
   });
 }
 
-export function followUpSchema(materials: InterviewMaterials) {
+export function explicitlySkipsQuestion(answer: string) {
+  return /^(?:不好意思[，,]\s*)?(?:这个问题我(?:想|就)?(?:跳过|不回答)|我(?:想|要)跳过(?:这道题|这一题|这题)|(?:这道题|这一题|这题)我(?:想跳过|要跳过|不(?:想|方便)回答))(?:[，。！？,!?]|$)/u.test(
+    answer.trim(),
+  );
+}
+
+export function followUpSchema(materials: InterviewMaterials, requireReason = false) {
   return decision.superRefine((draft, ctx) => {
     if (!validCriteria(materials, draft.targetCriterionIds))
       ctx.addIssue({
@@ -365,12 +387,7 @@ export function followUpSchema(materials: InterviewMaterials) {
       });
     }
     if (draft.decision === 'follow_up') {
-      if (
-        materials.session &&
-        /^(?:不好意思[，,]\s*)?(?:这个问题我(?:想|就)?(?:跳过|不回答)|我(?:想|要)跳过(?:这道题|这一题|这题)|(?:这道题|这一题|这题)我不(?:想|方便)回答)(?:[，。！？,!?]|$)/u.test(
-          materials.history.at(-1)?.answer?.trim() ?? '',
-        )
-      )
+      if (materials.session && explicitlySkipsQuestion(materials.history.at(-1)?.answer ?? ''))
         ctx.addIssue({
           code: 'custom',
           path: ['decision'],
@@ -396,6 +413,32 @@ export function followUpSchema(materials: InterviewMaterials) {
           (t) => t.mainIndex === materials.history.at(-1)?.mainIndex,
         );
         const original = exchange[0]?.question ?? '';
+        if (requireReason) {
+          const latest = materials.history.at(-1);
+          const answer = latest?.answer ?? '';
+          const reason = draft.probeReason;
+          const grounded =
+            reason?.kind === 'missing_answer'
+              ? (latest?.question ?? '').includes(reason.requestedQuote)
+              : reason?.kind === 'unsupported_claim'
+                ? answer.includes(reason.assertedQuote)
+                : reason?.kind === 'failure_between_steps' &&
+                  latest?.followUpIndex === 0 &&
+                  (materials.session.angle === 'scenario' ||
+                    materials.session.angle === 'tradeoff' ||
+                    materials.session.angle === 'outcome') &&
+                  original.includes(reason.goalQuote) &&
+                  answer.includes(reason.firstStepQuote) &&
+                  answer.includes(reason.secondStepQuote) &&
+                  !reason.firstStepQuote.includes(reason.secondStepQuote) &&
+                  !reason.secondStepQuote.includes(reason.firstStepQuote);
+          if (!grounded)
+            ctx.addIssue({
+              code: 'custom',
+              path: ['probeReason'],
+              message: 'Use an eligible reason with direct quotes, or choose next_question.',
+            });
+        }
         const asksAboutValidity = /现行|当前有效|仍然有效|仍有效|已生效|何时生效|适用(?:的|哪)/u;
         const asksAboutStage = /哪.{0,3}(?:环节|阶段|个步骤|一步)/u;
         if (

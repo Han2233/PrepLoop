@@ -57,3 +57,4 @@
 | [0035](0035-interview-sessions.md) | 按面试类型组织问答，依据实际作答记录进度 | 已实施，待个人试用 |
 | [0036](0036-conversational-interviews.md) | 单次提问范围、预备题、候选人反问和现场材料 | 已实施，待个人试用 |
 | [0037](0037-interview-quality-and-recovery.md) | 模拟面试的出题恢复、复练和逐题复盘 | 已实施，待真人体验验收 |
+| [0038](0038-growing-interview-practice.md) | 按岗位补题、核对追问和复盘依据 | 已实施，待真人体验验收 |

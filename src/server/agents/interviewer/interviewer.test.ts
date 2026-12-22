@@ -309,6 +309,8 @@ it('asks for one answer when two clauses sound like separate assignments', () =>
   expect(ok('当时的主题是什么，你是怎么选择场地的？')).toBe(false);
   expect(ok('你会优先查哪一侧、依据什么取舍？')).toBe(false);
   expect(ok('你会先检查哪条记录并说明如何验证问题已经修复？')).toBe(false);
+  expect(ok('换班时你会交给同事哪份清单，并让他按什么顺序联系供应商？')).toBe(false);
+  expect(ok('交接时，你会提供哪个编号、圈定哪段时间？')).toBe(false);
   expect(ok('你会怎样记录并验证这批样品的来源？')).toBe(true);
   expect(ok('你会先查哪些记录，再判断这是否需要重做？')).toBe(true);
   expect(ok('这份安排里，哪一处还看不出谁负责、谁协助？')).toBe(true);
@@ -477,6 +479,11 @@ it('checks references to past events inside a question against the current conve
   const question = '如果运力紧张，和那批退货一起排，你会先安排哪项？';
   const current = mainQuestionSchema(base);
   expect(current.safeParse({ ...draft, question }).success).toBe(false);
+  expect(
+    current.safeParse({ ...draft, question: '这批退货有 4 件破损，你会先核对什么？' }).success,
+  ).toBe(true);
+  const ungrounded = { ...draft, question: '这批退货交接时，你会交给下一班哪个编号？' };
+  expect(current.safeParse(ungrounded).success).toBe(false);
   const inContext = mainQuestionSchema({
     ...base,
     history: [
@@ -489,6 +496,7 @@ it('checks references to past events inside a question against the current conve
     ],
   });
   expect(inContext.safeParse({ ...draft, question }).success).toBe(true);
+  expect(inContext.safeParse(ungrounded).success).toBe(true);
 });
 
 it('requires visible figures when referring to a pair of amounts', () => {
@@ -515,4 +523,160 @@ it('requires visible figures when referring to a pair of amounts', () => {
     ],
   });
   expect(last.safeParse({ ...draft, question }).success).toBe(true);
+});
+
+it('checks visible material separately before seeing the first answer', async () => {
+  const input: InterviewMaterials = {
+    ...materials,
+    session: { round: 'professional', angle: 'practice' },
+    visibleMaterial: '供应单上写的是预计送达周三。',
+  };
+  const check = {
+    usable: true,
+    supported: '目前只看到预计送达时间。',
+    unconfirmed: '不能确认实际送达时间。',
+  };
+  const fake = new FakeLLM({
+    'interview.check_material': [{ content: JSON.stringify(check) }],
+  });
+  const call = vi.spyOn(fake, 'complete');
+  await decideFollowUp(
+    input,
+    { evalRunId: 'unit', recordCall: vi.fn() },
+    undefined,
+    createModelAdapter(fake, 'fake').generateStructured,
+  );
+  expect(call.mock.calls.map(([request]) => request.purpose)).toEqual([
+    'interview.check_material',
+    'interview.follow_up',
+  ]);
+  expect(JSON.parse(call.mock.calls[0]![0].messages[0]!.content)).toEqual({
+    question: input.history[0]!.question,
+    material: input.visibleMaterial,
+  });
+  expect(JSON.parse(call.mock.calls[1]![0].messages[0]!.content)).toMatchObject({
+    materialCheck: check,
+  });
+});
+
+it('rejects an unexplained cross-case reference with a decimal', () => {
+  const check = mainQuestionSchema({
+    ...materials,
+    history: [],
+    session: { round: 'professional', angle: 'practice' },
+  });
+  expect(
+    check.safeParse({
+      ...draft,
+      question: '还是那件0.45的例外审批，你会先核对哪份材料？',
+    }).success,
+  ).toBe(false);
+});
+
+it('rejects a newly drafted material question with inconsistent records before publication', async () => {
+  const input: InterviewMaterials = {
+    ...materials,
+    session: { round: 'professional', angle: 'practice' },
+    criteria: [],
+    materialOpportunity: true,
+  };
+  const fake = new FakeLLM({
+    'interview.question': [
+      {
+        content: JSON.stringify({
+          ...draft,
+          question: '看这份记录，哪张申请单已经收到确认？',
+          material: '申请单 A1：待确认。\n确认回执的关联单号：B1。',
+        }),
+      },
+    ],
+    'interview.check_material': [
+      {
+        content: JSON.stringify({
+          usable: false,
+          supported: '两份记录使用不同的编号。',
+          unconfirmed: '无法确定回执是否对应待确认的申请单。',
+        }),
+      },
+    ],
+  });
+  const generate = createModelAdapter(fake, 'fake').generateStructured;
+  await expect(
+    askMainQuestion(input, { evalRunId: 'unit', recordCall: vi.fn() }, undefined, generate),
+  ).rejects.toMatchObject({ code: 'invalid_schema' });
+});
+
+it.each([false, true])(
+  'keeps proceeding when material checking is unavailable or skipped (%s)',
+  async (skip) => {
+    const answer = skip ? '这道题我想跳过。' : materials.history[0]!.answer;
+    const input: InterviewMaterials = {
+      ...materials,
+      history: [{ ...materials.history[0]!, answer }],
+      session: { round: 'professional', angle: 'practice' },
+      visibleMaterial: '台账记录为待确认。',
+      criteria: [],
+    };
+    const next = { decision: 'next_question', rationale: '继续下一道。', targetCriterionIds: [] };
+    const fake = new FakeLLM({
+      'interview.check_material': [{ fail: true }],
+      'interview.follow_up': [{ content: JSON.stringify(next) }],
+    });
+    const call = vi.spyOn(fake, 'complete');
+    const result = await decideFollowUp(
+      input,
+      { evalRunId: 'unit', recordCall: vi.fn() },
+      undefined,
+      createModelAdapter(fake, 'fake').generateStructured,
+    );
+    expect(result.output).toEqual(next);
+    expect(call.mock.calls.some(([r]) => r.purpose === 'interview.check_material')).toBe(!skip);
+  },
+);
+
+it('requires an explicit goal and two distinct actions before probing how a solution can fail', () => {
+  const main = '怎么让交接在下班前完成？';
+  const answer = '我会先将清单发给接手人，再通知组长把工单关掉。';
+  const input: InterviewMaterials = {
+    ...materials,
+    session: { round: 'professional', angle: 'scenario' },
+    history: [{ mainIndex: 0, followUpIndex: 0, question: main, answer }],
+    criteria: [],
+  };
+  const check = followUpSchema(input, true);
+  const suggestion = {
+    decision: 'follow_up',
+    question: '如果发了清单后对方还没接手，关工单前怎么确认交接已完成？',
+    answerQuote: '把工单关掉',
+    targetCriterionIds: [],
+    rationale: '核对关工单之前的交接确认。',
+  };
+  const probeReason = {
+    kind: 'failure_between_steps',
+    goalQuote: '让交接在下班前完成',
+    firstStepQuote: '将清单发给接手人',
+    secondStepQuote: '把工单关掉',
+  };
+  expect(check.safeParse(suggestion).success).toBe(false);
+  expect(check.safeParse({ ...suggestion, probeReason }).success).toBe(true);
+  expect(
+    check.safeParse({
+      ...suggestion,
+      probeReason: { ...probeReason, goalQuote: '解决排班异常' },
+    }).success,
+  ).toBe(false);
+  expect(
+    check.safeParse({
+      ...suggestion,
+      probeReason: { ...probeReason, secondStepQuote: '发给接手人' },
+    }).success,
+  ).toBe(false);
+  const second = followUpSchema(
+    {
+      ...input,
+      history: [...input.history, { ...input.history[0]!, followUpIndex: 1 }],
+    },
+    true,
+  );
+  expect(second.safeParse({ ...suggestion, probeReason }).success).toBe(false);
 });

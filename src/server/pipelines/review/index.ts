@@ -1,5 +1,9 @@
-import { generateReviewDraft, verifyReviewDraft } from '../../agents/reviewer';
-import type { ComparisonFinding } from '../../agents/reviewer/schema';
+import {
+  generateReviewDraft,
+  reviewMaterialBoundary,
+  verifyReviewDraft,
+} from '../../agents/reviewer';
+import { materialEvidenceCheck, type ComparisonFinding } from '../../agents/reviewer/schema';
 import type { generateStructured } from '../../ai';
 import type { CallContext } from '../../ai/call-record';
 import { generationParams } from '../../ai/config';
@@ -20,6 +24,7 @@ export async function runReview(
   ctx: CallContext,
   signal?: AbortSignal,
   generate?: typeof generateStructured,
+  options?: { checkMaterialEvidence: boolean },
 ) {
   signal?.throwIfAborted();
   const context = prepareReview(input, role, cards);
@@ -36,11 +41,32 @@ export async function runReview(
       calls: [],
     };
 
+  const material = options?.checkMaterialEvidence ? context.qa.questionMaterial : undefined;
+  const rawBoundary = material
+    ? await reviewMaterialBoundary(
+        context.qa.questionUtteranceIds.map((id) => context.utterances.get(id)!.text),
+        material,
+        ctx,
+        signal,
+        generate,
+      )
+    : undefined;
+  const { output: boundaryOutput, ...boundaryCall } = rawBoundary ?? {};
+  const materialBoundary =
+    material && boundaryOutput
+      ? {
+          ...boundaryOutput,
+          observable: boundaryOutput.observable.filter(({ quote }) => material.includes(quote)),
+        }
+      : undefined;
+  const reviewOptions = { product: options?.checkMaterialEvidence ?? false, materialBoundary };
+
   const { output: proposals, ...draftCall } = await generateReviewDraft(
     materials,
     ctx,
     signal,
     generate,
+    reviewOptions,
   );
   const draft = proposals.findings.map((proposal, index) => ({
     draftId: index + 1,
@@ -58,6 +84,7 @@ export async function runReview(
     ctx,
     signal,
     generate,
+    reviewOptions,
   );
   signal?.throwIfAborted();
   const decisions = new Map(verification.decisions.map((d) => [d.draftId, d]));
@@ -71,7 +98,17 @@ export async function runReview(
       accepted && checked.finding
         ? quantityError(context, checked.finding, decision.quantityCheck)
         : undefined;
+    const check = 'evidenceCheck' in decision ? decision.evidenceCheck : undefined;
+    const evidenceCheck = materialEvidenceCheck.safeParse(check).data;
+    const materialProblem =
+      accepted &&
+      material &&
+      (!evidenceCheck ||
+        evidenceCheck.relation === 'undetermined' ||
+        (evidenceCheck.relation === 'supported' &&
+          !material.includes(evidenceCheck.materialQuote)));
     const validationErrors = [...checked.validationErrors];
+    if (materialProblem) validationErrors.push('invalid_material_evidence');
     if (missingReplay) validationErrors.push('missing_independent_replay');
     if (quantityProblem) validationErrors.push(quantityProblem);
     const finding = accepted && !validationErrors.length ? checked.finding : null;
@@ -81,19 +118,30 @@ export async function runReview(
       draftId: original.draftId,
       decision,
       verdict,
-      reason: quantityProblem
-        ? '这条反馈的数量关系没有通过复算，请对照本题条件和回答核实。'
-        : missingReplay
-          ? '缺少反例的独立复算，无法确认这条判断。'
-          : accepted && !finding
-            ? '引用校验未通过，无法确认这条判断。'
-            : decision.reason,
+      reason: materialProblem
+        ? '现有材料无法支持这条评价，请对照本题记录核实。'
+        : quantityProblem
+          ? '这条反馈的数量关系没有通过复算，请对照本题条件和回答核实。'
+          : missingReplay
+            ? '缺少反例的独立复算，无法确认这条判断。'
+            : accepted && !finding
+              ? '引用校验未通过，无法确认这条判断。'
+              : decision.reason,
       finding,
       validationErrors,
       nextAction: type && finding ? { type, instruction: finding.suggestion! } : null,
     };
   });
   const calls = [
+    ...(boundaryOutput
+      ? [
+          {
+            purpose: 'review.verify' as const,
+            params: generationParams('review.verify', 'json_object', 'review.material_boundary'),
+            ...(boundaryCall as Omit<NonNullable<typeof rawBoundary>, 'output'>),
+          },
+        ]
+      : []),
     {
       purpose: 'review.generate' as const,
       params: generationParams('review.generate', 'json_object'),

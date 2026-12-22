@@ -28,6 +28,7 @@ import { AppError } from '../errors';
 import type { ServiceContext } from './context';
 import { assertRouteCurrent } from './project-refresh';
 import { readProjectRole } from './project-role';
+import { schedulePracticeGrowth } from './practice-growth';
 import { queuePreview } from './interview-preview';
 import { enqueueJob } from './jobs';
 import { queueReview, reviewJob } from './reviews';
@@ -68,6 +69,8 @@ export async function persistTransition(
         { projectId: row.projectId, interviewId: row.id, revisionId },
         state.rubricVersion,
       );
+    if (hasAnswers && row.source === 'mock')
+      await schedulePracticeGrowth(ctx, row.projectId, state);
   } else if (state.status === 'asking' || state.status === 'deciding') {
     await queueStep(ctx, saved);
   } else if (state.status === 'awaiting_answer') {

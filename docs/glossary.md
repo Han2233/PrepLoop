@@ -230,3 +230,10 @@
 - 本场目标（`session.intent`）选择拓展新场景或复练薄弱点。
 - 替代题（`recovery`）是模型题无法使用时，根据当前公开考点生成并经过校验的问句。
 - 复盘预览展示已核验并保存的单题反馈和整场复盘进度。
+
+## 持续补题与追问依据（O10）
+
+- 提问角度（`InterviewLibraryAngle`）是按工作职责选择的出题思路，带有稳定标识和版本。
+- 补题（`practice growth`）在已完成的准备板块里追加通过核对的新考点，不更换原有考点。
+- 追问依据（`probeReason`）标明漏答（`missing_answer`）、缺少依据的断言（`unsupported_claim`）或两个动作之间的中断风险（`failure_between_steps`）。
+- 材料核对（`materialBoundary`）先只看问题和现场材料，区分记录直接支持的事实与尚不能确认的信息。

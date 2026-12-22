@@ -21,7 +21,7 @@ import { latestReportId, listInterviews } from '../db/repositories/interviews';
 import { randomUUID } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import { expect } from 'vitest';
-import { reviewPromptRefs } from '../agents/reviewer';
+import { productReviewPromptRefs } from '../agents/reviewer';
 import { createModelAdapter } from '../ai/model';
 import { FakeLLM } from '../ai/fake';
 import { loadRoleConfig } from '../content/load-role-config';
@@ -216,12 +216,17 @@ databaseTest(
               { draftId: 5, verdict: 'keep', reason: '实际执行行为与回答有出入。' },
               { draftId: 6, verdict: 'keep', reason: '需补充个人分工。' },
               { draftId: 7, verdict: 'keep', reason: '指代需澄清。' },
-            ],
+            ].map((decision) =>
+              decision.verdict === 'withdraw'
+                ? decision
+                : { ...decision, evidenceCheck: { relation: 'candidate_only' } },
+            ),
           }),
         },
       ],
     });
     const model = createModelAdapter(fake, 'test-model');
+    const materialModel = createModelAdapter(new FakeLLM(), 'test-model');
     const drafts: string[] = [];
     async function run(generate: typeof model.generateStructured) {
       return runNextJob(
@@ -231,6 +236,8 @@ databaseTest(
           [
             reviewJobType,
             createReviewHandler((input) => {
+              if (input.prompt.id === 'review.material_boundary')
+                return materialModel.generateStructured(input);
               if (input.purpose === 'review.generate') drafts.push(input.messages[0]!.content);
               return generate(input);
             }),
@@ -245,7 +252,7 @@ databaseTest(
       resumeId,
       roleConfigVersion: role.version,
       rubricVersion: role.rubricVersion,
-      promptRefs: reviewPromptRefs,
+      promptRefs: productReviewPromptRefs,
     });
     expect(await readCompletedReview(ctx, source.projectId, reserved!.id)).toBeNull();
     expect(await reviewDetail(ctx, source.projectId, reserved!.id)).toBeNull();
@@ -280,14 +287,15 @@ databaseTest(
     expect(completed?.items[2]?.item).toMatchObject({ qaItemId: last.id, calls: [] });
     expect(completed?.items[0]?.item).toMatchObject({
       calls: [
+        { purpose: 'review.verify', promptRef: productReviewPromptRefs.materialBoundary },
         {
           purpose: 'review.generate',
-          promptRef: reviewPromptRefs.generate,
+          promptRef: productReviewPromptRefs.generate,
           responseModel: 'fake',
           requestedModel: 'test-model',
           params: { responseFormat: 'json_object' },
         },
-        { purpose: 'review.verify', promptRef: reviewPromptRefs.verify },
+        { purpose: 'review.verify', promptRef: productReviewPromptRefs.verify },
       ],
       retrievalSnapshot: { method: 'bm25-v1', skillIds: first.skillIds },
       criteria: expect.arrayContaining([
@@ -568,7 +576,14 @@ databaseTest(
       'review.verify': [
         {
           content: JSON.stringify({
-            decisions: [{ draftId: 1, verdict: 'keep', reason: '回答明确指出扫描行数。' }],
+            decisions: [
+              {
+                draftId: 1,
+                verdict: 'keep',
+                reason: '回答明确指出扫描行数。',
+                evidenceCheck: { relation: 'candidate_only' },
+              },
+            ],
           }),
         },
       ],
@@ -697,7 +712,14 @@ databaseTest(
           'review.verify': [
             {
               content: JSON.stringify({
-                decisions: [{ draftId: 1, verdict: 'keep', reason: '原话说明会实际执行。' }],
+                decisions: [
+                  {
+                    draftId: 1,
+                    verdict: 'keep',
+                    reason: '原话说明会实际执行。',
+                    evidenceCheck: { relation: 'candidate_only' },
+                  },
+                ],
               }),
             },
           ],

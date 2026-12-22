@@ -25,22 +25,33 @@ export const intakePlanSchema = intakeDraftSchema.extend({
   areas: z
     .array(
       area.extend({
-        topics: z
-          .array(
-            topic.extend({
-              catalogSkill: z.string().nullable(),
-              practiceId: z.string().min(1).optional(),
-              knowledge: sentence.optional(),
-              readyCall: z
-                .strictObject({
+        topics: z.array(
+          topic.extend({
+            catalogSkill: z.string().nullable(),
+            practiceId: z.string().min(1).optional(),
+            knowledge: sentence.optional(),
+            expansion: z
+              .strictObject({
+                batch: z.int().positive(),
+                angleId: z.string().min(1),
+                angleVersion: z.int().positive(),
+                difference: sentence,
+                checkedBy: z.strictObject({
                   invocationId: z.uuid(),
                   attempt: z.int().positive(),
                   promptRef: z.string().min(1),
-                })
-                .optional(),
-            }),
-          )
-          .max(6),
+                }),
+              })
+              .optional(),
+            readyCall: z
+              .strictObject({
+                invocationId: z.uuid(),
+                attempt: z.int().positive(),
+                promptRef: z.string().min(1),
+              })
+              .optional(),
+          }),
+        ),
       }),
     )
     .min(2)

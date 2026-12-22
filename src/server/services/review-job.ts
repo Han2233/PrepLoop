@@ -1,7 +1,7 @@
 import { materialForTurn } from '../domain/interview-material';
 import { and, eq, inArray, ne, or } from 'drizzle-orm';
 import { z } from 'zod';
-import { reviewPromptRefs } from '../agents/reviewer';
+import { productReviewPromptRefs } from '../agents/reviewer';
 import type { generateStructured } from '../ai';
 import { ModelCallError } from '../ai/types';
 import { loadKnowledgeCards } from '../content/load-knowledge-cards';
@@ -311,7 +311,7 @@ export function createReviewHandler(generate?: typeof generateStructured): JobHa
           questionsVersion,
           resumeId,
           jdId,
-          promptRefs: reviewPromptRefs,
+          promptRefs: productReviewPromptRefs,
           idempotencyKey: current,
         },
       );
@@ -385,6 +385,7 @@ export function createReviewHandler(generate?: typeof generateStructured): JobHa
         { ...ctx, related: { type: 'review', id: report.id } },
         signal,
         generate,
+        { checkMaterialEvidence: true },
       )
         .then((result) =>
           contextual && result.status === 'reviewed'

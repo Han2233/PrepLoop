@@ -58,6 +58,7 @@ import { projectOverview, projectRoles } from '@/server/services/projects';
 import { reviewGroupCounts } from '@/server/services/review-detail';
 import { coreDutyProgress, skillFollowUp, skillStates } from '@/server/services/skill-map';
 import { addToPractice } from '../../account/materials/actions';
+import { practiceGrowthStatus } from '@/server/services/practice-growth';
 import { GeneratedRoute, Planning, sectionsPending, TopicDetails } from './intake-route';
 import { NextStepCard } from './next-step';
 import { PrepChecklistPanel } from './prep-checklist';
@@ -349,6 +350,10 @@ export default async function ProjectPage({
         }
       />
     ));
+  const growth =
+    snapshot?.sections?.audit === 'ready'
+      ? await practiceGrowthStatus(ctx, project.id, snapshot.sections.generationId)
+      : undefined;
   const stopped = await sectionQueueStopped(ctx, project.id, snapshot?.sections);
   const pendingSections = !stopped && sectionsPending(snapshot?.sections);
   const resume = Object.fromEntries(
@@ -357,6 +362,7 @@ export default async function ProjectPage({
   return (
     <>
       {(pendingSections ||
+        growth?.status === 'pending' ||
         jobs.some((j) => j.status === 'queued' || j.status === 'running') ||
         sessions.some((r) => sessionProgress(r).pending)) && <RefreshWhilePending />}
       <div
@@ -371,6 +377,7 @@ export default async function ProjectPage({
             snapshot={snapshot}
             duties={duties}
             stopped={stopped}
+            growth={growth}
             recommendedSkill={recommendation?.skillId}
             areas={areas}
             completedLessons={courses.filter((c) => c.completedAt).length}
