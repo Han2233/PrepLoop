@@ -38,13 +38,14 @@ const collections: readonly Collection[] = [
     family: 'ai',
     roleTerms: [
       'ai 应用',
+      'ai应用',
       'ai application',
       'agent engineer',
       '机器学习',
       '大模型',
       'machine learning',
     ],
-    dutyTerms: ['检索增强', 'rag', '重排', '向量召回', '知识库', '模型评估'],
+    dutyTerms: ['检索增强', 'rag', '检索重排', '召回重排', '向量召回', '知识库', '模型评估'],
     prompts: {
       action: '同类问题突然得不到可靠答案时，先选择一处链路检查是否还拿得到原资料。',
       tradeoff: '两种处理方式效果相近但等待时间不同，用一个服务目标决定适用范围。',
@@ -78,18 +79,6 @@ const collections: readonly Collection[] = [
     },
   },
   {
-    family: 'operations',
-    roleTerms: ['运营', '活动策划', '增长经理', 'marketing', 'growth manager', 'campaign manager'],
-    dutyTerms: ['活动运营', '投放', '用户增长', '渠道转化', '留存', '转化率'],
-    prompts: {
-      action: '活动触达达标但参与低，选一个环节核对用户在哪一步离开。',
-      tradeoff: '预算只够支持两个渠道之一，说明你会用哪个结果决定先保哪一个。',
-      verification: '活动期间成交变多，比较一组可比人群以排除同时发生的渠道变化。',
-      recovery: '活动页信息有误且已有用户报名，先决定如何处理受影响的用户。',
-      handoff: '把活动交给现场团队时，说明用什么条件触发临时调整。',
-    },
-  },
-  {
     family: 'support',
     roleTerms: ['客服', '客户成功', 'customer support', 'customer success', 'service desk'],
     dutyTerms: ['工单', '客户投诉', '客诉', '续约', '服务升级', 'escalation'],
@@ -99,30 +88,6 @@ const collections: readonly Collection[] = [
       verification: '工单状态为完成，选择一项证据确认客户实际恢复使用。',
       recovery: '之前向客户承诺的处理时间赶不上时，决定先更新哪条信息。',
       handoff: '一件需要多个团队参与的投诉要升级，明确下一位接手者要做什么。',
-    },
-  },
-  {
-    family: 'supply',
-    roleTerms: ['供应链', '物流', 'supply chain', 'logistics'],
-    dutyTerms: ['库存周转', '供应商', '到货', '交期', '仓储', '库存盘点'],
-    prompts: {
-      action: '库存记录与盘点结果不一致，选择一段货物流转先去核对。',
-      tradeoff: '常用供应商交货推迟，说明何时改用交付更快且成本更高的备选方案。',
-      verification: '引入新供应商后，选择一个业务指标核实稳定性是否符合事前要求。',
-      recovery: '一批到货未通过验收但下游等料，决定先隔离什么以及如何安排替补。',
-      handoff: '临近下班仍有一批货去向待查，说明下一班如何接着追踪。',
-    },
-  },
-  {
-    family: 'quality',
-    roleTerms: ['质检', '质量工程', '检验员', '实验室', 'quality analyst', 'lab technician'],
-    dutyTerms: ['抽检', '复检', '仪器校准', '质控', '采样', '样品检验'],
-    prompts: {
-      action: '同批样本结果分布突然变宽，先选一个测量环节排除操作差异。',
-      tradeoff: '需要当天反馈但复检还未完成，决定可以先报告哪些结论。',
-      verification: '操作改动后结果更稳定，挑一项信息检查是否只来自样本变化。',
-      recovery: '核对发现设备校验过期，说明怎样确定需要重新检查的记录范围。',
-      handoff: '把异常样品交给另一班，说明要保存什么才能定位到同一次操作。',
     },
   },
   {
@@ -138,163 +103,190 @@ const collections: readonly Collection[] = [
     },
   },
   {
-    family: 'finance',
-    roleTerms: ['财务', '会计', '审计', 'finance', 'accountant', 'auditor'],
-    dutyTerms: ['凭证', '账龄', '结账', '入账审核', '报销审核', '月结'],
+    family: 'frontend',
+    roleTerms: ['前端开发', '前端工程', 'frontend', 'web engineer'],
+    dutyTerms: ['浏览器渲染', '页面重排', '首屏性能', '前端埋点', '前端组件'],
     prompts: {
-      action: '总账和明细不一致时，选一组单据定位差异首次出现的位置。',
-      tradeoff: '结账期限将至且缺一项来源凭证，说明现阶段能确认哪部分结果。',
-      verification: '一项费用突然下降，选一份独立记录检查是实际下降还是分类变化。',
-      recovery: '发现上报的金额需要更正，决定先核实哪些已使用该数值的下游记录。',
-      handoff: '一项余额仍待外部确认，说明下次跟进如何判断是否已经满足结项条件。',
+      action: '首屏网络请求都已完成，用户仍要等两秒才能点按钮。你先打开哪段浏览器性能记录？',
+      tradeoff: '视觉改版让移动首页加载变慢，运营要求按期发布。你会先延迟加载哪块内容？',
+      verification: '下拉列表在低性能手机上卡顿。怎么确认优化后长列表滚动真的更流畅？',
+      recovery: '表单保存成功但页面仍报错，用户反复提交。你会先调整哪一处交互来避免重复？',
+      handoff: '一个通用组件更改了键盘焦点顺序。你会给接手同事留哪条验收场景？',
     },
   },
   {
-    family: 'recruiting',
-    roleTerms: ['招聘专员', '招聘经理', '人才招聘', 'recruiter', 'talent acquisition'],
-    dutyTerms: ['人才寻访', '候选人筛选', '面试排期', '招聘漏斗', '职位发布'],
-    prompts: {
-      action:
-        '岗位收到不少简历，但首轮通过率很低。请选一个职位要求，与用人经理核对它是不是硬条件。',
-      tradeoff:
-        '同一名候选人两天内要答复另一家公司，关键面试官出差。你先改面试安排，还是争取延长候选人考虑时间？',
-      verification:
-        '两条招聘渠道收到的简历数量差得很多。用哪一个环节的记录决定下月继续投哪条渠道？',
-      recovery: '有候选人进会议后才发现时间写错了。先决定怎样给当天受影响的人重新排期。',
-      handoff: '候选人交给同事安排终面，薪资范围有一处还没确认。交接时标明哪一步需要暂停等待答复。',
-    },
-  },
-  {
-    family: 'sales',
-    roleTerms: ['销售', '客户经理', 'sales', 'account executive', 'business development'],
-    dutyTerms: ['销售线索', '商机跟进', '客户拜访', '报价', '渠道开发', '签单'],
-    prompts: {
-      action: '客户的试用即将结束，使用人满意但采购没有表态。你接下来约谁谈？',
-      tradeoff: '客户只接受打折，而你的授权低于对方要求。你打算调整报价的哪一项条件？',
-      verification: '客户口头表示这周会签单。你要确认哪个进展，才会把订单放进当月预测？',
-      recovery: '答应客户的交货日无法满足，后续批次也还没排定。你先给出哪种替代安排？',
-      handoff: '一笔新单已签，客户邮件里另有一项交付要求。移交前你要确认由哪个团队接下来处理？',
-    },
-  },
-  {
-    family: 'education',
-    roleTerms: ['教师', '教务', '课程顾问', 'teacher', 'education coordinator', 'instructor'],
-    dutyTerms: ['备课', '授课', '作业批改', '排课', '学习反馈', '班级管理'],
-    prompts: {
-      action: '学生能背出公式，却做错了所有换一种问法的题。下一节课你先让他们做什么？',
-      tradeoff: '课程还有一周就要结课，部分学生仍缺一项基础知识。你决定先压缩哪段计划内容？',
-      verification:
-        '上完一节补习课之后，大部分学生的同题得分提高了。用哪种新任务检查他们是否真的会了？',
-      recovery: '距离上课五分钟，原定教室不能用。你会怎样安排学生先开始做今天的任务？',
-      handoff: '另一位老师临时接手下一节课。你挑哪一份课堂记录交给他，方便判断从哪里继续？',
-    },
-  },
-  {
-    family: 'purchasing',
-    roleTerms: ['采购专员', '采购经理', '采购', 'purchasing', 'buyer', 'procurement'],
-    dutyTerms: ['供应商准入', '询价', '比价', '采购合同', '招标', '报价审核'],
-    prompts: {
-      action: '供应商提交的两份报价一个含运输，一个按到厂自提计价。你先让哪一项条件统一后再比价？',
-      tradeoff: '报价最低的一家把保修缩短，其余条款相同。你选择签哪一家，需要哪条成本信息？',
-      verification:
-        '新供应商小批试产已经通过。正式把大单给它前，你要再看哪一项承诺的实际兑现情况？',
-      recovery: '采购申请已获批，签约前供方把最小订购量提高到原来的两倍。你先暂停哪个动作？',
-      handoff: '框架合同敲定后交给下单同事，合同中的优惠受数量限制。哪条规则必须和合同一起交给他？',
-    },
-  },
-  {
-    family: 'administration',
-    roleTerms: ['行政专员', '行政经理', '办公室助理', 'administrative assistant', 'office manager'],
-    dutyTerms: ['会议统筹', '会议室', '访客登记', '场地预订', '办公物资', '用印'],
-    prompts: {
-      action: '来访团队临时增加人数，会议室坐不下。你先更换场地，还是改成分组接待？',
-      tradeoff: '两场会议都申请同一个有远程设备的房间。你按哪项具体需求决定优先给谁？',
-      verification: '换了访客登记方式，前台说排队变短。你采哪段记录，才能跟原来公平比较？',
-      recovery: '借用的公司设备未按约归还，下一场活动也要用。你先联系哪一个责任人决定能否调配？',
-      handoff:
-        '活动审批已通过，餐饮人数还有一组没反馈。离岗前把哪项截止时间和确认动作交给接班同事？',
-    },
-  },
-  {
-    family: 'translation',
-    roleTerms: ['翻译', '本地化', '口译', 'translator', 'interpreter', 'localization'],
-    dutyTerms: ['术语表', '译文', '译审', '双语校对', '字幕翻译', '口译交付'],
-    prompts: {
-      action: '同一产品的官网和说明书把一个按钮译成了两个名称。你先以哪份材料确定当前版本的名称？',
-      tradeoff: '新译名更自然，旧译名已出现在许多培训材料里。你根据哪项影响决定是否统一改名？',
-      verification:
-        '译文没有错字，客服却说读者常误解一条操作说明。你找谁按译文做一次，观察哪一步？',
-      recovery: '译稿已进入排版，发现原文换了一个关键条件。你先通知谁暂停哪一份输出？',
-      handoff: '文章后来由另一位译者接手。你在术语说明里记下哪一项暂定选择和核对它的来源？',
-    },
-  },
-  {
-    family: 'media',
-    roleTerms: ['媒体', '记者', '制片', '节目编导', '编辑', 'reporter', 'producer', 'editor'],
-    dutyTerms: ['采访', '审稿', '发布排期', '采编', '素材版权', '稿件校对'],
-    prompts: {
-      action: '两位受访者记得不同的日期，你要发一条时间线。先找哪份能独立核对日期的记录？',
-      tradeoff: '发布窗口将过，一句关键引语还没确认。你会先发已核实的部分，还是整体推迟？',
-      verification:
-        '短片播放量比上一条高，但受众来源变了。你用哪项可比数据判断内容是否更能留住观众？',
-      recovery: '已发表的稿件把一处头衔写错了，你决定在页面什么位置说明更正？',
-      handoff: '节目交给后期制作时，某段镜头只能用于内部预览。你在素材清单里如何标明它的使用范围？',
-    },
-  },
-  {
-    family: 'retail',
-    roleTerms: ['店长', '门店管理', '零售管培', 'store manager', 'retail supervisor'],
-    dutyTerms: ['门店排班', '店员', '排队结账', '货架陈列', '促销告示', '闭店交接'],
-    prompts: {
-      action: '排队人数变多，两名店员正在补货。你先调谁来收银，留谁把必需商品补齐？',
-      tradeoff: '周末只有一处主通道陈列位，两款商品一款销量高、一款库存压力大。你把位置给哪款？',
-      verification: '换了陈列之后销量增加，可同一周刚好打折。你会参照哪一组门店判断陈列的效果？',
-      recovery: '店里张贴的活动价和收银系统价格不一致，多位顾客正在等待。你先怎么处理眼前这一单？',
-      handoff:
-        '闭店前还有一单线上自提没人领取。你记录哪项取货状态，方便早班决定继续保留还是按流程退回？',
-    },
-  },
-  {
-    family: 'manufacturing',
+    family: 'mobile',
     roleTerms: [
-      '制造',
-      '工艺工程师',
-      '生产主管',
-      'manufacturing',
-      'production supervisor',
-      'process engineer',
+      '客户端开发',
+      '移动开发',
+      'iOS 开发',
+      '安卓开发',
+      'android engineer',
+      'ios engineer',
     ],
-    dutyTerms: ['产线', '换线', '工序', '生产节拍', '停机', '设备换型'],
+    dutyTerms: ['应用启动', '安卓适配', '后台切换', '推送权限'],
     prompts: {
-      action: '换线后第一件的尺寸偏离，但上一步半成品合格。你先在哪道工序核对设置？',
-      tradeoff: '重启产线会赶上订单截点，负责人还没有确认设备状态。你决定哪项条件满足后才重启？',
-      verification: '改了一个工序后节拍加快，你看哪一段良率记录确认下游没有增加返工？',
-      recovery: '一台设备发现间歇故障，上一批已送去下一道工序。你先把哪一段批次隔离待查？',
-      handoff: '你临时调整了机器参数，下一班准备换回原量产型号。交接时标明哪项参数要先恢复？',
+      action: '客户端冷启动只在新系统版本变慢。你先按什么维度拆启动记录？',
+      tradeoff: '旧版手机只有较少可用内存，新版首页需要预加载两个视频。你会把哪个加载动作推迟？',
+      verification: '应用在弱网切回前台后恢复慢。哪个数据能证明修复覆盖了这个场景？',
+      recovery: '应用更新时正在上传附件，升级后队列没有记录。优先从哪份本地状态恢复？',
+      handoff: '接手同事无法复现一个只在锁屏后出现的问题。你优先交接哪条设备状态？',
     },
   },
   {
-    family: 'dispatch',
-    roleTerms: ['运输调度', '车队调度', '配送调度', 'dispatcher', 'transport coordinator'],
-    dutyTerms: ['派车', '配送异常', '签收回单', '运单', '路线调度', '时间窗'],
+    family: 'test',
+    roleTerms: ['软件测试', '测试开发', '质量保障', 'qa engineer', 'test engineer'],
+    dutyTerms: ['回归测试', '契约测试', '自动化测试', '端到端测试'],
     prompts: {
-      action: '司机报告前方道路封闭，车里两票货有不同卸货时间窗。你先调整哪一站？',
-      tradeoff: '两台车的装载余量都不够装新增订单，其中一单允许次日到。你先拆哪张运单的计划？',
-      verification: '系统显示已签收，客户说没有收到。你先核对回单的哪项信息确认实际交接地点？',
-      recovery: '一车到站后发现无法入场，原预约时段已经过了。你联系谁确定下一次可卸货的时间？',
-      handoff: '夜班接手一单延误货物。你标出哪一个承诺的最晚时点，方便接班人决定是否重派车？',
+      action: '提交表单后提示成功但记录偶尔消失。你先在哪个边界补一条断言？',
+      tradeoff: '上线前只剩半小时，覆盖率提示登录和付款都有未测分支。你会用哪条证据排测试优先级？',
+      verification: '自动化用例偶发超时，开发认为环境不稳。选什么对照能区分应用故障与环境故障？',
+      recovery: '并行跑用例时两个脚本改了同一条记录。你会先在哪一层隔离测试数据？',
+      handoff: '一个线上问题需要特定账户状态才能复现。交给修复者前，你会保留哪条前置条件？',
     },
   },
   {
-    family: 'general',
+    family: 'sre',
+    roleTerms: ['运维开发', '站点可靠性', 'sre', 'devops', '运维工程'],
+    dutyTerms: ['值班告警', '服务容量', '线上监控', '服务降级'],
+    prompts: {
+      action: '请求响应突然变慢但 CPU 没变。第一张要看的图是什么？',
+      tradeoff: '主地域有错误，备地域只能接一半流量。你会优先转移哪类请求？',
+      verification: '告警已经消失但仍有人报告失败。用什么观察判断服务实际恢复？',
+      recovery: '切流动作中途停止且有部分流量已过去。你从哪处状态确认该继续还是回撤？',
+      handoff: '值班交接时某组告警仍暂时静默。下一班最需要看到哪段时效信息？',
+    },
+  },
+  {
+    family: 'platform',
+    roleTerms: ['平台工程', '基础架构', '云原生开发', 'platform engineer'],
+    dutyTerms: ['租户隔离', '服务配额', '构建平台', '控制面'],
+    prompts: {
+      action: '新租户一加入就触发共享构建队列拥堵。先按哪种工作负载拆分队列数据？',
+      tradeoff: '两个应用争抢同一集群的扩容额度。什么条件可作为临时调整配额的依据？',
+      verification: '共享组件更新后业务报错增加。选什么对照能判断是组件导致的？',
+      recovery: '新控制面已接受配置但部分节点没应用。恢复发布时先看哪份状态？',
+      handoff: '一套临时扩展策略要交给日常值班。哪条指标触发恢复默认策略？',
+    },
+  },
+  {
+    family: 'analytics',
+    roleTerms: ['数据开发', '数据工程', '数仓开发', 'data engineer'],
+    dutyTerms: ['数据血缘', '流式处理', '数据仓库', '增量同步'],
+    prompts: {
+      action: '次日报表少了一小时数据但任务显示成功。先核对哪张输入表的状态？',
+      tradeoff: '事件流正在积压，报表时限迫近。你会优先追回哪个时间窗口？',
+      verification: '修正去重规则后订单数下降。用什么抽样验证没有误删有效订单？',
+      recovery: '重算昨天数据时任务在写目标表后退出。从什么状态确认能否安全重试？',
+      handoff: '数据口径增加迟到事件的重算窗口。你会把哪个生效边界告诉下游？',
+    },
+  },
+  {
+    family: 'growth',
+    roleTerms: ['用户增长', '增长运营', '增长产品', 'growth strategist'],
+    dutyTerms: ['邀请裂变', '新用户激活', '留存实验', '召回策略'],
+    prompts: {
+      action: '邀请页访问量提高但完成邀请的人数没变。你从漏斗哪个位置开始定位？',
+      tradeoff: '下周只能维护一条召回渠道。优先根据什么指标缩减投入？',
+      verification: '新手任务上线后留存升高，但同期投放收缩。你选哪组人做比较？',
+      recovery: '推送策略误把刚完成购买的用户纳入召回。第一步先修哪个受众条件？',
+      handoff: '一个增长实验需要周末交给另一班观察。哪个变化需要明确写进停止规则？',
+    },
+  },
+  {
+    family: 'content',
+    roleTerms: ['内容运营', '社区运营', '平台治理', 'community manager', 'content strategist'],
+    dutyTerms: ['内容审核', '社区规则', '内容分发', '创作者生态'],
+    prompts: {
+      action: '新版话题页发帖多了，但重复帖开始挤占首页。你先查看哪项分布？',
+      tradeoff: '社区审核人力有限，同时收到广告和用户举报。哪项影响决定队列顺序？',
+      verification: '新分发机制增加发帖量但互动变少。用哪个对照衡量内容价值？',
+      recovery: '规则更新后有些旧帖子被意外下架。从哪批记录开始排查？',
+      handoff: '社区更换争议处理流程。交接时哪条边界案例最值得写进手册？',
+    },
+  },
+  {
+    family: 'ecommerce',
+    roleTerms: ['电商运营', '商家运营', '商品产品', 'marketplace manager'],
+    dutyTerms: ['商品详情页', '商家平台', '活动价', '优惠券核销'],
+    prompts: {
+      action: '商品详情浏览增加但购物车转化下降，第一步查哪段路径？',
+      tradeoff: '平台活动预算只能覆盖一类商户。你选择哪项表现作为报名条件？',
+      verification: '缩短结算流程后订单增加但退款也增加。哪个比较能区分增量是否有效？',
+      recovery: '活动价格和结算价格不一致时，先处理哪批用户？',
+      handoff: '一个商家展示问题周末可能复发。交接记录要留下哪个筛选条件？',
+    },
+  },
+  {
+    family: 'ads',
+    roleTerms: ['广告投放', '广告优化', '商业化产品', 'ads optimization'],
+    dutyTerms: ['广告归因', '竞价策略', '预算消耗', '广告转化'],
+    prompts: {
+      action: '点击率上升同时获客成本增加。你会先按什么维度切分投放数据？',
+      tradeoff: '预算要在新渠道探索和现有渠道稳定转化之间分，优先看什么证据？',
+      verification: '改了归因窗口后转化量显著上升。你怎么核实实际成交是否同步上升？',
+      recovery: '监测事件延迟上报导致自动出价持续降低。先从哪条反馈信号判断是否需要停用调整？',
+      handoff: '投放从总部转给区域团队。你会交接哪条预算触发条件？',
+    },
+  },
+  {
+    family: 'payments',
+    roleTerms: ['支付产品', '支付运营', '支付研发', 'payments engineer'],
+    dutyTerms: ['渠道结算', '支付路由', '支付成功率', '交易对账'],
+    prompts: {
+      action: '渠道显示扣款成功但订单没更新。从哪个交易标识开始核对？',
+      tradeoff: '两个渠道一个成本低一个失败少。什么条件触发交易路由切换？',
+      verification: '新版支付页订单成功率上升。哪个分组能确认没有漏计未回跳的用户？',
+      recovery: '支付渠道返回超时且用户再次点击付款。先查哪份状态判断能否重试？',
+      handoff: '对账差异需要隔夜调查。交接缺哪个匹配字段最容易重新走一遍排查？',
+    },
+  },
+  {
+    family: 'cloudsales',
+    roleTerms: ['云计算售前', '技术售前', '解决方案工程师', 'solutions engineer'],
+    dutyTerms: ['云服务选型', '技术验证', 'poc', '客户上云'],
+    prompts: {
+      action: '客户说需要低延迟却没有明确服务场景。你先要求哪项工作负载信息？',
+      tradeoff: '上线期限临近，两套云方案一个省钱一个迁移成本低。问哪条约束来排序？',
+      verification: '试用客户说迁移完成。用哪项验证确认他真正跑过正式流量？',
+      recovery: '演示环境流量打满而合同验收还在进行。你先从哪里核对环境是否符合测试条件？',
+      handoff: '客户交给实施团队继续验证。哪项验收口径最容易在交接时丢失？',
+    },
+  },
+  {
+    family: 'gamedev',
+    roleTerms: ['游戏开发', '游戏客户端', '游戏策划', 'game developer', 'game designer'],
+    dutyTerms: ['游戏服务器', '帧率', '游戏经济', '匹配机制'],
+    prompts: {
+      action: '多人对局中画面流畅但动作间歇回退。优先检查哪一类同步记录？',
+      tradeoff: '排位匹配时间过长，降低匹配分限制可能让对局差距变大。调节时先看哪类玩家的体验？',
+      verification: '活动奖励上线后留存上升。哪组玩家适合用来判断是否由奖励推动？',
+      recovery: '服务器补发奖励途中重启。你从哪条数据核对是否还有玩家需要补发？',
+      handoff: '一个特定地图偶发帧率突降。你交给接手团队哪项复现场景？',
+    },
+  },
+  {
+    family: 'operations',
+    roleTerms: ['运营', '活动策划', '增长经理', 'marketing', 'growth manager', 'campaign manager'],
+    dutyTerms: ['活动运营', '投放', '用户增长', '渠道转化', '留存', '转化率'],
+    prompts: {
+      action: '活动触达达标但参与低，选一个环节核对用户在哪一步离开。',
+      tradeoff: '预算只够支持两个渠道之一，说明你会用哪个结果决定先保哪一个。',
+      verification: '活动期间成交变多，比较一组可比人群以排除同时发生的渠道变化。',
+      recovery: '活动页信息有误且已有用户报名，先决定如何处理受影响的用户。',
+      handoff: '把活动交给现场团队时，说明用什么条件触发临时调整。',
+    },
+  },
+  {
+    family: 'internet',
     roleTerms: [],
     dutyTerms: [],
     prompts: {
-      action: '围绕这项职责选择一个实际决定，说明本人做的第一步以及使用了哪份信息。',
-      tradeoff: '为这项职责给出两个现实可行的选择，引入一个会改变先后顺序的条件。',
-      verification: '针对一个听起来成功的结果，请对方挑一项独立证据确认实际效果。',
-      recovery: '从这项职责中选一个前后相连的步骤，确认前一步完成但后一步中断时由谁恢复。',
-      handoff: '围绕一次具体交接，确认接手者能据哪项记录继续做决定。',
+      action: '用户说线上功能不能用，监控没有异常。你先补哪项信息来定位受影响范围？',
+      tradeoff: '数字产品新功能和旧流程共用一个入口。你会按什么条件安排切换顺序？',
+      verification: '上线后总体完成率提高，老用户却投诉难用。你会看哪组行为找差异？',
+      recovery: '一批用户走到线上流程中途时页面更新。你先核对哪份状态来决定如何恢复？',
+      handoff: '线上问题交给另一团队处理。你会留下哪项信息让对方找到同一次操作？',
     },
   },
 ];
@@ -317,7 +309,8 @@ function normalize(text: string) {
   return text.normalize('NFKC').toLowerCase().replace(/\s+/gu, ' ').trim();
 }
 
-function matches(text: string, term: string) {
+function matches(text: string, keyword: string) {
+  const term = normalize(keyword);
   return /^[a-z ]+$/u.test(term)
     ? new RegExp('(?:^|[^a-z0-9])' + term + '(?:$|[^a-z0-9])', 'u').test(text)
     : text.includes(term);
@@ -345,7 +338,7 @@ export function selectInterviewLibraryAngles(input: {
   const limit = Math.max(0, Math.min(10, Math.trunc(input.limit ?? 3)));
   return [
     ...interviewLibraryAngles.filter((angle) => angle.family === family),
-    ...interviewLibraryAngles.filter((angle) => angle.family === 'general'),
+    ...interviewLibraryAngles.filter((angle) => angle.family === 'internet'),
   ]
     .filter((angle) => !used.has(angle.id))
     .slice(0, limit);

@@ -257,8 +257,8 @@ databaseTest(
       model: 'fake',
       promptRef: 'planner.sections@2',
       plan: {
-        title: '资料助理练习',
-        roleName: '资料助理',
+        title: '内容运营练习',
+        roleName: '内容运营',
         summary: '核对来源和记录结果。',
         resumeExcerpt: null,
         jdExcerpt: null,

@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { plannerPrompt } from '../agents/planner/prompts';
-import { roleForProject, snapshotSchema } from './project-role';
+import { roleForProject, snapshotSchema, isInternetSnapshot } from './project-role';
 import { findJobByKey, retryFailedJob } from '../db/repositories/jobs';
 import { readPrepChecklist, type ChecklistBasis } from '../db/repositories/prep-checklists';
 import { readProject } from '../db/repositories/projects';
@@ -125,9 +125,9 @@ export async function requestPreparation(
 ) {
   const project = await readProject(ctx, projectId);
   if (!project) throw new AppError('project_not_found');
-  const progress = project.intakeSnapshot
-    ? snapshotSchema.parse(project.intakeSnapshot).sections
-    : null;
+  const snapshot = project.intakeSnapshot ? snapshotSchema.parse(project.intakeSnapshot) : null;
+  if (snapshot && !isInternetSnapshot(snapshot)) throw new AppError('internet_role_required');
+  const progress = snapshot?.sections;
   if (progress && progress.audit !== 'ready') throw new AppError('conflict');
   const role = await roleForProject(project);
   const basis = currentBasis(project, role.version);

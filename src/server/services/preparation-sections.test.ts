@@ -25,11 +25,11 @@ const exercise = (duty: string) => ({
   knowledge: '明确截止时间和分工。',
   criteria: ['说明分工', '核对截止时间'],
 });
-const duties = ['核对申请', '安排场地', '整理文件'];
+const duties = ['核对产品运营申请', '规划上线', '复核转化数据'];
 const outline = {
   title: '准备练习',
-  roleName: '事务助理',
-  summary: '练习事务安排',
+  roleName: '产品运营',
+  summary: '练习产品运营',
   resumeExcerpt: null,
   jdExcerpt: null,
   sections: duties.map((duty, i) => ({
@@ -53,7 +53,7 @@ databaseTest(
     const ctx = { db, ownerId: owner!.id },
       id = randomUUID();
     const snapshot = async () => snapshotSchema.parse((await readProject(ctx, id))!.intakeSnapshot);
-    await beginIntake(ctx, id, { goal: '事务助理' });
+    await beginIntake(ctx, id, { goal: '产品运营' });
     const generate = createModelAdapter(
       new FakeLLM({
         'planner.outline': [reply(outline)],
@@ -121,7 +121,7 @@ databaseTest(
     const ctx = { db, ownerId: owner!.id },
       id = randomUUID();
     const snapshot = async () => snapshotSchema.parse((await readProject(ctx, id))!.intakeSnapshot);
-    await beginIntake(ctx, id, { goal: '项目助理' });
+    await beginIntake(ctx, id, { goal: '产品助理' });
     const generate = createModelAdapter(new FakeLLM(), 'offline').generateStructured;
     const handler = createProgressiveIntakeHandler(generate);
     const run = () => runNextJob(db, 'test', registerJobHandlers([[intakeJobType, handler]]));
@@ -136,7 +136,7 @@ databaseTest(
           createSectionHandler(async (input) => {
             await saveProjectDocument(ctx, id, 'job_description', randomUUID(), {
               mode: 'text',
-              text: '活动协调员。准备物资。',
+              text: '电商运营。核对活动页。',
             });
             return generate(input);
           }),
@@ -147,7 +147,7 @@ databaseTest(
     await run();
     const revised = await snapshot();
     expect(revised.sections!.generationId).not.toBe(old.sections!.generationId);
-    expect(revised.plan.roleName).toBe('活动协调员');
+    expect(revised.plan.roleName).toBe('电商运营');
     await requestSection(ctx, id, old.sections!.generationId, 1);
     expect(await snapshot()).toEqual(revised);
   },
@@ -216,8 +216,8 @@ databaseTest(
     const spec = outline.sections.map((item) => ({ ...item, jdQuote: item.title }));
     const changed = [
       spec[0],
-      { ...spec[1], duties: ['安排线上会面'], jdQuote: '安排线上会面' },
-      { ...spec[2], title: '递送物件', duties: ['递送物件'], jdQuote: '递送物件' },
+      { ...spec[1], duties: ['调整上线范围'], jdQuote: '调整上线范围' },
+      { ...spec[2], title: '检查埋点', duties: ['检查埋点'], jdQuote: '检查埋点' },
     ];
     const generate = createModelAdapter(
       new FakeLLM({
@@ -239,14 +239,14 @@ databaseTest(
     expect(old.sections?.audit).toBe('ready');
     await saveProjectDocument(ctx, id, 'job_description', randomUUID(), {
       mode: 'text',
-      text: '核对申请。安排线上会面。递送物件',
+      text: '核对产品运营申请。调整上线范围。检查埋点',
     });
     await run();
     const changedPlan = await snapshot();
     expect(changedPlan.sections?.changes).toEqual({
-      added: ['递送物件'],
-      changed: ['安排场地'],
-      removed: ['整理文件'],
+      added: ['检查埋点'],
+      changed: ['规划上线'],
+      removed: ['复核转化数据'],
     });
     expect(changedPlan.plan.areas[0]).toEqual(old.plan.areas[0]);
     expect(changedPlan.plan.areas.slice(1).flatMap((a) => a.topics)).toEqual([]);
@@ -267,8 +267,8 @@ databaseTest(
       .returning();
     const ctx = { db, ownerId: owner!.id },
       id = randomUUID();
-    const goal = '我想练沟通。';
-    const jd = '协助核对申请、安排场地和整理文件。';
+    const goal = '我想练产品运营沟通。';
+    const jd = '协助核对产品运营申请、规划上线和复核转化数据。';
     await beginIntake(ctx, id, { goal: goal + jd });
     const generate = createModelAdapter(
       new FakeLLM({

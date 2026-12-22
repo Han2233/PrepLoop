@@ -1,6 +1,6 @@
 import { beginIntake } from './project-intake';
 import { activeInterviewMaterialItems } from '../db/repositories/interview-practice';
-import { personalTopicArea } from './project-role';
+import { isInternetSnapshot, personalTopicArea, snapshotSchema } from './project-role';
 import { createHash } from 'node:crypto';
 import { and, asc, desc, eq, exists, inArray, isNotNull, isNull, ne, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
@@ -16,6 +16,7 @@ import {
   personalMaterialItems as items,
   personalMaterials as sources,
 } from '../db/schema';
+import { internetRole } from '../domain/internet-role';
 import { AppError } from '../errors';
 import { JobFailure } from '../jobs/types';
 import type { JobHandler } from '../jobs/worker';
@@ -32,6 +33,23 @@ const ownedItem = (ctx: ServiceContext, id: string) =>
 const sameOwnerSource = and(eq(sources.id, items.materialId), eq(sources.ownerId, items.ownerId));
 const scope = (projectId: string) =>
   or(isNull(sources.projectId), eq(sources.projectId, projectId));
+
+function outsideMaterialHeading(title: string, body?: string) {
+  const heading = body?.trimStart().split('\n', 1)[0]?.trimEnd();
+  return [title.replace(/\.[^.]+$/, ''), heading].some(
+    (text) => text && text.length <= 80 && internetRole(text) === 'outside',
+  );
+}
+
+async function assertMaterialInScope(ctx: ServiceContext, hint: MaterialHint) {
+  const [source] = await ctx.db
+    .select({ title: sources.title, body: sources.body })
+    .from(sources)
+    .where(ownedSource(ctx, hint.materialId));
+  if (!source) throw new AppError('not_found');
+  if (internetRole(hint.focus) === 'outside' || outsideMaterialHeading(source.title, source.body))
+    throw new AppError('internet_role_required');
+}
 
 export async function importMaterial(ctx: ServiceContext, input: string | File) {
   let title: string;
@@ -58,6 +76,7 @@ export async function importMaterial(ctx: ServiceContext, input: string | File) 
       result.error.issues.some((i) => i.code === 'too_big') ? 'document_limit' : 'document_no_text',
     );
   const body = result.data;
+  if (outsideMaterialHeading(title, body)) throw new AppError('internet_role_required');
   const digest = createHash('sha256').update(body).digest('hex');
   return ctx.db.transaction(async (db) => {
     const tx = { ...ctx, db };
@@ -148,8 +167,16 @@ export async function updateMaterial(
   enabled: boolean,
   projectId: string | null,
 ) {
-  if (projectId && !(await readProject(ctx, z.uuid().parse(projectId))))
-    throw new AppError('not_found');
+  if (projectId) {
+    const project = await readProject(ctx, z.uuid().parse(projectId));
+    if (!project) throw new AppError('not_found');
+    if (
+      enabled &&
+      project.intakeSnapshot &&
+      !isInternetSnapshot(snapshotSchema.parse(project.intakeSnapshot))
+    )
+      throw new AppError('internet_role_required');
+  }
   const [row] = await ctx.db
     .update(sources)
     .set({ enabled, projectId })
@@ -196,6 +223,7 @@ export async function materialCandidates(
       focus: items.focus,
       family: items.family,
       keywords: items.keywords,
+      title: sources.title,
     })
     .from(items)
     .innerJoin(sources, sameOwnerSource)
@@ -218,6 +246,7 @@ export async function materialCandidates(
     .orderBy(asc(items.id));
   const terms = new Set(tokenize(target));
   const ranked = rows
+    .filter((row) => internetRole(row.focus) !== 'outside' && !outsideMaterialHeading(row.title))
     .map((row) => ({
       row,
       score: overlapScore(terms, [row.focus, row.family, ...row.keywords].join(' ')),
@@ -242,6 +271,8 @@ export function createMaterialHandler(generate?: typeof generateStructured): Job
     if (!source) throw new JobFailure('material_missing', false);
     const done = { status: 'succeeded', step: 'saved', state: { materialId } } as const;
     if (source.readyAt) return done;
+    if (outsideMaterialHeading(source.title, source.body))
+      throw new JobFailure('internet_role_required', false);
     // The next import can reuse the previous one's decision names, even with multiple workers.
     const [first] = await ctx.db
       .select({ id: sources.id })
@@ -301,12 +332,14 @@ export function createMaterialHandler(generate?: typeof generateStructured): Job
         generate,
       );
       await ctx.db.transaction(async (db) => {
-        const entries = call.output.items.map((row) => ({
-          ...row,
-          ownerId: ctx.ownerId,
-          materialId,
-          offset: offset + chunk.indexOf(row.quote),
-        }));
+        const entries = call.output.items
+          .filter((row) => row.kind === 'recollection' || internetRole(row.focus) !== 'outside')
+          .map((row) => ({
+            ...row,
+            ownerId: ctx.ownerId,
+            materialId,
+            offset: offset + chunk.indexOf(row.quote),
+          }));
         if (entries.length) await db.insert(items).values(entries).onConflictDoNothing();
         const last = end === source.body.length;
         if (last)
@@ -328,8 +361,9 @@ export async function prepareFromMaterial(ctx: ServiceContext, projectId: string
     const tx = { db, ownerId: ctx.ownerId };
     const [hint] = await activeInterviewMaterialItems(tx, null, [z.uuid().parse(itemId)]);
     if (!hint) throw new AppError('not_found');
+    await assertMaterialInScope(tx, hint);
     await beginIntake(tx, projectId, {
-      goal: '我想练习这个面试考点。请围绕这个考点梳理需要理解的原理和应用条件。\n' + hint.focus,
+      goal: '我想准备互联网岗位面试，练习这个考点。请梳理需要理解的原理和应用条件。\n' + hint.focus,
     });
     // A retry may find a completed project. Do not replace topics added in the meantime.
     await db
@@ -358,10 +392,13 @@ export async function addMaterialTopic(ctx: ServiceContext, projectId: string, i
       .where(projectWhere)
       .for('update');
     if (!project || (project.goal !== null && !project.snapshot)) throw new AppError('not_found');
+    if (project.snapshot && !isInternetSnapshot(snapshotSchema.parse(project.snapshot)))
+      throw new AppError('internet_role_required');
     const [hint] = await activeInterviewMaterialItems({ db, ownerId: ctx.ownerId }, projectId, [
       z.uuid().parse(itemId),
     ]);
     if (!hint) throw new AppError('not_found');
+    await assertMaterialInScope({ db, ownerId: ctx.ownerId }, hint);
     const existing = project.topics.find((t) => t.itemId === hint.itemId || t.focus === hint.focus);
     if (!existing)
       await db

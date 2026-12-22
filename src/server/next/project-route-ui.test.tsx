@@ -44,7 +44,7 @@ databaseTest(
       params: Promise.resolve({ projectId }),
       searchParams: Promise.resolve({}),
     };
-    await beginIntake(ctx, projectId, { goal: '采购专员' });
+    await beginIntake(ctx, projectId, { goal: '产品经理' });
     await runNextJob(db, 'scope-ui', handlers);
 
     const ready = renderToStaticMarkup(await ProjectInterviewsPage(props));
@@ -53,13 +53,13 @@ databaseTest(
     await startInterview(ctx, projectId, interviewId);
     await saveProjectDocument(ctx, projectId, 'job_description', randomUUID(), {
       mode: 'text',
-      text: '门店主管，负责安排班次和处理退货。',
+      text: '电商运营，负责商品上架和处理退货。',
     });
 
     const layout = async () =>
       renderToStaticMarkup(await ProjectLayout({ ...props, children: null }));
     expect(await layout()).toContain('refresh-pending');
-    expect(await layout()).not.toContain('采购专员面试准备');
+    expect(await layout()).not.toContain('产品经理面试准备');
     const updating = renderToStaticMarkup(await ProjectInterviewsPage(props));
     expect(updating).toContain('正在按新资料更新准备路线');
     expect(updating).toContain('继续面试');
@@ -73,10 +73,10 @@ databaseTest(
 
     await runNextJob(db, 'scope-ui', handlers);
     expect(await layout()).not.toContain('refresh-pending');
-    expect(await layout()).toContain('门店主管面试准备');
+    expect(await layout()).toContain('电商运营面试准备');
     const newHome = renderToStaticMarkup(await PreparationPage(props));
     expect(newHome).toContain('沿用旧资料 ·');
-    expect(newHome).toContain('负责安排班次和处理退货');
+    expect(newHome).toContain('负责商品上架和处理退货');
     const updated = renderToStaticMarkup(await ProjectInterviewsPage(props));
     expect(updated).toContain('继续面试');
     expect(updated).toContain('另开一场');

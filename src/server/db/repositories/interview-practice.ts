@@ -1,4 +1,5 @@
 import { and, desc, eq, inArray, isNotNull, isNull, ne, or, sql } from 'drizzle-orm';
+import { internetRole } from '../../domain/internet-role';
 import type { ServiceContext } from '../../services/context';
 import { interviews, personalMaterialItems, personalMaterials, qaItems } from '../schema';
 
@@ -47,11 +48,12 @@ export async function activeInterviewMaterialItems(
   itemIds: string[],
 ) {
   if (!itemIds.length) return [];
-  return db
+  const rows = await db
     .select({
       itemId: personalMaterialItems.id,
       materialId: personalMaterials.id,
       focus: personalMaterialItems.focus,
+      title: personalMaterials.title,
     })
     .from(personalMaterialItems)
     .innerJoin(
@@ -74,6 +76,13 @@ export async function activeInterviewMaterialItems(
         ne(personalMaterialItems.kind, 'recollection'),
       ),
     );
+  return rows
+    .filter(
+      ({ title, focus }) =>
+        internetRole(title.replace(/\.[^.]+$/, '').slice(0, 80)) !== 'outside' &&
+        internetRole(focus) !== 'outside',
+    )
+    .map(({ itemId, materialId, focus }) => ({ itemId, materialId, focus }));
 }
 
 export async function routeAnswerIds(

@@ -119,11 +119,11 @@ databaseTest(
     await db
       .update(projects)
       .set({
-        intakeGoal: '准备项目经理面试，想先看示范。候选人履历节选。目标岗位职责节选。',
+        intakeGoal: '准备云平台产品经理面试，想先看示范。候选人履历节选。目标岗位职责节选。',
         intakeSnapshot: {
           plan: {
-            title: '项目经理练习',
-            roleName: '项目经理',
+            title: '云平台产品经理练习',
+            roleName: '云平台产品经理',
             summary: '练习排定优先级和解释取舍。',
             bank: null,
             resumeExcerpt: '候选人履历节选。',
@@ -179,7 +179,7 @@ databaseTest(
     const source = { kind: 'skill', skillId: 'open.practice1.topic1' } as const;
     expect((await resolveLesson(ctx, projectId, source)).input.materials.requirements).toEqual([]);
     expect((await resolveLesson(ctx, projectId, source)).input.materials.learnerGoal).toBe(
-      '准备项目经理面试，想先看示范。',
+      '准备云平台产品经理面试，想先看示范。',
     );
     const next = { kind: 'skill', skillId: 'open.practice2.topic1' } as const;
     const noPredecessor = await resolveLesson(ctx, projectId, next, 4, null);
@@ -616,8 +616,8 @@ databaseTest(
         uncertain: [],
       },
       plan: {
-        title: '设备岗面试',
-        roleName: '设备管理',
+        title: '运维工程师面试',
+        roleName: '运维工程师',
         summary: '核对记录并处理异常。',
         bank: null,
         resumeExcerpt: null,

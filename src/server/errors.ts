@@ -15,6 +15,7 @@ const publicErrors = {
   deepseek_key_unavailable: [503, '暂时无法连接 DeepSeek，请稍后重试。'],
   project_not_found: [404, '项目不存在。'],
   prep_missing_documents: [400, '请先保存简历和岗位描述。'],
+  internet_role_required: [400, '目前只支持互联网岗位，请写明目标岗位或换一份岗位说明。'],
   role_unavailable: [400, '请选择列表中的岗位方向。'],
   document_format: [415, '请选择真实的 PDF 或 DOCX 文件。'],
   document_unreadable: [400, '无法读取这个文件。请检查文件是否损坏或受密码保护，也可以粘贴文字。'],

@@ -27,18 +27,18 @@ databaseTest(
       projectId = randomUUID(),
       resumeId = randomUUID();
     const resume = '我在校园活动中负责志愿者签到，曾用过数据库。';
-    const store = ['安排轮班', '带教新人', '受理退款', '布置陈列', '顾客分流', '交接收银'];
+    const store = ['规划活动', '跟进商家', '受理退款', '商品上架', '分析流量', '核实转化'];
     const inventory = [
-      '核对入库单',
-      '复核盘点差异',
-      '跟踪在途货物',
-      '设置补货点',
-      '分配库位',
-      '隔离破损品',
+      '核对指标口径',
+      '复核数据差异',
+      '跟踪用户留存',
+      '设置异常预警',
+      '设计实验',
+      '排除异常记录',
     ];
     const drafts = [
-      { roleName: '门店主管', duties: store },
-      { roleName: '库存专员', duties: inventory },
+      { roleName: '电商运营', duties: store },
+      { roleName: '数据分析师', duties: inventory },
     ];
     const llm = new FakeLLM({
       'planner.intake': drafts.map(({ roleName, duties }) => ({

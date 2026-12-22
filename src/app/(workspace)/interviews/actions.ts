@@ -79,6 +79,8 @@ async function launch(
   try {
     await startInterview(ctx, projectId, id, options);
   } catch (error) {
+    if (publicError(error).code === 'internet_role_required')
+      redirect('/projects/' + projectId + '/interviews?notice=internet-role');
     throwActionError(error);
   }
   revalidatePath('/projects/' + projectId, 'layout');

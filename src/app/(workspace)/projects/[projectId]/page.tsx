@@ -49,6 +49,7 @@ import { sectionQueueStopped } from '@/server/services/preparation-sections';
 import { routeRefreshStatus } from '@/server/services/project-refresh';
 import { activeInterview, projectNextStep } from '@/server/services/project-next-step';
 import {
+  isInternetSnapshot,
   inactivePersonalSkills,
   personalTopicArea,
   projectCurriculum,
@@ -120,6 +121,7 @@ export default async function ProjectPage({
     ? { version: project.roleConfigVersion, name: project.roleLabel }
     : roles.find((entry) => entry.id === project.roleId);
   const snapshot = project.intakeSnapshot ? snapshotSchema.parse(project.intakeSnapshot) : null;
+  const archivedScope = snapshot && !isInternetSnapshot(snapshot);
   const route = snapshot?.plan ?? null;
   const areas = snapshot
     ? projectCurriculum(snapshot.plan, snapshot.bank, project.id, project.materialTopics).areas
@@ -355,7 +357,7 @@ export default async function ProjectPage({
       ? await practiceGrowthStatus(ctx, project.id, snapshot.sections.generationId)
       : undefined;
   const stopped = await sectionQueueStopped(ctx, project.id, snapshot?.sections);
-  const pendingSections = !stopped && sectionsPending(snapshot?.sections);
+  const pendingSections = !archivedScope && !stopped && sectionsPending(snapshot?.sections);
   const resume = Object.fromEntries(
     [...saved].map(([id, reading]) => [id, { projectId: project.id, ...reading }]),
   );
@@ -374,9 +376,9 @@ export default async function ProjectPage({
         {snapshot && (
           <GeneratedRoute
             projectId={project.id}
-            snapshot={snapshot}
+            snapshot={archivedScope ? { ...snapshot, sections: undefined } : snapshot}
             duties={duties}
-            stopped={stopped}
+            stopped={!archivedScope && stopped}
             growth={growth}
             recommendedSkill={recommendation?.skillId}
             areas={areas}
@@ -410,30 +412,47 @@ export default async function ProjectPage({
               </Link>
             </Button>
           )}
-          <NextStepCard
-            today={
-              today ||
-              (snapshot?.sections && (
-                <div className="grid gap-2">
-                  <h2 className="text-feature font-semibold">
-                    {pendingSections ? '正在准备第一批练习' : '暂无可练习题'}
-                  </h2>
-                  <p className="text-meta text-muted-foreground">
-                    {pendingSections ? '板块就绪后即可开始。' : '可在准备路线里重试失败的板块。'}
-                  </p>
-                </div>
-              ))
-            }
-            focus={nextFocus}
-            finishedReview={
-              typeof query.finishedReview === 'string' ? query.finishedReview : undefined
-            }
-            preview={availableTopics > 0 ? interviewPreview(sessionSettings) : undefined}
-            interviewAvailable={availableTopics > 0}
-            projectId={project.id}
-            step={step}
-            reviewCounts={nextCounts ?? undefined}
-          />
+          {archivedScope ? (
+            <Card className="grid gap-3">
+              <h2 className="text-title font-semibold">已保留原有练习记录</h2>
+              <p className="text-body text-muted-foreground">
+                现在只支持互联网岗位，换一份岗位说明可以重新准备。
+              </p>
+              <div className="flex flex-wrap gap-2">
+                <Button asChild>
+                  <Link href={home + '/materials'}>更新岗位说明</Link>
+                </Button>
+                <Button asChild variant="secondary">
+                  <Link href={home + '/reviews'}>查看复盘</Link>
+                </Button>
+              </div>
+            </Card>
+          ) : (
+            <NextStepCard
+              today={
+                today ||
+                (snapshot?.sections && (
+                  <div className="grid gap-2">
+                    <h2 className="text-feature font-semibold">
+                      {pendingSections ? '正在准备第一批练习' : '暂无可练习题'}
+                    </h2>
+                    <p className="text-meta text-muted-foreground">
+                      {pendingSections ? '板块就绪后即可开始。' : '可在准备路线里重试失败的板块。'}
+                    </p>
+                  </div>
+                ))
+              }
+              focus={nextFocus}
+              finishedReview={
+                typeof query.finishedReview === 'string' ? query.finishedReview : undefined
+              }
+              preview={availableTopics > 0 ? interviewPreview(sessionSettings) : undefined}
+              interviewAvailable={availableTopics > 0}
+              projectId={project.id}
+              step={step}
+              reviewCounts={nextCounts ?? undefined}
+            />
+          )}
           {jobs.length > 0 && (
             <Card className="grid gap-2" aria-label="短课生成进度">
               {jobs.map((job) => (

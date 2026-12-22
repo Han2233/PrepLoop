@@ -39,6 +39,7 @@ export default async function MaterialPage({
   if (!detail) notFound();
   const { material, items } = detail;
   const job = material.readyAt || !material.jobId ? null : await getJobStatus(ctx, material.jobId);
+  const unsupportedRole = job?.lastError === 'internet_role_required';
   const failed = job?.status === 'failed' || job?.status === 'cancelled';
   const chosen = items.find((i) => i.id === query.item);
   const groups = Map.groupBy(items, (i) => i.family);
@@ -58,6 +59,11 @@ export default async function MaterialPage({
         }
         title={material.title}
       />
+      {query.notice === 'internet-role' && (
+        <Card role="alert" className="text-body">
+          目前只支持互联网岗位，请选择和互联网岗位相关的面试题。
+        </Card>
+      )}
       {!material.readyAt ? (
         <Card className="grid gap-2" role="status">
           <h2 className="text-title font-semibold">
@@ -65,10 +71,16 @@ export default async function MaterialPage({
           </h2>
           <p className="text-meta text-muted-foreground">
             {failed
-              ? (personalKeyErrorMessage(job?.lastError) ?? '原文已经保存，可以接着整理。')
+              ? unsupportedRole
+                ? '请上传互联网岗位的面试题、面经或笔记。'
+                : (personalKeyErrorMessage(job?.lastError) ?? '原文已经保存，可以接着整理。')
               : '可以先离开，完成后回到这里查看。'}
           </p>
-          {failed ? (
+          {unsupportedRole ? (
+            <Button asChild size="sm" className="w-fit">
+              <Link href="/account/materials">重新上传</Link>
+            </Button>
+          ) : failed ? (
             <form action={retryImport.bind(null, material.id)}>
               <Button type="submit" size="sm">
                 继续整理
@@ -137,7 +149,9 @@ export default async function MaterialPage({
                       material.enabled &&
                       item.enabled &&
                       item.kind !== 'recollection' && (
-                        <form action={prepareAroundItem.bind(null, randomUUID(), item.id)}>
+                        <form
+                          action={prepareAroundItem.bind(null, randomUUID(), item.id, material.id)}
+                        >
                           <SubmitButton size="sm" pendingLabel="正在创建…">
                             用这个考点创建项目
                           </SubmitButton>

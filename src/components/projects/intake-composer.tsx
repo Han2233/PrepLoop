@@ -24,9 +24,9 @@ import {
 } from './intake-draft';
 
 const examples = [
-  ['算法工程师', '我准备算法工程师面试，想先练滑动窗口和动态规划，重点练习怎么解释边界条件。'],
   ['后端实习', '我下周面试后端开发实习，想练一次订单超时和数据库事务的场景题。'],
   ['AI 应用开发', '我要面试 AI 应用开发，想讲清楚 RAG 召回效果怎么评估，以及如何定位错误。'],
+  ['互联网产品', '我要面试互联网产品经理，想练用户转化下滑时怎么定位问题和排需求优先级。'],
 ];
 type IntakeComposerProps =
   | { accountId?: undefined; needsKey?: undefined; action?: undefined; keyAction?: undefined }
@@ -169,7 +169,7 @@ export function IntakeComposer({ accountId, needsKey, action, keyAction }: Intak
           <AudioLines aria-hidden className="size-6" />
         </span>
         <Heading id="intake-heading" className="text-heading font-semibold">
-          这次想准备什么面试？
+          准备你的互联网岗位面试
         </Heading>
       </header>
       <form

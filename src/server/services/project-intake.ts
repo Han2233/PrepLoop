@@ -8,6 +8,8 @@ import {
   type DocumentKind,
   maxDocumentBytes,
 } from '../../lib/project-documents';
+import { confirmInternetTarget } from '../agents/planner/internet-role';
+import { internetRole, targetSignal } from '../domain/internet-role';
 import { draftIntake, intakeDraftSchema } from '../agents/planner/intake';
 import { matchIntake } from '../agents/planner/intake-match';
 import type { generateStructured } from '../ai';
@@ -115,11 +117,14 @@ export async function beginIntake(
           throw new AppError('conflict');
         return;
       }
+      if (!jd && targetSignal(goal, '') === 'outside') throw new AppError('internet_role_required');
       await requireAccountModelAccess(tx);
       async function attach(kind: DocumentKind, file?: File) {
         if (!file) return null;
         const { source, text } = await stageDocumentFile(tx, id, file, storage);
         staged.push(source);
+        if (kind === 'job_description' && targetSignal('', text) === 'outside')
+          throw new AppError('internet_role_required');
         return (await appendDocument(tx, id, kind, randomUUID(), text, source)).id;
       }
       const resumeId = await attach('resume', resume);
@@ -219,9 +224,16 @@ export function createIntakeHandler(
       ]);
       return { goal, resume: resume?.text ?? '', jd: jd?.text ?? '' };
     }
+    const input = await inputs();
+    const target = targetSignal(input.goal, input.jd);
+    if (
+      target === 'outside' ||
+      (target === 'unknown' && !(await confirmInternetTarget(input, callContext, signal, generate)))
+    )
+      throw new JobFailure('internet_role_required', false);
     async function planRoute() {
       await checkpoint({ step: 'planning', state: {} });
-      const call = await draftIntake(await inputs(), callContext, signal, generate);
+      const call = await draftIntake(input, callContext, signal, generate);
       const state = {
         draft: call.output,
         model: call.responseModel ?? call.requestedModel,
@@ -250,9 +262,12 @@ export function createIntakeHandler(
     };
     const snapshot =
       progressive && job.step !== 'matching'
-        ? await planSections(execution, project, await inputs(), roles, generate)
+        ? await planSections(execution, project, input, roles, generate)
         : await legacy();
     const { plan, bank, sections } = snapshot;
+    if (internetRole(plan.roleName) === 'outside')
+      throw new JobFailure('internet_role_required', false);
+    snapshot.internetTarget = 'v1';
     const { role } = projectCurriculum(plan, bank, projectId);
     await ctx.db.transaction(async (db) => {
       const tx = { ...ctx, db };

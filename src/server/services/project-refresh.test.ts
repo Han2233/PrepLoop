@@ -40,7 +40,7 @@ databaseTest(
       skillId: first.skills.find((a) => a.areaId === 'practice1')!.topics[0]!.skillId,
     };
     const lessonId = await requestLesson(ctx, id, source);
-    const doc = { mode: 'text' as const, text: '采购专员，核实报价及供应商交期' };
+    const doc = { mode: 'text' as const, text: '电商运营，核实报价及平台优惠规则' };
     await saveProjectDocument(ctx, id, 'job_description', jdId, doc);
     await saveProjectDocument(ctx, id, 'job_description', jdId, doc);
     await expect(startInterview(ctx, id, randomUUID())).rejects.toMatchObject({ code: 'conflict' });
@@ -56,7 +56,7 @@ databaseTest(
     expect((await readLesson(ctx, id, lessonId))?.roleConfigVersion).toBe(first.version);
     const second = await readProjectRole(ctx, id);
     expect(second.version).not.toEqual(first.version);
-    expect(second.name).toContain('采购专员');
+    expect(second.name).toContain('电商运营');
     expect(second.roleId).toBe('open');
     expect(second.skills[0]?.topics[0]?.title).toContain('核实报价');
     expect(second.skills[0]?.topics[0]?.skillId).not.toBe(source.skillId);
@@ -105,7 +105,7 @@ databaseTest(
     const llm = new FakeLLM();
     const complete = llm.complete.bind(llm);
     vi.spyOn(llm, 'complete').mockImplementationOnce(async (...args) => {
-      await change('酒店前台');
+      await change('前端开发');
       return complete(...args);
     });
     expect(await runNextJob(db, 'obsolete', intake(llm))).toBe(true);
@@ -126,6 +126,6 @@ databaseTest(
     await expect(startInterview(ctx, id, randomUUID())).rejects.toMatchObject({ code: 'conflict' });
     await retryIntake(ctx, id);
     expect(await runNextJob(db, 'retry', intake())).toBe(true);
-    expect((await readProjectRole(ctx, id)).name).toContain('酒店前台');
+    expect((await readProjectRole(ctx, id)).name).toContain('前端开发');
   },
 );

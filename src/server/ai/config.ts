@@ -12,6 +12,7 @@ export const generationConfig = {
   'planner.organize_material': { reasoningEffort: 'high', maxTokens: 16384 },
   'planner.match_material': { reasoningEffort: 'high', maxTokens: 4096 },
   'planner.match': { reasoningEffort: 'high', maxTokens: 8192 },
+  'planner.role_scope': { reasoningEffort: 'low', maxTokens: 2048 },
   'planner.outline': { reasoningEffort: 'low', maxTokens: 8192 },
   'planner.expand_section': { reasoningEffort: 'low', maxTokens: 8192 },
   'planner.grow_practice': { reasoningEffort: 'low', maxTokens: 8192 },

@@ -27,7 +27,7 @@ import {
 import { AppError } from '../errors';
 import type { ServiceContext } from './context';
 import { assertRouteCurrent } from './project-refresh';
-import { readProjectRole } from './project-role';
+import { isInternetSnapshot, snapshotSchema, readProjectRole } from './project-role';
 import { schedulePracticeGrowth } from './practice-growth';
 import { queuePreview } from './interview-preview';
 import { enqueueJob } from './jobs';
@@ -111,6 +111,8 @@ export async function startInterview(
   const existing = await readInterview(ctx, projectId, id);
   if (existing?.source === 'mock') return;
   if (existing) throw new AppError('not_found');
+  if (project.intakeSnapshot && !isInternetSnapshot(snapshotSchema.parse(project.intakeSnapshot)))
+    throw new AppError('internet_role_required');
   const single = options.quick || options.skillId !== undefined;
   const session = options.session && sessionOptionsSchema.parse(options.session);
   if (session && (single || (session.areaId && session.minutes !== 15)))

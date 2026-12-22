@@ -58,3 +58,4 @@
 | [0036](0036-conversational-interviews.md) | 单次提问范围、预备题、候选人反问和现场材料 | 已实施，待个人试用 |
 | [0037](0037-interview-quality-and-recovery.md) | 模拟面试的出题恢复、复练和逐题复盘 | 已实施，待真人体验验收 |
 | [0038](0038-growing-interview-practice.md) | 按岗位补题、核对追问和复盘依据 | 已实施，待真人体验验收 |
+| [0039](0039-internet-careers.md) | 互联网岗位范围、个人题库和最近补题 | 已实施，待个人体验 |

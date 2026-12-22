@@ -11,22 +11,18 @@ describe('interview library', () => {
   });
 
   it.each([
-    ['实验室助理', '样品检验与仪器校准', 'quality'],
-    ['Procurement Specialist', 'Compare supplier turnaround', 'purchasing'],
     ['客户成功经理', '处理重点客户工单与续约', 'support'],
     ['AI 应用工程师', '维护知识库与检索增强链路', 'ai'],
     ['后端开发工程师', '维护服务接口和数据库', 'software'],
-    ['招聘专员', '维护招聘漏斗和面试排期', 'recruiting'],
-    ['销售顾问', '梳理销售线索与报价', 'sales'],
-    ['教师', '负责备课及作业批改', 'education'],
-    ['行政专员', '处理会议室排期和访客登记', 'administration'],
-    ['本地化项目专员', '维护术语表和译审', 'translation'],
-    ['记者', '采访、审稿和定稿', 'media'],
-    ['门店管理实习', '组织店员闭店交接', 'retail'],
-    ['工艺工程师', '维护产线节拍', 'manufacturing'],
-    ['配送调度员', '追踪运单和配送异常', 'dispatch'],
-    ['供应链专员', '管理仓储与库存盘点', 'supply'],
-    ['未知职位', '审核费用凭证并配合月结', 'finance'],
+    ['前端开发工程师', '维护设计系统和前端埋点', 'frontend'],
+    ['数据工程师', '跟踪数据血缘与流式处理', 'analytics'],
+    ['QA Engineer', '维护端到端测试', 'test'],
+    ['SRE', '负责线上监控与值班告警', 'sre'],
+    ['无标准职位名', '负责商家平台、优惠券核销和活动价', 'ecommerce'],
+    ['社区运营', '负责社区规则和内容分发', 'content'],
+    ['内容运营', '负责日常工作', 'content'],
+    ['iOS 开发工程师', '负责版本迭代', 'mobile'],
+    ['游戏开发工程师', '维护匹配机制和帧率', 'gamedev'],
   ])('picks angles for %s using role and duty', (roleName, duty, family) => {
     const angles = selectInterviewLibraryAngles({ roleName, duty });
     expect(angles.map((angle) => angle.family)).toEqual([family, family, family]);
@@ -39,15 +35,15 @@ describe('interview library', () => {
       ...input,
       usedIds: first.map(({ id }) => id),
     });
-    expect(next.map((angle) => angle.family)).toEqual(['operations', 'operations', 'general']);
+    expect(next.map((angle) => angle.family)).toEqual(['operations', 'operations', 'internet']);
     expect(
       selectInterviewLibraryAngles({ roleName: '开孔工', duty: '根据图纸加工' })[0]?.family,
-    ).toBe('general');
+    ).toBe('internet');
   });
 
   it('does not match embedded English acronyms as independent words', () => {
     expect(
       selectInterviewLibraryAngles({ roleName: 'Unknown', duty: 'Set campaign targets' })[0],
-    ).toMatchObject({ family: 'general' });
+    ).toMatchObject({ family: 'internet' });
   });
 });

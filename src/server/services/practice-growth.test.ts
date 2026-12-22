@@ -26,7 +26,7 @@ import {
   interviewJobType,
 } from './interviews';
 
-async function setupMeetingProject(db: AppDatabase) {
+async function setupPlatformProject(db: AppDatabase) {
   const [owner, other] = await db
     .insert(users)
     .values(['one', 'two'].map((n) => ({ displayName: n, email: n + '@example.test' })))
@@ -34,16 +34,16 @@ async function setupMeetingProject(db: AppDatabase) {
   const ctx = { db, ownerId: owner!.id },
     id = randomUUID(),
     gid = randomUUID();
-  const duties = ['安排场地', '布置动线'];
+  const duties = ['制定上线计划', '确认灰度范围'];
   const init = {
     model: 'offline',
     promptRef: 'test',
     bank: null,
     plan: {
       bank: null,
-      roleName: '会务主管',
-      title: '会务',
-      summary: '安排会务',
+      roleName: '平台运营',
+      title: '平台运营',
+      summary: '安排平台运营',
       resumeExcerpt: null,
       jdExcerpt: null,
       areas: duties.map((duty) => ({
@@ -77,10 +77,10 @@ async function setupMeetingProject(db: AppDatabase) {
   await db.insert(projects).values({
     id,
     ownerId: ctx.ownerId,
-    title: '会务',
+    title: '平台运营',
     roleId: 'open',
     roleConfigVersion: projectPlanVersion(id),
-    intakeGoal: '会务',
+    intakeGoal: '平台运营',
     intakeSnapshot: init,
   });
   return { ctx, id, gid, other, duties, init };
@@ -89,7 +89,7 @@ async function setupMeetingProject(db: AppDatabase) {
 databaseTest(
   'practice growth coalesces requests, appends and keeps an active plan pinned',
   async ({ db }) => {
-    const { ctx, id, gid, other, duties, init } = await setupMeetingProject(db);
+    const { ctx, id, gid, other, duties, init } = await setupPlatformProject(db);
     const request = () => requestPracticeGrowth(ctx, id, gid);
     const inspect = async () => snapshotSchema.parse((await readProject(ctx, id))!.intakeSnapshot);
     const status = () => practiceGrowthStatus(ctx, id, gid);
@@ -104,7 +104,7 @@ databaseTest(
     await startInterview(ctx, id, mock, { session: { round: 'combined', minutes: 30 } });
     const before = (await readInterview(ctx, id, mock))!.state.plan;
     await Promise.all([request(), request()]);
-    expect((await status()).status).toBe('pending');
+    expect((await status())?.status).toBe('pending');
     const queued = () => db.select().from(jobs).where(eq(jobs.type, growthJobType));
     expect(await queued()).toHaveLength(1);
     const generate = createModelAdapter(new FakeLLM(), 'offline').generateStructured;
@@ -116,7 +116,7 @@ databaseTest(
       );
     expect(await run()).toBe(true);
     const after = await inspect();
-    expect((await status()).status).toBe('ready');
+    expect((await status())?.status).toBe('ready');
     expect(after.sections?.growth?.added).toBeGreaterThan(0);
     expect(await interviewCapacity(ctx, id)).toBe(2 + after.sections!.growth!.added);
     expect((await readInterview(ctx, id, mock))!.state.plan).toEqual(before);
@@ -142,7 +142,7 @@ databaseTest(
 databaseTest(
   'enqueues only after an independent professional answer and preserves pending scopes',
   async ({ db }) => {
-    const { ctx, id, gid, other } = await setupMeetingProject(db);
+    const { ctx, id, gid, other } = await setupPlatformProject(db);
     const generate = createModelAdapter(new FakeLLM(), 'offline').generateStructured;
     const interviews = registerJobHandlers([[interviewJobType, createInterviewHandler(generate)]]);
     const growth = registerJobHandlers([[growthJobType, createPracticeGrowthHandler(generate)]]);
@@ -157,13 +157,13 @@ databaseTest(
         id,
         sessionId,
         1,
-        '我会和主办方确认到场人数。',
+        '我会和研发确认放量比例。',
         undefined,
         true,
       );
     };
     await interview('practice1', 'review');
-    expect((await practiceGrowthStatus(ctx, id, gid)).status).toBe('idle');
+    expect((await practiceGrowthStatus(ctx, id, gid))?.status).toBe('idle');
     await interview('practice1', 'expand');
     await interview('practice2', 'expand');
     expect((await practicedRouteSkills(ctx, id, projectPlanVersion(id))).size).toBe(2);
@@ -174,10 +174,10 @@ databaseTest(
     expect((await inspect()).sections?.growthRequests?.map((r) => r.area)).toEqual([0, 1]);
     expect(await runNextJob(db, 'growth1', growth)).toBe(true);
     expect((await inspect()).plan.areas.map((a) => a.topics.length)).toEqual([4, 1]);
-    expect((await practiceGrowthStatus(ctx, id, gid)).status).toBe('pending');
+    expect((await practiceGrowthStatus(ctx, id, gid))?.status).toBe('pending');
     expect(await runNextJob(db, 'growth2', growth)).toBe(true);
     expect((await inspect()).plan.areas.map((a) => a.topics.length)).toEqual([4, 4]);
-    expect((await practiceGrowthStatus(ctx, id, gid)).status).toBe('ready');
+    expect((await practiceGrowthStatus(ctx, id, gid))?.status).toBe('ready');
     expect(await runNextJob(db, 'done', growth)).toBe(false);
   },
 );

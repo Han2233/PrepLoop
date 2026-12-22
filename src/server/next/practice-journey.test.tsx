@@ -135,7 +135,7 @@ databaseTest(
     ]);
     const run = () => runNextJob(db, 'test', handlers);
     const props = { params: Promise.resolve({ projectId }), searchParams: Promise.resolve({}) };
-    await beginIntake(ctx, projectId, { goal: '准备事务助理面试' });
+    await beginIntake(ctx, projectId, { goal: '准备产品助理面试' });
     await run();
     const first = render(await ProjectPage(props));
     expect(first).toContain('优先准备');

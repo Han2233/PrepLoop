@@ -36,6 +36,7 @@ export function Planning({
   job: Awaited<ReturnType<typeof intakeStatus>>;
   updating?: boolean;
 }) {
+  const unsupportedRole = job?.lastError === 'internet_role_required';
   const retry = !job || job.status === 'failed' || job.status === 'cancelled';
   return (
     <Card id="preparation" className="mx-auto grid w-full max-w-2xl gap-5 py-8">
@@ -51,15 +52,27 @@ export function Planning({
       {retry ? (
         <JobProgress
           status="failed"
-          step="生成未完成"
+          step={unsupportedRole ? '请确认目标岗位' : '生成未完成'}
           errorCode={job?.lastError}
           reason={
-            updating ? '新版资料已保存。请重试以开始新练习。' : '目标和资料已保存，可以从这里重试。'
+            unsupportedRole
+              ? '目前只支持互联网岗位，请写明目标岗位或换一份岗位说明。'
+              : updating
+                ? '新版资料已保存。请重试以开始新练习。'
+                : '目标和资料已保存，可以从这里重试。'
           }
           action={
-            <form action={retryPreparationIntake.bind(null, id)}>
-              <Button type="submit">{updating ? '重试更新' : '重新生成'}</Button>
-            </form>
+            unsupportedRole ? (
+              <Button asChild>
+                <Link href={updating ? '/projects/' + id + '/materials' : '/projects/new'}>
+                  {updating ? '修改岗位描述' : '重新填写目标'}
+                </Link>
+              </Button>
+            ) : (
+              <form action={retryPreparationIntake.bind(null, id)}>
+                <Button type="submit">{updating ? '重试更新' : '重新生成'}</Button>
+              </form>
+            )
           }
         />
       ) : (
@@ -169,7 +182,7 @@ export function GeneratedRoute({
   completedLessons?: number;
   duties?: React.ComponentProps<typeof CoreDutyRing>['duties'] | null;
   stopped?: boolean;
-  growth?: PracticeGrowthStatus;
+  growth?: PracticeGrowthStatus | null;
 }) {
   const { plan, bank, matching, sections } = snapshot;
   const changes = sections?.changes;
@@ -198,6 +211,16 @@ export function GeneratedRoute({
     : '由 AI 按目标独立规划';
   const status = (t: Topic) => states[t.skillId]?.status ?? 'unverified';
   const home = '/projects/' + projectId;
+  const topicHref = (topic: Topic) => home + '?skill=' + encodeURIComponent(topic.skillId);
+  const latestBatch = sections?.growth?.batch;
+  const latestTopics =
+    growth?.status === 'ready' && latestBatch
+      ? areas.flatMap((area) =>
+          area.topics.filter(
+            (topic) => 'expansion' in topic && topic.expansion?.batch === latestBatch,
+          ),
+        )
+      : [];
   return (
     <Card
       id="preparation"
@@ -231,8 +254,28 @@ export function GeneratedRoute({
         <PracticeGrowthControl
           key={sections.generationId}
           growth={growth}
+          hasRecentTopics={latestTopics.length > 0}
           action={addPracticeQuestions.bind(null, projectId, sections.generationId)}
         />
+      )}
+      {!!latestTopics.length && (
+        <details key={latestBatch} className="text-meta px-1">
+          <summary className="text-primary-soft-foreground w-fit cursor-pointer font-medium">
+            本次新增 {latestTopics.length} 题
+          </summary>
+          <ul className="mt-1 grid">
+            {latestTopics.map((topic) => (
+              <li key={topic.skillId}>
+                <Link
+                  href={topicHref(topic)}
+                  className="rounded-item hover:bg-muted block min-h-10 px-2 py-2 font-medium wrap-anywhere"
+                >
+                  {topic.title}
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </details>
       )}
       {stopped && (
         <div className="flex items-center justify-between gap-2">
@@ -270,7 +313,7 @@ export function GeneratedRoute({
               return (
                 <Link
                   key={t.skillId}
-                  href={home + '?skill=' + encodeURIComponent(t.skillId)}
+                  href={topicHref(t)}
                   aria-current={current ? 'true' : undefined}
                   className={cn(
                     'rounded-item text-meta lg:text-body flex min-h-10 items-center gap-2 px-2 py-2 lg:px-3',

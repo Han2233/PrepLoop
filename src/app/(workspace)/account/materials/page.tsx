@@ -27,7 +27,8 @@ export default async function MaterialsPage() {
       />
       <Card className="grid gap-4">
         <p className="text-body">
-          上传后，DeepSeek 会整理原题和考点，在相关短课和模拟面试中供你练习。资料仅自己可见。
+          上传互联网岗位的面试题、面经或笔记。DeepSeek
+          会整理出练习考点，供你在相关短课和模拟面试中使用。资料仅自己可见。
         </p>
         <MaterialImport action={uploadMaterial} />
       </Card>

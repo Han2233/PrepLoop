@@ -167,7 +167,7 @@ databaseTest(
       .returning();
     const ctx = { db, ownerId: owner!.id };
     const id = randomUUID();
-    await beginIntake(ctx, id, { goal: '访谈主持人面试' });
+    await beginIntake(ctx, id, { goal: '用户研究面试' });
     const fake = new FakeLLM({
       'planner.match': [{ fail: true }, { content: JSON.stringify({ bank: null, matches: [] }) }],
     });
@@ -185,7 +185,7 @@ databaseTest(
       .where(eq(jobs.id, existing!.id));
     await runNextJob(db, 'retry', handlers);
     const snapshot = snapshotSchema.parse((await readProject(ctx, id))!.intakeSnapshot);
-    expect(snapshot.plan.roleName).toBe('访谈主持人面试');
+    expect(snapshot.plan.roleName).toBe('用户研究面试');
     expect(snapshot.matching?.promptRef).toContain('planner.intake.match@1#');
     expect(complete.mock.calls.map(([request]) => request.purpose)).toEqual([
       'planner.intake',

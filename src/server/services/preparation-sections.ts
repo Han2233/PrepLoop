@@ -15,7 +15,7 @@ import { JobFailure } from '../jobs/types';
 import type { ServiceContext } from './context';
 import { createIntakeHandler } from './project-intake';
 import { requestPreparation } from './prep-checklists';
-import { encodeSnapshot, snapshotSchema } from './project-role';
+import { isInternetSnapshot, encodeSnapshot, snapshotSchema } from './project-role';
 import {
   callRef,
   queueSection,
@@ -41,6 +41,7 @@ async function current(ctx: ServiceContext, { projectId, generationId, sequence 
   if (!project) throw new AppError('project_not_found');
   if (!project.intakeSnapshot) return null;
   const snapshot = snapshotSchema.parse(project.intakeSnapshot);
+  if (!isInternetSnapshot(snapshot)) return null;
   const progress = snapshot.sections;
   if (
     !progress ||

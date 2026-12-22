@@ -171,7 +171,7 @@ it('shows the latest supplement and the selected exercise without expanding the 
     expansion:
       i > 4
         ? {
-            batch: 1,
+            batch: i === 5 ? 1 : 2,
             angleId: 'general-verification',
             angleVersion: 1,
             difference: '本题需要核对实测结果。',
@@ -202,6 +202,7 @@ it('shows the latest supplement and the selected exercise without expanding the 
     sections: {
       generationId: '642c3fd3-d8cd-4207-8039-295dfe5a76ef',
       audit: 'ready',
+      growth: { batch: 2, added: 3 },
       uncertain: [],
       items: ['访谈准备', '整理观察'].map((title) => ({
         title,
@@ -222,11 +223,16 @@ it('shows the latest supplement and the selected exercise without expanding the 
       areas={[area!]}
       recommendedSkill="added0"
       states={{}}
-      growth={{ status: 'ready', added: 4 }}
+      growth={{ status: 'ready', added: 3 }}
     />,
   );
   expect(html).toContain('补充新题');
-  expect(html).toContain('已新增 4 题');
+  expect(html).toContain('已新增 3 题');
+  const recent = html.match(/本次新增 3 题.*?<\/details>/)?.[0];
+  expect(recent).toContain('skill=added1');
+  expect(recent).toContain('skill=added2');
+  expect(recent).toContain('skill=added3');
+  expect(recent).not.toContain('skill=added0');
   expect(html).toContain('9 题可练');
   expect(html).toContain('查看另外 2 题');
   const [visible, collapsed] = html.split('查看另外 2 题');
@@ -234,4 +240,17 @@ it('shows the latest supplement and the selected exercise without expanding the 
   expect(visible).toMatch(/<a[^>]*aria-current="true"[^>]*skill=added0"/);
   expect(collapsed).toContain('skill=added1');
   expect(collapsed).toContain('skill=added2');
+});
+
+it('links to a new goal when the preparation job rejects the role', () => {
+  const html = renderToStaticMarkup(
+    <Planning
+      id="project"
+      goal="咖啡师"
+      job={{ id: 'job', status: 'failed', lastError: 'internet_role_required' }}
+    />,
+  );
+  expect(html).toContain('目前只支持互联网岗位');
+  expect(html).toContain('href="/projects/new"');
+  expect(html).not.toContain('重新生成');
 });

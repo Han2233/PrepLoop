@@ -20,13 +20,14 @@ import { interviewAreas, listInterviews } from '@/server/services/interviews';
 import { sectionQueueStopped } from '@/server/services/preparation-sections';
 import { routeRefreshStatus } from '@/server/services/project-refresh';
 import { activeInterview } from '@/server/services/project-next-step';
-import { snapshotSchema } from '@/server/services/project-role';
+import { snapshotSchema, isInternetSnapshot } from '@/server/services/project-role';
 import { projectOverview } from '@/server/services/projects';
 import { sectionsPending } from '../intake-route';
 import { retryPreparationIntake } from '../../intake-actions';
 
 export default async function ProjectInterviewsPage({
   params,
+  searchParams,
 }: PageProps<'/projects/[projectId]/interviews'>) {
   const ctx = await requireOwner();
   const parsed = projectIdSchema.safeParse((await params).projectId);
@@ -48,11 +49,13 @@ export default async function ProjectInterviewsPage({
 
   const planning = overview.project.intakeGoal !== null && !overview.project.intakeSnapshot;
   const refresh = planning ? null : await routeRefreshStatus(ctx, projectId);
-  const areas = planning || refresh ? [] : await interviewAreas(ctx, projectId);
-  const availableTopics = areas.reduce((count, area) => count + area.count, 0);
-  const sections = overview.project.intakeSnapshot
-    ? snapshotSchema.parse(overview.project.intakeSnapshot).sections
+  const snapshot = overview.project.intakeSnapshot
+    ? snapshotSchema.parse(overview.project.intakeSnapshot)
     : undefined;
+  const archivedScope = snapshot && !isInternetSnapshot(snapshot);
+  const areas = planning || refresh || archivedScope ? [] : await interviewAreas(ctx, projectId);
+  const availableTopics = areas.reduce((count, area) => count + area.count, 0);
+  const sections = archivedScope ? undefined : snapshot?.sections;
   const pendingSections =
     !refresh && sectionsPending(sections) && !(await sectionQueueStopped(ctx, projectId, sections));
   const partial =
@@ -60,12 +63,21 @@ export default async function ProjectInterviewsPage({
     sections &&
     (sections.audit !== 'ready' || sections.items.some((item) => item.status !== 'ready'));
   const refreshFailed = refresh?.status === 'failed' || refresh?.status === 'cancelled';
+  const { notice } = await searchParams;
   const active = activeInterview(
     interviews.filter((session) => session.source === 'mock' && !session.guidedPractice),
   );
 
   return (
     <div className="@container grid gap-5">
+      {(archivedScope || notice === 'internet-role') && (
+        <Card role="alert" className="grid gap-2">
+          <p className="text-body">目前只支持互联网岗位。请选择互联网岗位项目开始面试。</p>
+          <Button asChild variant="soft" className="w-fit">
+            <Link href="/projects">查看项目</Link>
+          </Button>
+        </Card>
+      )}
       {(pendingSections || (refresh && !refreshFailed)) && <RefreshWhilePending />}
       <PageHeader title="模拟面试" className="sr-only" />
       <div className="grid items-start gap-5 @[580px]:grid-cols-[minmax(0,3fr)_minmax(12rem,2fr)]">
@@ -117,7 +129,7 @@ export default async function ProjectInterviewsPage({
                 </Link>
               </Button>
             )}
-            {refreshFailed && (
+            {refreshFailed && refresh?.lastError !== 'internet_role_required' && (
               <form action={retryPreparationIntake.bind(null, projectId)}>
                 <Button type="submit" variant="soft">
                   重试更新
@@ -140,7 +152,7 @@ export default async function ProjectInterviewsPage({
                   session.endedAt,
               )}
               start={
-                availableTopics === 0
+                availableTopics === 0 || notice === 'internet-role'
                   ? undefined
                   : {
                       action: beginSession.bind(null, projectId, randomUUID()),

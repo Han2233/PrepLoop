@@ -54,7 +54,7 @@ databaseTest(
       projectId,
       'job_description',
       jdId,
-      { mode: 'text', text: '采购专员，负责比较供应商报价与采购风险。' },
+      { mode: 'text', text: '电商运营，负责比较平台报价与活动风险。' },
       new MemoryFileStorage(),
     );
     expect(await plan()).toBe(true);
@@ -167,7 +167,7 @@ databaseTest(
       projectId,
       'job_description',
       jdId,
-      { mode: 'text', text: '采购专员，负责比较供应商报价与采购风险。' },
+      { mode: 'text', text: '电商运营，负责比较平台报价与活动风险。' },
       storage,
     );
     await expect(upload(secondId)).rejects.toMatchObject({ code: 'conflict' });

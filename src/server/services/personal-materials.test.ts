@@ -2,10 +2,12 @@ import { readFile } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import { expect, vi } from 'vitest';
 import { databaseTest } from '../db/testing/database-test';
-import { projects, users } from '../db/schema';
+import { eq } from 'drizzle-orm';
+import { jobs, personalMaterials, projects, users } from '../db/schema';
 import { FakeLLM } from '../ai/fake';
 import { createModelAdapter } from '../ai/model';
 import { runNextJob } from '../jobs/worker';
+import { activeInterviewMaterialItems } from '../db/repositories/interview-practice';
 import { readProject } from '../db/repositories/projects';
 import { readProjectRole, roleForProject } from './project-role';
 import { createProject } from './projects';
@@ -296,5 +298,60 @@ databaseTest(
     const rows = await activeMaterialFamilies(ctx);
     expect(rows).toHaveLength(2);
     expect(new Set(rows.map((r) => r.family)).size).toBe(1);
+  },
+);
+
+databaseTest(
+  'rejects explicit offline interview materials and keeps old records readable',
+  async ({ db }) => {
+    const [owner] = await db
+      .insert(users)
+      .values({ email: 'material-scope@example.test', displayName: 'Scope' })
+      .returning();
+    const ctx = { db, ownerId: owner!.id };
+    const roleTitle = '咖啡烘焙师面试';
+    const query = '怎么核对变更后的订单记录？';
+    await expect(importMaterial(ctx, roleTitle + '\n如何调整烘焙曲线？')).rejects.toMatchObject({
+      code: 'internet_role_required',
+    });
+    await expect(importMaterial(ctx, new File([query], roleTitle + '.txt'))).rejects.toMatchObject({
+      code: 'internet_role_required',
+    });
+    const projectId = randomUUID();
+    await createProject(ctx, projectId, { title: '后端项目', roleId: 'backend' });
+
+    const source = await importMaterial(ctx, query);
+    const handlers = [
+      [
+        materialJobType,
+        createMaterialHandler(createModelAdapter(new FakeLLM(), 'fake').generateStructured),
+      ],
+    ] as const;
+    await runNextJob(db, 'material-scope', new Map(handlers));
+    const before = await materialDetail(ctx, source);
+    const [item] = before!.items;
+    await db
+      .update(personalMaterials)
+      .set({ title: roleTitle })
+      .where(eq(personalMaterials.id, source));
+    expect(await materialDetail(ctx, source)).toMatchObject({ items: [item] });
+    expect(await materialCandidates(ctx, projectId, query)).toEqual([]);
+    expect(await activeInterviewMaterialItems(ctx, projectId, [item!.id])).toEqual([]);
+    await expect(addMaterialTopic(ctx, projectId, item!.id)).rejects.toMatchObject({
+      code: 'not_found',
+    });
+    await expect(prepareFromMaterial(ctx, randomUUID(), item!.id)).rejects.toMatchObject({
+      code: 'not_found',
+    });
+
+    const queued = await importMaterial(ctx, '说说一次团队分歧？');
+    await db
+      .update(personalMaterials)
+      .set({ title: roleTitle })
+      .where(eq(personalMaterials.id, queued));
+    await runNextJob(db, 'material-scope', new Map(handlers));
+    const after = await materialDetail(ctx, queued);
+    const [job] = await db.select().from(jobs).where(eq(jobs.id, after!.material.jobId!));
+    expect(job).toMatchObject({ status: 'failed', lastError: 'internet_role_required' });
   },
 );

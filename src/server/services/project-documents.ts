@@ -14,6 +14,7 @@ import {
   readDocument,
   type DocumentSource,
 } from '../db/repositories/project-documents';
+import { targetSignal } from '../domain/internet-role';
 import { queueRouteRefresh } from './project-refresh';
 import { readProject } from '../db/repositories/projects';
 import { getEnv } from '../env';
@@ -53,12 +54,19 @@ export async function saveProjectDocument(
   documentKindSchema.parse(kind);
   if (!(await readProject(ctx, projectId))) throw new AppError('project_not_found');
   const data = documentInputSchema.parse(input);
-  if (data.mode === 'text')
+  function checkRole(text: string) {
+    if (kind === 'job_description' && targetSignal('', text) === 'outside')
+      throw new AppError('internet_role_required');
+  }
+  if (data.mode === 'text') {
+    checkRole(data.text);
     return appendDocument(ctx, projectId, kind, id, data.text, undefined, queueRouteRefresh);
+  }
   const { text, source } = await stageDocumentFile(ctx, projectId, data.file, storage);
   const { id: assetId, storageKey } = source;
   let result;
   try {
+    checkRole(text);
     result = await appendDocument(ctx, projectId, kind, id, text, source, queueRouteRefresh);
   } catch (error) {
     // A connection can drop after COMMIT. Keep the bytes if their metadata was published.

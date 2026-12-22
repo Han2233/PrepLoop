@@ -32,6 +32,7 @@ import {
   personalSkillUnavailable,
   roleForProject,
   snapshotSchema,
+  isInternetSnapshot,
 } from './project-role';
 import { retryFailedJob } from '../db/repositories/jobs';
 import { readProject } from '../db/repositories/projects';
@@ -336,6 +337,14 @@ export async function resolveLesson(
 
 export async function requestLesson(ctx: ServiceContext, projectId: string, source: LessonSource) {
   source = lessonSourceSchema.parse(source);
+  if (source.kind === 'skill') {
+    const project = await readProject(ctx, projectId);
+    if (
+      project?.intakeSnapshot &&
+      !isInternetSnapshot(snapshotSchema.parse(project.intakeSnapshot))
+    )
+      throw new AppError('internet_role_required');
+  }
   if (source.kind === 'skill' && (await personalSkillUnavailable(ctx, projectId, source.skillId)))
     throw new AppError('not_found');
   if (source.kind === 'skill' && (await routeRefreshStatus(ctx, projectId)))

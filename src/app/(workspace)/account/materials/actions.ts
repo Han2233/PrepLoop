@@ -120,6 +120,8 @@ export async function addToPractice(itemId: string, form: FormData) {
       await startInterview(ctx, input.data.projectId, input.data.attempt, { skillId });
   } catch (error) {
     if (error instanceof AppError && error.code === 'not_found') notFound();
+    if (publicError(error).code === 'internet_role_required')
+      redirect('/projects/' + input.data.projectId + '/interviews?notice=internet-role');
     throw error;
   }
   revalidatePath('/projects/' + input.data.projectId);
@@ -130,15 +132,18 @@ export async function addToPractice(itemId: string, form: FormData) {
   redirect('/projects/' + input.data.projectId + '#personal-topics');
 }
 
-export async function prepareAroundItem(projectId: string, itemId: string) {
+export async function prepareAroundItem(projectId: string, itemId: string, materialId: string) {
   const ctx = await requireOwner();
-  if (!z.tuple([z.uuid(), z.uuid()]).safeParse([projectId, itemId]).success) notFound();
+  if (!z.tuple([z.uuid(), z.uuid(), z.uuid()]).safeParse([projectId, itemId, materialId]).success)
+    notFound();
   try {
     await prepareFromMaterial(ctx, projectId, itemId);
   } catch (error) {
     if (error instanceof AppError && error.code === 'not_found') notFound();
     if (error instanceof AppError && error.code === 'deepseek_key_required')
       redirect('/account#deepseek-key');
+    if (publicError(error).code === 'internet_role_required')
+      redirect('/account/materials/' + materialId + '?notice=internet-role&item=' + itemId);
     throw error;
   }
   revalidatePath('/projects');

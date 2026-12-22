@@ -1,3 +1,4 @@
+import { internetRole } from '../domain/internet-role';
 import { projectPlanVersion } from '../../lib/config-version';
 import { materialHintSchema, type MaterialHint } from '../../lib/personal-materials';
 import { z } from 'zod';
@@ -58,6 +59,7 @@ export const sectionProgressSchema = z.strictObject({
   uncertain: z.array(z.string()),
 });
 export const snapshotSchema = z.strictObject({
+  internetTarget: z.literal('v1').optional(),
   sections: sectionProgressSchema.optional(),
   plan: intakePlanSchema,
   bank: roleConfigSchema.nullable(),
@@ -65,6 +67,17 @@ export const snapshotSchema = z.strictObject({
   model: z.string(),
   matching: z.strictObject({ model: z.string(), promptRef: z.string() }).optional(),
 });
+export function isInternetSnapshot(snapshot: z.infer<typeof snapshotSchema>) {
+  const signal = internetRole(snapshot.plan.roleName);
+  if (signal === 'outside') return false;
+  return (
+    snapshot.internetTarget === 'v1' ||
+    signal === 'internet' ||
+    snapshot.plan.bank === 'backend' ||
+    snapshot.plan.bank === 'ai_app'
+  );
+}
+
 export function encodeSnapshot(snapshot: z.infer<typeof snapshotSchema>) {
   const raw = { ...snapshot, bank: snapshot.bank ? bankSnapshot(snapshot.bank) : null };
   snapshotSchema.parse(raw);

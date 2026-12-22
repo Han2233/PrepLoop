@@ -14,7 +14,12 @@ import { AppError } from '../errors';
 import type { JobHandler } from '../jobs/worker';
 import type { ServiceContext } from './context';
 import { enqueueJob } from './jobs';
-import { encodeSnapshot, projectCurriculum, snapshotSchema } from './project-role';
+import {
+  isInternetSnapshot,
+  encodeSnapshot,
+  projectCurriculum,
+  snapshotSchema,
+} from './project-role';
 import { callRef } from './section-outline';
 
 export const growthJobType = 'planner.grow_practice';
@@ -29,6 +34,11 @@ async function active(ctx: ServiceContext, projectId: string, generationId?: str
   if (!project) throw new AppError('project_not_found');
   if (!project.intakeSnapshot) return null;
   const snapshot = snapshotSchema.parse(project.intakeSnapshot);
+  if (!isInternetSnapshot(snapshot)) {
+    if (lock && generationId && snapshot.sections?.generationId === generationId)
+      throw new AppError('internet_role_required');
+    return null;
+  }
   const sections = snapshot.sections;
   if (
     !sections ||
@@ -135,9 +145,9 @@ export async function practiceGrowthStatus(
   ctx: ServiceContext,
   projectId: string,
   generationId: string,
-): Promise<{ status: 'idle' | 'pending' | 'failed' | 'ready'; added: number }> {
+): Promise<{ status: 'idle' | 'pending' | 'failed' | 'ready'; added: number } | null> {
   const current = await active(ctx, projectId, generationId);
-  if (!current) return { status: 'idle', added: 0 };
+  if (!current) return null;
   const job = await findJobByKey(ctx, growthJobType, current.key);
   if (job?.status === 'failed' || job?.status === 'cancelled')
     return { status: 'failed', added: 0 };

@@ -32,8 +32,8 @@ databaseTest(
       ['协调资源', '协调跨团队分工'],
     ]);
     const draft = {
-      title: '采购专员',
-      roleName: '采购专员',
+      title: '产品经理',
+      roleName: '产品经理',
       resumeExcerpt: null,
       jdExcerpt: null,
       summary: '先核对报价。',
@@ -146,10 +146,10 @@ databaseTest(
         registerJobHandlers([[intakeJobType, createIntakeHandler(generate)]]),
       );
     };
-    await refresh('采购专员，检查到货情况');
+    await refresh('产品经理，检查交付情况');
     const prior = await project();
     expect(prior.materialTopics).toHaveLength(1);
-    await refresh('门店主管，安排员工轮班');
+    await refresh('测试开发，安排回归测试');
     expect((await project()).materialTopics).toHaveLength(0);
     expect(
       (await projectForVersion(ctx, projectId, prior.roleConfigVersion)).materialTopics,
