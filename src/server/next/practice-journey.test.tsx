@@ -152,7 +152,9 @@ databaseTest(
       await ProjectPage({ ...props, searchParams: Promise.resolve({ skill: skillId }) }),
     );
     expect(complete).not.toContain('优先准备');
-    expect(complete).toContain('3 题可练');
+    expect(complete).toContain('4 题可练');
+    expect(complete).toContain('有限资源下的功能取舍');
+    expect(complete).toContain('专业基础');
     expect(complete).toContain('skill=' + skillId + '#skill-record');
     expect(render(await ProjectInterviewsPage(props))).not.toContain('先练已备好的题');
     expect((await readInterview(ctx, projectId, id))?.state).toEqual(before!.state);

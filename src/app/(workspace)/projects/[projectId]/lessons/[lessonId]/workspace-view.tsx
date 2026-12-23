@@ -26,6 +26,7 @@ import { currentDiagram, type Lesson, type LessonSource, type ReviewNote } from 
 import { stageSentences } from '@/lib/narration-sentences';
 import type { StageStep } from '@/lib/classroom-player';
 import { lessonFailureCopy, lessonFailureKind } from '@/lib/lesson-failure';
+import { formatNames } from '@/lib/exercise-format';
 import type { lessonWorkspace } from '@/server/services/lesson-workspace';
 import { completeAction, practiceAction, progressAction, submitLessonAnswer } from './actions';
 
@@ -163,6 +164,7 @@ export async function LessonContent({
   retake?: { reviewId: string; qaItemId: string };
 }) {
   const { content, retrieval, source } = view.course;
+  const basis = content.teachingBasis;
   const sources = retrieval.hits
     .map((hit, i) => ({ ...hit, number: i + 1 }))
     .filter((hit) => content.sourcePassageIds.includes(hit.passageId));
@@ -348,11 +350,23 @@ export async function LessonContent({
             <p className="text-caption text-muted-foreground flex items-center gap-1.5">
               <BookOpen aria-hidden className="size-4" />
               {source.kind === 'finding' ? '复盘后的短课' : '面试准备短课'}
+              {basis?.format && ' · ' + formatNames[basis.format]}
               {!content.target &&
                 source.kind === 'skill' &&
                 sources.length === 0 &&
                 ' · 根据岗位要点生成'}
             </p>
+            {basis?.pitfall && !predicting && <p>{basis.pitfall}</p>}
+            {basis?.reference && (
+              <a
+                href={basis.reference.url}
+                target="_blank"
+                rel="noreferrer"
+                className="text-primary w-fit hover:underline"
+              >
+                {basis.reference.title} · {basis.reference.sourceVersion}
+              </a>
+            )}
             {content.selectedTopic && (
               <Link
                 className="text-meta text-primary w-fit hover:underline"

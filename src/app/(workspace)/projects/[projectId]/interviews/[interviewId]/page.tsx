@@ -74,7 +74,16 @@ export default async function InterviewPage({
       }
     >
       <PageHeader
-        eyebrow={view.session && sessionLabel(view.session)}
+        eyebrow={
+          view.materialInterview && !view.retake
+            ? ended
+              ? '面经模拟'
+              : '面经模拟 · ' +
+                ((view.turns.at(-1)?.mainIndex ?? 0) + 1) +
+                ' / ' +
+                view.materialQuestionCount
+            : view.session && sessionLabel(view.session)
+        }
         meta={
           !ended &&
           view.remainingMs !== undefined &&

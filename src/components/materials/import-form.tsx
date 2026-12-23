@@ -5,7 +5,13 @@ import type { MaterialFormState } from '@/lib/personal-materials';
 import { Button } from '../ui/button';
 
 type Action = (state: MaterialFormState, form: FormData) => Promise<MaterialFormState>;
-export function MaterialImport({ action }: { action: Action }) {
+export function MaterialImport({
+  action,
+  interview = false,
+}: {
+  action: Action;
+  interview?: boolean;
+}) {
   const [state, submit, pending] = useActionState(action, {});
   const picker = useRef<HTMLInputElement>(null);
   const [value, setValue] = useState('');
@@ -25,7 +31,7 @@ export function MaterialImport({ action }: { action: Action }) {
         />
         <Button type="button" disabled={pending} onClick={() => picker.current?.click()}>
           <FileUp aria-hidden />
-          {pending ? '正在提交…' : '上传面经或资料'}
+          {pending ? '正在提交…' : interview ? '上传面经' : '上传面经或资料'}
         </Button>
         <span className="text-caption text-muted-foreground">
           TXT、Markdown、文字版 PDF 或 Word（.docx），每份最多 5 MiB。
@@ -42,7 +48,7 @@ export function MaterialImport({ action }: { action: Action }) {
             maxLength={100000}
             value={value}
             onChange={(e) => setValue(e.target.value)}
-            placeholder="把面经或学习资料粘贴到这里"
+            placeholder={interview ? '把包含原题的面经粘贴到这里' : '把面经或学习资料粘贴到这里'}
             className="border-input bg-background text-body w-full rounded-lg border p-3"
           />
           <Button size="sm" type="submit" disabled={pending || !value.trim()}>

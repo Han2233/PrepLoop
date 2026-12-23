@@ -9,6 +9,7 @@ import type { CallContext } from '../../ai/call-record';
 import { generationParams } from '../../ai/config';
 import type { KnowledgeCard } from '../../content/knowledge-card';
 import type { RoleConfig } from '../../content/role-config';
+import type { PublicCard } from '../../domain/public-card';
 import { reviewAction } from '../../domain/review-action';
 import { prepareReview, type ReviewInput } from './context';
 import { quantityError } from './quantity-check';
@@ -24,10 +25,10 @@ export async function runReview(
   ctx: CallContext,
   signal?: AbortSignal,
   generate?: typeof generateStructured,
-  options?: { checkMaterialEvidence: boolean },
+  options?: { checkMaterialEvidence: boolean; pinnedCard?: PublicCard },
 ) {
   signal?.throwIfAborted();
-  const context = prepareReview(input, role, cards);
+  const context = prepareReview(input, role, cards, options?.pinnedCard);
   const { source, materials, retrieval } = context;
   if (!context.hasAnswer)
     return {

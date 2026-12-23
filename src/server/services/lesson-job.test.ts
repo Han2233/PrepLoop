@@ -663,3 +663,106 @@ databaseTest(
     ).not.toContain(task.readyCall.invocationId);
   },
 );
+
+databaseTest(
+  'teaches a versioned public-bank task using the owned route snapshot',
+  async ({ db }) => {
+    const [owner] = await db
+      .insert(users)
+      .values({ email: 'public-lesson@example.test', displayName: 'public-lesson' })
+      .returning({ ownerId: users.id });
+    const ctx = { db, ...owner! };
+    const { id: projectId } = await createProject(ctx, randomUUID(), {
+      title: '数据分析练习',
+      roleId: 'backend',
+    });
+    const card = {
+      id: 'data.metric-window',
+      version: 2,
+      family: 'data',
+      title: '事件去重',
+      terms: ['重复事件', '窗口', '去重'],
+      foundation: '事件重试时如何得到唯一用户数？',
+      experience: '你当时按哪些字段区分重复事件？',
+      extension: '如果同一用户第二天再次上报，原先的规则还适用吗？',
+      scenario: '按天统计登录人数时，如何处理重复事件？',
+      task: 'A 同一天登录两次，B 登录一次。手推去重后的登录用户数。',
+      knowledge: '人数只需要统计一次同一口径内的同一用户。',
+      criteria: ['明确观察窗口', '按用户而不是事件去重'],
+      branches: [
+        { when: '答事件总数', ask: '同一个人的两次事件应该算几位用户？' },
+        { when: '忽略窗口', ask: '相同用户在不同日期出现如何统计？' },
+      ],
+      pitfall: '事件数和独立用户数是两个指标。',
+      sourceUrl: 'https://example.test/count',
+      sourceTitle: '统计口径',
+      sourceVersion: '2026',
+      license: 'project-original',
+    };
+    const route = {
+      title: card.title,
+      exercise: card.task,
+      criteria: card.criteria,
+      catalogSkill: null,
+    };
+    await db
+      .update(projects)
+      .set({
+        intakeSnapshot: {
+          plan: {
+            title: '数据分析练习',
+            roleName: '数据分析',
+            summary: '学习在线业务指标。',
+            bank: null,
+            resumeExcerpt: null,
+            jdExcerpt: null,
+            areas: [
+              { title: '指标', topics: [{ ...route, format: 'task', publicCard: card }] },
+              { title: '基础', topics: [route] },
+            ],
+          },
+          bank: null,
+          model: 'fake',
+          promptRef: 'planner.intake@1#fake',
+        },
+      })
+      .where(eq(projects.id, projectId));
+    const source = { kind: 'skill', skillId: 'open.practice1.topic1' } as const;
+    const pinned = await resolveLesson(ctx, projectId, source);
+    const basis = {
+      format: 'task',
+      knowledge: card.knowledge,
+      pitfall: card.pitfall,
+      reference: {
+        id: card.id,
+        version: card.version,
+        title: card.sourceTitle,
+        url: card.sourceUrl,
+        sourceVersion: card.sourceVersion,
+      },
+    };
+    expect(pinned.input.materials.teachingBasis).toEqual(basis);
+    expect(
+      (await resolveLesson(ctx, projectId, { ...source, skillId: 'open.practice2.topic1' })).input
+        .materials.teachingBasis,
+    ).toBeUndefined();
+    const id = await requestLesson(ctx, projectId, source);
+    await runNextJob(
+      db,
+      'public-lesson',
+      registerJobHandlers([
+        [
+          lessonJobType,
+          createLessonHandler(createModelAdapter(new FakeLLM(), 'fake').generateStructured),
+        ],
+      ]),
+    );
+    expect(await readLesson(ctx, projectId, id)).toMatchObject({
+      content: { teachingBasis: basis, target: { exercise: card.task } },
+    });
+    const calls = await db.select().from(llmCalls).where(eq(llmCalls.relatedId, id));
+    expect(
+      calls.filter((call) => call.promptRef.startsWith('tutor.lesson.public-bank@')),
+    ).toHaveLength(1);
+  },
+);

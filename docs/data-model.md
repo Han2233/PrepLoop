@@ -196,3 +196,9 @@
 ## 岗位范围（O11）
 
 `projects.intakeSnapshot.internetTarget` 为可选的版本标识 `v1`。只有在当前资料已通过互联网岗位范围检查且准备计划可以发布时，才由服务端写入。无此字段的历史路线按原岗位与预置配置判断。保留旧快照，不迁移数据表。
+
+### O12 练习与复盘快照
+
+准备路线的 topic 可有 `format` 和版本化 `publicCard`。面试 plan 的 practice 可固定相同信息以及 `allowHandoff`。递进追问理由需要 `anchorQuote` 对应当次回答。面经场次保存 `materialInterview.materialId`，每个主问题保存 `materialQuestion.itemId` 和核对后的题面。选中的中性考点追加到本人项目的 `materialTopics`。普通场次不需要这些字段。
+
+短课内容可有 `teachingBasis`，保存题型、知识点、易错点和专业出处。复盘检索快照中 `pinned=true` 标记与原题绑定的专业资料，记录来源版本，可省略未记录的页面查阅日期。复测保留同技能的卡片快照。旧项目、历史短课和复盘继续使用各自的快照。字段在既有 JSON 列中追加，没有修改关系表或历史迁移。

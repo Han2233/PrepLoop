@@ -286,7 +286,12 @@ export function createReviewHandler(generate?: typeof generateStructured): JobHa
     if (key !== current) throw new JobFailure('review_version_changed', false);
     const { resumeId, jdId } = archive.interview;
     const [role, resume, jd] = await Promise.all([
-      readProjectRole(ctx, projectId, roleConfigVersion),
+      readProjectRole(
+        ctx,
+        projectId,
+        roleConfigVersion,
+        !!archive.interview.state.materialInterview,
+      ),
       resumeId ? readDocument(ctx, projectId, 'resume', resumeId) : null,
       jdId ? readDocument(ctx, projectId, 'job_description', jdId) : null,
     ]);
@@ -335,6 +340,11 @@ export function createReviewHandler(generate?: typeof generateStructured): JobHa
           ? archive.interview.state.turns.find((t) => t.seq === item.seq)
           : undefined;
       const scope = interviewTurn?.reviewScope;
+      const plan = interviewTurn && archive.interview.state.plan[interviewTurn.mainIndex];
+      const pinnedCard =
+        !contextual && plan && item.skillIds.some((skillId) => plan.skillIds.includes(skillId))
+          ? plan.practice?.publicCard
+          : undefined;
       const responseRole = contextual
         ? {
             ...role,
@@ -378,14 +388,18 @@ export function createReviewHandler(generate?: typeof generateStructured): JobHa
         answerUtteranceIds: item.answerUtteranceIds,
         utterances: relatedSpeech(archive, item),
       };
+      // Imported private question IDs do not exist as tags in the public reference library.
+      const references = archive.interview.state.materialInterview
+        ? cards.map((card) => ({ ...card, skills: [...card.skills, ...item.skillIds] }))
+        : cards;
       return runReview(
         input,
         responseRole,
-        contextual ? [] : cards,
+        contextual ? [] : references,
         { ...ctx, related: { type: 'review', id: report.id } },
         signal,
         generate,
-        { checkMaterialEvidence: true },
+        { checkMaterialEvidence: true, pinnedCard },
       )
         .then((result) =>
           contextual && result.status === 'reviewed'

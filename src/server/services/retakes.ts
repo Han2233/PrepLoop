@@ -25,10 +25,8 @@ export async function startRetake(
   if (!archive) throw new AppError('not_found');
   const { qa } = original;
   const originatingTurn = archive.interview.state.turns.find((turn) => turn.seq === qa.seq);
-  const contextSkillId =
-    originatingTurn && qa.skillIds.length === 0
-      ? archive.interview.state.plan[originatingTurn.mainIndex]?.contextSkillId
-      : undefined;
+  const planned = originatingTurn && archive.interview.state.plan[originatingTurn.mainIndex];
+  const contextSkillId = qa.skillIds.length === 0 ? planned?.contextSkillId : undefined;
   const question = archive.speech
     .filter((u) => qa.questionUtteranceIds.includes(u.id))
     .map((u) => u.text)
@@ -51,7 +49,12 @@ export async function startRetake(
       : [];
   });
   const [role, supplements] = await Promise.all([
-    readProjectRole(ctx, projectId, saved.report.roleConfigVersion),
+    readProjectRole(
+      ctx,
+      projectId,
+      saved.report.roleConfigVersion,
+      !!archive.interview.state.materialInterview,
+    ),
     questionSupplements(ctx, projectId, qa.id),
   ]);
   if (
@@ -70,11 +73,23 @@ export async function startRetake(
           focus: skills.map((t) => t.title).join('、') || '原题复测',
           skillIds: skills.map((t) => t.skillId),
           ...(contextSkillId && { contextSkillId }),
+          ...(planned?.practice?.publicCard &&
+            skills.some(({ skillId }) => planned.skillIds.includes(skillId)) && {
+              practice: {
+                approach: 'baseline' as const,
+                recentQuestions: [],
+                publicCard: planned.practice.publicCard,
+                ...(planned.practice.format && { format: planned.practice.format }),
+              },
+            }),
         },
       ],
       0,
     ),
     questionsVersion: saved.report.questionsVersion,
+    ...(archive.interview.state.materialInterview && {
+      materialInterview: archive.interview.state.materialInterview,
+    }),
     status: 'awaiting_answer',
     retake: { reviewId, qaItemId, followUpIndex: qa.followUpIndex, context, supplements },
     turns: [

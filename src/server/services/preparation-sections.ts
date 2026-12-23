@@ -1,3 +1,9 @@
+import {
+  inferFormat,
+  inScope,
+  publicExercises,
+  type DepthExercise,
+} from '../domain/interview-depth';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { auditSections, expandSection, type SectionExercise } from '../agents/planner/sections';
@@ -155,12 +161,25 @@ async function build(
     const result = await auditSections({ ...input, goal }, callContext, signal, generate);
     return {
       call: callRef(result),
-      topics: uniqueExercises(prior, result.output.gaps),
+      topics: uniqueExercises(
+        prior,
+        result.output.gaps.filter((t) => inScope(plan.roleName, t.duty, t.exercise)),
+      ),
       uncertain: result.output.uncertain,
     };
   }
   const result = await expandSection({ ...input, index }, callContext, signal, generate);
-  const topics = uniqueExercises(prior, result.output.topics);
+  const authored = publicExercises(
+    plan.roleName,
+    spec!,
+    prior,
+    jd?.text ?? plan.jdExcerpt ?? '',
+    progress.items,
+  );
+  const topics = uniqueExercises<SectionExercise | DepthExercise>(prior, [
+    ...authored,
+    ...result.output.topics.filter((t) => inScope(plan.roleName, t.duty, t.exercise)),
+  ]);
   if (!topics.length && !plan.areas[index]!.topics.length) return null;
   return { call: callRef(result), topics, uncertain: [] };
 }
@@ -175,10 +194,11 @@ function append(
   if (item) item.status = result ? 'ready' : 'failed';
   else progress.audit = result ? 'ready' : 'failed';
   if (!result) return;
-  const topics = result.topics.map((topic: SectionExercise) => ({
+  const topics = result.topics.map((topic: SectionExercise | DepthExercise) => ({
     ...topic,
+    format: topic.format ?? inferFormat(topic.exercise),
     catalogSkill: null,
-    readyCall: result.call,
+    ...(!('publicCard' in topic) && { readyCall: result.call }),
     practiceId: (plan.bank ?? 'open') + '.practice.r' + randomUUID().replaceAll('-', ''),
   }));
   if (!progress.firstSkillId && topics.length) progress.firstSkillId = topics[0]!.practiceId;

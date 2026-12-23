@@ -680,3 +680,102 @@ it('requires an explicit goal and two distinct actions before probing how a solu
   );
   expect(second.safeParse({ ...suggestion, probeReason }).success).toBe(false);
 });
+
+it('only extends a concrete first answer within its professional scope', () => {
+  const context: InterviewMaterials = {
+    ...materials,
+    depth: { format: 'experience' },
+    session: { round: 'professional', angle: 'practice' },
+  };
+  const output = { ...follow, probeReason: { kind: 'extension', anchorQuote: '分开读写' } };
+  const valid = (m: InterviewMaterials) => followUpSchema(m, true).safeParse(output).success;
+  expect(valid(context)).toBe(true);
+  expect(valid({ ...context, depth: { format: 'scenario' } })).toBe(false);
+  expect(valid({ ...context, session: { round: 'manager', angle: 'practice' } })).toBe(false);
+  expect(valid({ ...context, history: [{ ...materials.history[0]!, followUpIndex: 1 }] })).toBe(
+    false,
+  );
+  expect(
+    valid({ ...context, history: [{ ...materials.history[0]!, answer: '分开读写我没测过。' }] }),
+  ).toBe(false);
+  expect(
+    followUpSchema(context, true).safeParse({
+      ...output,
+      probeReason: { kind: 'extension', anchorQuote: '没有说过的话' },
+    }).success,
+  ).toBe(false);
+});
+it('keeps shift logistics out of ordinary technical questions and probes', () => {
+  const context: InterviewMaterials = {
+    ...materials,
+    depth: { format: 'foundation' },
+    session: { round: 'professional', angle: 'practice' },
+  };
+  const question = '你们值班交接时要记录什么？';
+  expect(mainQuestionSchema(context).safeParse({ ...draft, question }).success).toBe(false);
+  expect(followUpSchema(context).safeParse({ ...follow, question }).success).toBe(false);
+  expect(
+    mainQuestionSchema({ ...context, depth: { format: 'scenario', allowHandoff: true } }).safeParse(
+      { ...draft, question },
+    ).success,
+  ).toBe(true);
+});
+
+it('keeps the input of a hands-on question visible, including placeholders', () => {
+  const exercise = '给定 SELECT * FROM p WHERE team=? AND age>? ORDER BY age，请设计索引。';
+  const context: InterviewMaterials = {
+    ...materials,
+    depth: { format: 'task' },
+    materialOpportunity: true,
+    session: { round: 'professional', angle: 'practice' },
+    practice: {
+      approach: 'baseline',
+      recentQuestions: [],
+      routeExercise: exercise,
+      selectedPersonalTopic: false,
+    },
+  };
+  const check = mainQuestionSchema(context);
+  expect(
+    check.safeParse({ ...draft, question: '要为这条查询建索引，你会按什么顺序排？' }).success,
+  ).toBe(false);
+  expect(
+    check.safeParse({
+      ...draft,
+      question: '看这份材料，你会按什么顺序建索引？',
+      material: '查询语句\nSELECT * FROM p WHERE team=? AND age>? ORDER BY age',
+    }).success,
+  ).toBe(true);
+  const other = {
+    ...context,
+    practice: {
+      ...context.practice!,
+      routeExercise: '一组曝光和点击数据，分别给出了两种不同的展示方式，请根据表计算。',
+    },
+  };
+  expect(
+    mainQuestionSchema(other).safeParse({ ...draft, question: '这张表里的转化率是多少？' }).success,
+  ).toBe(false);
+});
+
+it('can assemble a valid hands-on prompt with source code in the task', async () => {
+  const routeExercise = '给定 SELECT * FROM p WHERE team=? AND age>? ORDER BY age，请设计索引。';
+  const { output } = await askMainQuestion(
+    {
+      ...materials,
+      depth: { format: 'task' },
+      materialOpportunity: true,
+      session: { round: 'professional', angle: 'practice' },
+      practice: {
+        approach: 'baseline',
+        recentQuestions: [],
+        routeExercise,
+        selectedPersonalTopic: false,
+      },
+    },
+    { evalRunId: 'unit', recordCall: vi.fn() },
+    undefined,
+    createModelAdapter(new FakeLLM(), 'fake').generateStructured,
+  );
+  expect(output.material).toContain('team=?');
+});

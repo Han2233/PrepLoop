@@ -1,8 +1,12 @@
+import { publicCards } from '../src/server/domain/public-bank';
 import { listCardRoleIds, loadKnowledgeCards } from '../src/server/content/load-knowledge-cards';
 import { listRoleIds, loadRoleConfig } from '../src/server/content/load-role-config';
 
 async function main() {
   const ids = await listRoleIds();
+  console.info(
+    `公共面试考点 ${publicCards.length} 项，${new Set(publicCards.map((card) => card.family)).size} 类岗位，${publicCards.filter((card) => card.task).length} 项带现场练习。`,
+  );
   for (const cardRoleId of await listCardRoleIds()) {
     if (!ids.includes(cardRoleId)) throw new Error('知识卡片目录缺少对应的岗位配置 ' + cardRoleId);
   }

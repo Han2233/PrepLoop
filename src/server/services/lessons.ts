@@ -1,3 +1,4 @@
+import { readInterview } from '../db/repositories/interviews';
 import { createHash } from 'node:crypto';
 import { and, desc, eq, isNotNull } from 'drizzle-orm';
 import { z } from 'zod';
@@ -7,6 +8,7 @@ import {
   lessonAuditPrompt,
   lessonPrompt,
   personalLessonVersion,
+  publicLessonVersion,
   lessonRevisionPrompt,
   lessonTimingAuditPrompt,
 } from '../agents/tutor/prompts';
@@ -151,10 +153,15 @@ async function findingInput(
     .filter((e) => question.answerIds.includes(e.utteranceId))
     .map((e) => e.quote);
   if (!quotes.length) throw new AppError('not_found');
+  const original = await readInterview(ctx, projectId, report.interviewId);
+  const topic = original?.state.plan[question.main - 1];
   return {
+    originalBasis: topic?.skillIds.includes(task.skillId) ? topic.practice : undefined,
     roleVersion: report.roleVersion,
     skillId: task.skillId,
     taskId: task.id,
+    criterion: entry.criterion,
+    material: question.material,
     feedback: {
       question: report.speech
         .filter((u) => question.questionIds.includes(u.id))
@@ -180,7 +187,15 @@ export async function resolveLesson(
   const origin =
     source.kind === 'finding'
       ? await findingInput(ctx, projectId, source)
-      : { skillId: source.skillId, taskId: null, feedback: null, roleVersion: pinnedVersion };
+      : {
+          skillId: source.skillId,
+          taskId: null,
+          feedback: null,
+          roleVersion: pinnedVersion,
+          originalBasis: undefined,
+          criterion: null,
+          material: undefined,
+        };
   const project = origin.roleVersion
     ? await projectForVersion(ctx, projectId, origin.roleVersion)
     : await readProject(ctx, projectId);
@@ -192,7 +207,7 @@ export async function resolveLesson(
   const cards = pinnedSources ? [] : await loadKnowledgeCards(role);
   const groups = curriculum?.areas ?? [personalTopicArea(role.roleId, project.materialTopics)];
   // Adding an elective must not change the neighbors of an already requested core lesson.
-  const personal = source.kind === 'skill' && source.skillId.startsWith(role.roleId + '.personal.');
+  const personal = origin.skillId.startsWith(role.roleId + '.personal.');
   // A published group is immutable apart from the initial standalone question.
   // Keep neighbors within its group so changes in other sections cannot alter a queued lesson.
   const section =
@@ -200,22 +215,45 @@ export async function resolveLesson(
   const topics = (section ? [section] : groups)
     .filter((a) => (personal ? a.areaId === 'personal' : a.areaId !== 'personal'))
     .flatMap(({ topics }) =>
-      topics.map(({ title, exercise, criteria, skillId, catalogSkill }) => ({
-        title,
-        exercise,
-        criteria,
-        skillId,
-        catalogSkill,
-      })),
+      topics.map((topic) => {
+        const { title, exercise, criteria, skillId, catalogSkill } = topic;
+        // A private material topic carries only a neutral title on the project.
+        // Recover the edition used for the reviewed question, never a newer bank entry.
+        const archived = skillId === origin.skillId ? origin.originalBasis : undefined;
+        const card = archived?.publicCard ?? ('publicCard' in topic ? topic.publicCard : undefined);
+        const format =
+          (archived?.publicCard && archived.format) ??
+          ('format' in topic ? topic.format : undefined);
+        const knowledge = card?.knowledge ?? ('knowledge' in topic ? topic.knowledge : undefined);
+        const teachingBasis =
+          card || format
+            ? {
+                format,
+                knowledge,
+                ...(card && {
+                  pitfall: card.pitfall,
+                  reference: {
+                    id: card.id,
+                    version: card.version,
+                    title: card.sourceTitle,
+                    url: card.sourceUrl,
+                    sourceVersion: card.sourceVersion,
+                  },
+                }),
+              }
+            : undefined;
+        return { title, exercise, criteria, skillId, catalogSkill, teachingBasis };
+      }),
     );
-  const index =
-    source.kind === 'skill' ? topics.findIndex((t) => t.skillId === origin.skillId) : -1;
+  const index = topics.findIndex((t) => t.skillId === origin.skillId);
   const topic = topics[index];
+  const reinforce =
+    source.kind === 'finding' && (topic?.teachingBasis || personal) && origin.feedback;
   const standalone =
     snapshot?.sections &&
     (snapshot.sections.firstSkillId === origin.skillId || (index === 0 && groups[0] === section));
   const sequence =
-    topic && !personal && !standalone && inputVersion >= 4
+    source.kind === 'skill' && topic && !personal && !standalone && inputVersion >= 4
       ? await lessonSequence(ctx, projectId, topics, index, previousLessonId)
       : undefined;
   let goal =
@@ -228,15 +266,20 @@ export async function resolveLesson(
   for (const excerpt of [snapshot?.plan.resumeExcerpt, snapshot?.plan.jdExcerpt]) {
     if (goal && excerpt) goal = goal.replaceAll(excerpt, '').trim();
   }
-  const route = topic
-    ? {
-        ...topic,
-        learningGoal: personal ? topic.exercise : (snapshot?.plan.summary ?? role.name),
-        learnerGoal: goal,
-        sequence,
-        ...(personal && { selectedTopic: project.materialTopics[index] }),
-      }
-    : undefined;
+  const route =
+    topic && (source.kind === 'skill' || reinforce)
+      ? {
+          ...topic,
+          ...(reinforce && {
+            exercise: [reinforce.question, origin.material].filter(Boolean).join('\n'),
+            ...(origin.criterion && { criteria: [origin.criterion] }),
+          }),
+          learningGoal: personal ? topic.exercise : (snapshot?.plan.summary ?? role.name),
+          learnerGoal: goal,
+          sequence,
+          ...(personal && { selectedTopic: project.materialTopics[index] }),
+        }
+      : undefined;
   let input = prepareLesson(role, cards, origin.skillId, origin.feedback, route);
   if (!input) throw new AppError('not_found');
   let publicCandidates = pinnedSources;
@@ -281,6 +324,7 @@ export async function resolveLesson(
         ]
       : []),
     ...(input.materials.personalGoal ? [personalLessonVersion] : []),
+    ...(input.materials.teachingBasis ? [publicLessonVersion] : []),
     ...(inputVersion === 1
       ? ['5']
       : [

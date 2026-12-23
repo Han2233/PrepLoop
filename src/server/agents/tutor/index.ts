@@ -1,4 +1,9 @@
-import { currentDiagram, type AuthoredDiagram, type LessonDiagram } from '../../../lib/lesson';
+import {
+  currentDiagram,
+  type AuthoredDiagram,
+  type LessonDiagram,
+  type LessonTeachingBasis,
+} from '../../../lib/lesson';
 import type { LessonWidget } from '../../../lib/lesson-widget';
 import { widgetReviewText } from '../../domain/lesson-widget';
 import { capacityMaximum, capacityTrace, eventTrace } from '../../../lib/interactive-lesson';
@@ -16,6 +21,7 @@ import {
   lessonAuditPrompt,
   lessonPrompt,
   personalLessonVersion,
+  publicLessonPrompt,
   lessonRevisionPrompt,
   lessonTimingAuditPrompt,
 } from './prompts';
@@ -52,6 +58,7 @@ export interface LessonMaterials {
   questionReferences?: string[];
   personalAngles?: string[];
   personalGoal?: boolean;
+  teachingBasis?: LessonTeachingBasis;
   criteria: string[];
   requirements: string[];
   passages: { number: number; title: string; text: string }[];
@@ -190,8 +197,9 @@ export async function generateLesson(
   const base = revision ? lessonRevisionPrompt : lessonPrompt;
   return generate({
     purpose: revision ? 'lesson.revise' : 'lesson.generate',
-    prompt:
-      materials.personalGoal || materials.personalAngles?.length
+    prompt: materials.teachingBasis
+      ? publicLessonPrompt(base)
+      : materials.personalGoal || materials.personalAngles?.length
         ? {
             ...base,
             id: base.id + (materials.personalGoal ? '.elective' : '.personal'),
@@ -370,16 +378,18 @@ export async function auditLesson(
   const auditInstructions = timingClaim ? lessonTimingAuditPrompt : lessonAuditPrompt;
   const result = await generate({
     purpose: 'lesson.audit',
-    prompt: materials.personalGoal
-      ? {
-          ...auditInstructions,
-          id: auditInstructions.id + '.elective',
-          version: auditInstructions.version + '-' + personalLessonVersion,
-          template:
-            auditInstructions.template +
-            '\n这是学员主动加入的具体考点。检查问题里自带的假设，并逐句核对正文、图注和口播对机制的解释。凡声称某个条件会使一件事更可能、更早或一定发生，找出题设或可靠知识支持的具体动作。若条件只影响某一步的比较或选择，却被说成也改变了另一步的机会，把原话和正确的因果关系写进 edits。先逐条核对 mechanismClaims 里每个谓语；有两个先后步骤时，分别看前一步怎样取得对象、后一步怎样比较或决定。后一步所用的信息若不能解释前一步发生的概率，把原句指给作者重写。遇到未由题意或可信资料支撑的实现细节，优先删去多余断言。',
-        }
-      : auditInstructions,
+    prompt: materials.teachingBasis
+      ? publicLessonPrompt(auditInstructions)
+      : materials.personalGoal
+        ? {
+            ...auditInstructions,
+            id: auditInstructions.id + '.elective',
+            version: auditInstructions.version + '-' + personalLessonVersion,
+            template:
+              auditInstructions.template +
+              '\n这是学员主动加入的具体考点。检查问题里自带的假设，并逐句核对正文、图注和口播对机制的解释。凡声称某个条件会使一件事更可能、更早或一定发生，找出题设或可靠知识支持的具体动作。若条件只影响某一步的比较或选择，却被说成也改变了另一步的机会，把原话和正确的因果关系写进 edits。先逐条核对 mechanismClaims 里每个谓语；有两个先后步骤时，分别看前一步怎样取得对象、后一步怎样比较或决定。后一步所用的信息若不能解释前一步发生的概率，把原句指给作者重写。遇到未由题意或可信资料支撑的实现细节，优先删去多余断言。',
+          }
+        : auditInstructions,
     schema: currentLessonAuditSchema.superRefine((audit, ctx) => {
       for (const message of readingIssues(audit.reading, draftFields)) {
         ctx.addIssue({ code: 'custom', path: ['reading'], message });
@@ -492,6 +502,7 @@ export async function auditLesson(
             feedback: materials.feedback,
             passages: materials.passages,
             sequence: materials.sequence,
+            ...(materials.teachingBasis && { teachingBasis: materials.teachingBasis }),
           },
           teachingSteps,
           draft,

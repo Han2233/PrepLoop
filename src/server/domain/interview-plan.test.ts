@@ -428,3 +428,42 @@ it('plans a different situation after every known point has been asked', async (
   expect(next.skillIds).toEqual(first.skillIds);
   expect(next.angle).not.toBe(first.angle);
 });
+
+it('balances professional questions by available evidence and protects time for hands-on work', async () => {
+  const role = await loadRoleConfig('backend');
+  const formats = [
+    'scenario',
+    'scenario',
+    'scenario',
+    'scenario',
+    'task',
+    'foundation',
+    'foundation',
+    'experience',
+    'experience',
+  ] as const;
+  const route = role.skills
+    .flatMap((a) => a.topics)
+    .slice(0, formats.length)
+    .map(({ skillId, title }, i) => ({
+      skillId,
+      skillTitle: title,
+      priority: 'medium' as const,
+      duty: '目标' + i,
+      format: formats[i],
+      resumeLinked: formats[i] === 'experience',
+    }));
+  const plan = planInterviewTopics(role, route, 6, 0, {
+    routeOnly: true,
+    session: { round: 'professional', minutes: 30 },
+  });
+  const kinds = plan.map((t) => t.practice?.format);
+  expect(kinds[0]).toBe('experience');
+  expect(kinds.filter((k) => k === 'foundation')).toHaveLength(2);
+  expect(kinds.slice(3)).toContain('task');
+  const hr = planInterviewTopics(role, route, 3, 0, {
+    routeOnly: true,
+    session: { round: 'hr', minutes: 30 },
+  });
+  expect(hr.every((t) => !t.practice?.format)).toBe(true);
+});

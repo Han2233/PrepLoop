@@ -43,6 +43,7 @@ export function prepareLesson(
     sequence?: LessonMaterials['sequence'];
     catalogSkill: string | null;
     selectedTopic?: MaterialHint;
+    teachingBasis?: LessonMaterials['teachingBasis'];
   },
 ) {
   const skill = role.skills
@@ -88,6 +89,7 @@ export function prepareLesson(
       ...(route.selectedTopic && { personalGoal: true }),
       ...(route.learnerGoal && { learnerGoal: route.learnerGoal }),
       exercise: route.exercise,
+      ...(route.teachingBasis && { teachingBasis: route.teachingBasis }),
       ...(route.sequence && { sequence: route.sequence }),
       questionReferences: role.questionTemplates
         .filter((q) => !q.deprecated && q.skillIds.includes(skillId))
@@ -509,6 +511,7 @@ export async function runLesson(
     ...(input.materials.exercise && {
       target: { exercise: input.materials.exercise, criteria: input.materials.criteria },
     }),
+    ...(input.materials.teachingBasis && { teachingBasis: input.materials.teachingBasis }),
     steps,
     sourcePassageIds: [...new Set(steps.flatMap((s) => s.sourcePassageIds))],
   });

@@ -3,6 +3,14 @@ import type { InterviewState, InterviewTurn } from './interview-state';
 export function materialOpportunity(state: InterviewState): boolean {
   const session = state.session;
   if (
+    session &&
+    ['professional', 'combined'].includes(session.round) &&
+    !state.guidedPractice &&
+    !state.retake &&
+    state.plan[state.mainIndex]?.practice?.format === 'task'
+  )
+    return true;
+  if (
     !session?.minutes ||
     session.minutes < 30 ||
     (session.round !== 'professional' && session.round !== 'combined') ||
@@ -14,6 +22,7 @@ export function materialOpportunity(state: InterviewState): boolean {
 
   // If an earlier task did not use material, another suitable task may still use it.
   const topic = state.plan[state.mainIndex];
+  if (topic?.practice?.format && topic.practice.format !== 'scenario') return false;
   return (
     state.mainIndex > 0 &&
     (topic?.angle === 'practice' ||

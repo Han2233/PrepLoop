@@ -28,6 +28,7 @@ import { loadRoleConfig } from '../content/load-role-config';
 import { retryFailedJob } from '../db/repositories/jobs';
 import { databaseTest } from '../db/testing/database-test';
 import type { AppDatabase } from '../db/client';
+import { publicCards, type PublicCard } from '../domain/public-bank';
 import {
   actionPlans,
   interviews,
@@ -68,7 +69,12 @@ import {
   reviewJobType,
 } from './reviews';
 
-async function archive(db: AppDatabase, material?: string, answerLast = false) {
+async function archive(
+  db: AppDatabase,
+  material?: string,
+  answerLast = false,
+  publicCard?: PublicCard,
+) {
   const [owner, outsider] = await db
     .insert(users)
     .values(
@@ -105,11 +111,33 @@ async function archive(db: AppDatabase, material?: string, answerLast = false) {
   ]);
   const step = () => runNextJob(db, 'interview', steps);
   await step();
-  if (material) {
+  if (material || publicCard) {
     const active = await readInterview(ctx, projectId, interviewId);
+    const state = active!.state;
     await db
       .update(interviews)
-      .set({ state: { ...active!.state, turns: [{ ...active!.state.turns[0]!, material }] } })
+      .set({
+        state: {
+          ...state,
+          turns: material ? [{ ...state.turns[0]!, material }] : state.turns,
+          plan: publicCard
+            ? state.plan.map((topic, index) =>
+                index === 0
+                  ? {
+                      ...topic,
+                      practice: {
+                        ...topic.practice,
+                        approach: 'baseline',
+                        recentQuestions: [],
+                        format: 'foundation',
+                        publicCard,
+                      },
+                    }
+                  : topic,
+              )
+            : state.plan,
+        },
+      })
       .where(eq(interviews.id, interviewId));
   }
   const answers = [
@@ -1158,3 +1186,54 @@ databaseTest(
     ).toHaveLength(0);
   },
 );
+
+databaseTest('keeps the question public-bank version in review and retake', async ({ db }) => {
+  const current = publicCards.find((card) => card.id === 'software.explain-vs-measure')!;
+  const publicCard = { ...current, version: current.version + 10 };
+  const { ctx, source, first, last } = await archive(db, undefined, true, publicCard);
+  const run = () =>
+    runNextJob(
+      db,
+      'public-evidence-review',
+      registerJobHandlers([
+        [
+          reviewJobType,
+          createReviewHandler(createModelAdapter(new FakeLLM(), 'fake').generateStructured),
+        ],
+      ]),
+    );
+  await run();
+  const reviewId = (await latestReportId(ctx, source.projectId, source.interviewId))!;
+  const saved = await readCompletedReview(ctx, source.projectId, reviewId);
+  const { items } = saved!;
+  const expected = {
+    cardId: 'card.backend.bank-software-explain-vs-measure',
+    cardVersion: String(publicCard.version),
+    sourceUrl: publicCard.sourceUrl,
+    text: publicCard.knowledge + '\n' + publicCard.pitfall,
+    pinned: true,
+  };
+  expect(items.find(({ qa }) => qa.id === first.id)?.item.retrievalSnapshot.hits).toContainEqual(
+    expect.objectContaining(expected),
+  );
+  expect(items.find(({ qa }) => qa.id === last.id)?.item.retrievalSnapshot.hits).not.toContainEqual(
+    expect.objectContaining(expected),
+  );
+  const attemptId = randomUUID();
+  await startRetake(ctx, source.projectId, reviewId, first.id, attemptId);
+  const attempt = (await readInterview(ctx, source.projectId, attemptId))!;
+  expect(attempt.state.plan[0]?.practice).toMatchObject({ format: 'foundation', publicCard });
+  await submitInterviewAnswer(
+    ctx,
+    source.projectId,
+    attemptId,
+    1,
+    '我会用执行和估算的差异作比较。',
+  );
+  await run();
+  const retakeReviewId = (await latestReportId(ctx, source.projectId, attemptId))!;
+  const refreshed = await readCompletedReview(ctx, source.projectId, retakeReviewId);
+  expect(refreshed?.items[0]?.item.retrievalSnapshot.hits).toContainEqual(
+    expect.objectContaining(expected),
+  );
+});

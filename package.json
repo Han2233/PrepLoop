@@ -36,7 +36,8 @@
     "db:generate": "drizzle-kit generate",
     "db:migrate": "drizzle-kit migrate",
     "db:seed": "tsx scripts/seed-dev-account.ts",
-    "db:studio": "drizzle-kit studio"
+    "db:studio": "drizzle-kit studio",
+    "bank:maintain": "tsx scripts/interview-bank.ts"
   },
   "dependencies": {
     "@better-auth/drizzle-adapter": "1.7.26",

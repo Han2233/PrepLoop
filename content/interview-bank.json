@@ -1,0 +1,1379 @@
+[
+  {
+    "id": "software.compound-index",
+    "version": 1,
+    "family": "software",
+    "title": "联合索引与执行计划",
+    "terms": [
+      "联合索引",
+      "复合索引",
+      "覆盖索引",
+      "compound index",
+      "执行计划",
+      "慢查询",
+      "数据库性能",
+      "sql优化"
+    ],
+    "foundation": "联合索引按用户、状态、时间排列时，为什么只给状态和同时给用户与状态可能走不同的访问路径？",
+    "experience": "你负责优化的那条查询，原来的过滤条件和索引怎么配？",
+    "extension": "把你刚说的查询换成跨用户按状态取最近记录，原索引还能支持高效查找吗？",
+    "scenario": "一张订单表按用户、状态、创建时间建索引，查询某用户的最近十条订单时，状态取值不固定，现有索引对排序有什么限制？",
+    "task": "已按(a,b,c)建索引，写出一条可以走(a,b)前缀且只按c排序的SELECT，a、b的目标值分别为1、'open'。",
+    "knowledge": "B树索引按列顺序组织。能否按前缀定位、按索引顺序返回和是否选择该访问路径是三个不同判断。",
+    "criteria": [
+      "解释列顺序和前缀定位的关系",
+      "区分代价估算与实际行数、耗时或排序证据",
+      "根据查询条件讨论是否需要验证访问路径"
+    ],
+    "branches": [
+      {
+        "when": "只提到看索引名称",
+        "ask": "执行计划里哪个信息能让你区分索引定位和全索引扫描？"
+      },
+      {
+        "when": "声称数据实际扫描变少",
+        "ask": "你拿来比较的行数来自估算还是实测？"
+      }
+    ],
+    "pitfall": "缺第一列不等于数据库绝不使用该索引，注意区分查找和扫描。",
+    "sourceTitle": "MySQL Reference Manual · Multiple-Column Indexes",
+    "sourceUrl": "https://dev.mysql.com/doc/refman/8.4/en/multiple-column-indexes.html",
+    "sourceVersion": "8.4",
+    "license": "project-original"
+  },
+  {
+    "id": "software.transaction-boundary",
+    "version": 1,
+    "family": "software",
+    "title": "事务边界与隔离",
+    "terms": ["事务隔离", "数据库事务", "mvcc", "transaction isolation", "原子性"],
+    "foundation": "事务原子性和隔离性分别解决哪一类问题？",
+    "experience": "你做的那次多表更新里，哪些步骤由你放进同一个事务？",
+    "extension": "如果你刚说的第二步需要调用远端接口，原来的事务还能覆盖整个结果吗？",
+    "scenario": "积分转账的扣款与加款分别提交，中途断开时，接收方读到的状态可能违反什么约束？",
+    "knowledge": "原子性约束事务内提交或回滚的整体性，隔离性约束并发事务之间的可见性。远端调用通常没有加入本地数据库事务。",
+    "criteria": [
+      "指出共同提交或回滚的边界",
+      "按题目情境解释中间结果可见或永久部分执行的问题",
+      "不把本地数据库回滚当成远端副作用回滚"
+    ],
+    "branches": [
+      {
+        "when": "把隔离理解成全部操作回滚",
+        "ask": "如果只有一个事务且中途报错，你举的现象靠哪项保证解决？"
+      },
+      {
+        "when": "宣称接口失败时数据库一定回滚",
+        "ask": "这个接口如果已执行但是响应丢了，你怎么确认远端结果？"
+      }
+    ],
+    "pitfall": "实际隔离行为取决于引擎与查询类型，不拿一句标准定义覆盖具体实现。",
+    "sourceTitle": "MySQL Reference Manual · Transaction Isolation Levels",
+    "sourceUrl": "https://dev.mysql.com/doc/refman/8.4/en/innodb-transaction-isolation-levels.html",
+    "sourceVersion": "8.4",
+    "license": "project-original"
+  },
+  {
+    "id": "software.cache-aside",
+    "version": 1,
+    "family": "software",
+    "title": "旁路缓存与陈旧值",
+    "terms": ["cache aside", "旁路缓存", "缓存失效", "缓存一致性", "双写"],
+    "foundation": "采用旁路缓存时，更新数据库后只等待缓存过期，会留下什么一致性问题？",
+    "experience": "你当时是怎么验证一次更新在缓存和数据库里的生效顺序的？",
+    "extension": "如果你刚讲的旧值回填是由一个慢查询造成的，延长过期时间会产生什么影响？",
+    "scenario": "读请求拿到旧库值后暂停，另一请求更新数据库并删缓存，随后原读请求回填，此时缓存可能是什么值？",
+    "task": "给初始数据库值1且缓存为空，为读、更新到2、失效、回填各写事件顺序，手推出最终缓存值。",
+    "knowledge": "缓存失效和数据库提交分开执行。迟到的读取可能在失效之后写入旧值，需要明确可接受的陈旧窗口和校验机制。",
+    "criteria": [
+      "明确每个事件的先后和状态",
+      "解释迟到回填如何产生旧值",
+      "给方案注明约束而非宣称绝对一致"
+    ],
+    "branches": [
+      {
+        "when": "只说数据库先更新就不会有旧值",
+        "ask": "如果读在更新前已经开始、但在失效后回填呢？"
+      },
+      {
+        "when": "只依赖设置过期时间",
+        "ask": "过期时间能约束的是哪段陈旧窗口？"
+      }
+    ],
+    "pitfall": "缓存失效后仍可能被旧读取重新填充，边界取决于具体流程。",
+    "sourceTitle": "Redis · Cache-Aside",
+    "sourceUrl": "https://redis.io/docs/latest/develop/use-cases/cache-aside/",
+    "sourceVersion": "Redis documentation",
+    "license": "project-original"
+  },
+  {
+    "id": "software.request-idempotency",
+    "version": 1,
+    "family": "software",
+    "title": "接口幂等与重复请求",
+    "terms": ["幂等", "重复回调", "idempotency", "idempotency key", "重复请求", "重试"],
+    "foundation": "接口幂等在业务结果和返回状态上各指什么？",
+    "experience": "你处理过的重复请求是按哪个业务标识识别的？",
+    "extension": "假设你刚说的调用会把同一标识用于不同参数，服务怎么区分重试和新操作？",
+    "scenario": "一笔积分发放成功但应答丢失，客户端带着相同请求标识重试，服务按什么依据返回结果？",
+    "knowledge": "幂等关注重复执行的预期效果，返回可按业务契约重放或反映当前状态。写入前须确认调用标识的作用域和参数一致性。",
+    "criteria": [
+      "区分网络重试和业务重复",
+      "给出稳定标识和可验证的持久化边界",
+      "考虑重复标识与不同操作冲突"
+    ],
+    "branches": [
+      {
+        "when": "说收到重复就全部返回成功",
+        "ask": "如果相同标识这次带了不同发放数量，响应应是什么？"
+      },
+      {
+        "when": "把已经写入去重表当成业务已经成功",
+        "ask": "两次写入各在哪个持久化边界内？"
+      }
+    ],
+    "pitfall": "HTTP 方法的幂等语义不能自动保证具体业务实现正确。",
+    "sourceTitle": "RFC 9110 · Idempotent Methods",
+    "sourceUrl": "https://www.rfc-editor.org/rfc/rfc9110.html#name-idempotent-methods",
+    "sourceVersion": "RFC 9110",
+    "license": "project-original"
+  },
+  {
+    "id": "software.pool-saturation",
+    "version": 1,
+    "family": "software",
+    "title": "线程池容量与拒绝",
+    "terms": ["线程池", "队列饱和", "thread pool", "threadpoolexecutor", "拒绝策略"],
+    "foundation": "有界队列的线程池从接到任务到拒绝任务，中间如何决定是否开新线程？",
+    "experience": "你实际调过的线程池里，哪个负载指标决定了参数？",
+    "extension": "原来是短任务，如果你刚说的任务改为大量阻塞调用，原并发和队列策略还能扛住吗？",
+    "scenario": "线程池队列越积越长、CPU 仍空闲，先验证任务在等什么有什么意义？",
+    "task": "线程池核心2、最大4、队列1，按顺序提交六个任务且执行期间都未完成，列各任务是执行、排队还是拒绝。",
+    "knowledge": "Java线程池优先创建核心线程，然后尝试排队，无法排队时再增长至上限，之后执行拒绝策略。阻塞工作会改变容量瓶颈。",
+    "criteria": [
+      "按照核心、队列、最大、拒绝的顺序推演",
+      "区分CPU和等待外部依赖",
+      "考虑拒绝行为对调用方的影响"
+    ],
+    "branches": [
+      {
+        "when": "先按最大线程数执行所有任务",
+        "ask": "什么条件满足之后实现才会先尝试加非核心线程？"
+      },
+      {
+        "when": "无论负载只调大队列",
+        "ask": "队列更长时，用户等待时间和旧请求超时有什么变化？"
+      }
+    ],
+    "pitfall": "不同池化实现规则有区别，此题按 Java ThreadPoolExecutor。",
+    "sourceTitle": "Java SE · ThreadPoolExecutor",
+    "sourceUrl": "https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/concurrent/ThreadPoolExecutor.html",
+    "sourceVersion": "21",
+    "license": "project-original"
+  },
+  {
+    "id": "software.concurrent-map",
+    "version": 1,
+    "family": "software",
+    "title": "并发哈希表与原子更新",
+    "terms": ["concurrenthashmap", "并发哈希表", "并发map", "computeifabsent", "原子更新"],
+    "foundation": "线程安全的容器为什么不保证先查再改这个组合原子？",
+    "experience": "你用并发容器替换旧结构时，真正保护的是哪个更新步骤？",
+    "extension": "刚才的初始化逻辑如果会阻塞网络请求，继续放在映射函数里有什么代价？",
+    "scenario": "两个请求都发现键没有值，分别计算并写入，会破坏哪个业务假设？",
+    "task": "假设两个线程对初值0各做一次读加一再写，手推一种最终结果为1的交错顺序。",
+    "knowledge": "容器的多个单独操作可能交错。需要原子复合接口，映射函数的范围也要考虑阻塞和副作用。",
+    "criteria": [
+      "给出可复现的交错顺序",
+      "区分复合原子更新与单次线程安全读写",
+      "说明回调副作用和阻塞风险"
+    ],
+    "branches": [
+      {
+        "when": "只说并发容器都支持多线程",
+        "ask": "这两次调用分别读到几，还可能在什么位置交错？"
+      },
+      {
+        "when": "把原子回调当成适合做网络写入",
+        "ask": "依赖耗时上升时，什么操作可能一起被拖慢？"
+      }
+    ],
+    "pitfall": "不能用局部容器原子性证明跨进程或跨资源的操作原子。",
+    "sourceTitle": "Java SE · ConcurrentHashMap",
+    "sourceUrl": "https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/concurrent/ConcurrentHashMap.html",
+    "sourceVersion": "21",
+    "license": "project-original"
+  },
+  {
+    "id": "software.connection-state",
+    "version": 1,
+    "family": "software",
+    "title": "TCP 字节流与连接终止",
+    "terms": ["tcp连接", "tcp", "半关闭", "字节流", "time wait"],
+    "foundation": "应用在一次读取里拿到两个业务消息的一部分，这和 TCP 提供的语义有什么关系？",
+    "experience": "你在哪一段连接读取逻辑里亲自处理过消息边界？",
+    "extension": "如果对端在发送一半消息后关闭输出，你刚说的解析逻辑怎么区别完整消息和截断？",
+    "scenario": "每条消息使用固定两字节长度头，一次读取只拿到一个头字节，解析器该处于什么状态？",
+    "knowledge": "TCP提供可靠有序的字节流，没有应用消息封包边界。解析器用协议定义的长度、分隔符或固定结构判断完整帧。",
+    "criteria": [
+      "说明操作次数不对应业务帧",
+      "用缓冲和长度判断是否可解析",
+      "区分未收全和对端已结束后仍不完整"
+    ],
+    "branches": [
+      {
+        "when": "看到没有读满就立刻丢包",
+        "ask": "下一次读取带来的数据应该与哪些字节一起解析？"
+      },
+      {
+        "when": "任由长度字段无限申请内存",
+        "ask": "有了完整长度头之后先检查哪条限制？"
+      }
+    ],
+    "pitfall": "不能用某次读取返回的字节数代替协议消息长度。",
+    "sourceTitle": "RFC 9293 · Transmission Control Protocol",
+    "sourceUrl": "https://www.rfc-editor.org/rfc/rfc9293.html",
+    "sourceVersion": "RFC 9293",
+    "license": "project-original"
+  },
+  {
+    "id": "software.message-ack",
+    "version": 1,
+    "family": "software",
+    "title": "消息确认与重复消费",
+    "terms": ["消息确认", "消息重投", "消息队列", "redis streams", "consumer group"],
+    "foundation": "为什么业务处理完成后才发消费确认仍可能看到同一条消息两次？",
+    "experience": "你做的消费者在哪一步发确认，哪一步记录业务结果？",
+    "extension": "如果你刚说的消费者在业务写成功后挂掉，恢复时会看到什么？",
+    "scenario": "订单已记账但确认未到，队列重新分配给另一个消费者，第二次处理要用哪类证据？",
+    "knowledge": "消费者的业务提交与消息确认通常独立。重投保障恢复，业务幂等约束重复的最终影响。",
+    "criteria": [
+      "讲清楚提交、确认与故障顺序",
+      "用稳定业务标识核对是否已处理",
+      "解释提前确认和延后确认的权衡"
+    ],
+    "branches": [
+      {
+        "when": "声称确认之后就绝不会丢失数据",
+        "ask": "假设写入在确认后报错，消息还在待处理列表里吗？"
+      },
+      {
+        "when": "只按消费者实例号查重复",
+        "ask": "变更消费者时，哪个标识依然不变？"
+      }
+    ],
+    "pitfall": "不同中间件协议有区别。单一的确认选项不能证明业务恰好执行一次。",
+    "sourceTitle": "Redis · Streams and Consumer Groups",
+    "sourceUrl": "https://redis.io/docs/latest/develop/data-types/streams/",
+    "sourceVersion": "Redis documentation",
+    "license": "project-original"
+  },
+  {
+    "id": "software.sliding-window",
+    "version": 1,
+    "family": "software",
+    "title": "滑动窗口与区间不变量",
+    "terms": ["滑动窗口", "双指针", "sliding window", "不重复区间", "最长子串"],
+    "foundation": "求不重复连续区间时，左边界为什么只增不减？",
+    "experience": "你实现的流式处理里，哪个条件决定旧状态可以安全丢掉？",
+    "extension": "你刚说的窗口如果接受乱序事件，还能只靠位置作失效判断吗？",
+    "scenario": "遇到重复值时，它上次出现的位置在当前窗口外，左边界应该怎么移动？",
+    "task": "给请求序列[a,b,b,a,c]，写函数返回最长不含重复值的连续区间长度。空序列返回0。",
+    "knowledge": "维护窗口内无重复的不变量。处理重复时跳到上次出现之后，且不能把左边界向回移动。",
+    "criteria": ["能说明窗口边界及不变量", "通过示例推演所有关键位置", "给出时间和额外空间复杂度"],
+    "branches": [
+      {
+        "when": "遇到重复就无条件回设左边界",
+        "ask": "把例子缩成[a,b,b,a]时，你最后一步的窗口里会有哪些值？"
+      },
+      {
+        "when": "仅给出子序列的算法",
+        "ask": "为什么当前输出必须对应原数组的连续位置？"
+      }
+    ],
+    "pitfall": "需要最长连续区间，不能跳过中间元素。",
+    "sourceTitle": "USACO Guide · Two Pointers",
+    "sourceUrl": "https://usaco.guide/silver/two-pointers",
+    "sourceVersion": "Silver guide",
+    "license": "project-original"
+  },
+  {
+    "id": "software.async-timeout",
+    "version": 1,
+    "family": "software",
+    "title": "异步超时与后台任务",
+    "terms": ["异步超时", "任务取消", "completablefuture", "future timeout", "cancellation"],
+    "foundation": "调用方停止等待之后，后台任务为什么可能仍在运行？",
+    "experience": "你实际处理过的超时，调用方和任务本身各怎么感知？",
+    "extension": "如果你刚说的后台任务会写账，调用者超时后立刻重试可能出现什么？",
+    "scenario": "查询超时已经向前端返回，但工作线程还在请求另一服务，哪部分资源仍可能占用？",
+    "knowledge": "等待超时改变调用方结果。取消是否能中止已运行任务取决于实现和底层依赖，两者需要分别设计。",
+    "criteria": [
+      "区分等待方超时与实际停止",
+      "指出下游资源或外部副作用没有自动回滚",
+      "在题设下讨论取消传播或结果确认"
+    ],
+    "branches": [
+      {
+        "when": "把 Future 超时等同于任务已停止",
+        "ask": "你从哪项记录确认后台任务真的结束？"
+      },
+      {
+        "when": "用无限重试处理超时",
+        "ask": "如果超时集中发生，对依赖资源会增加什么负担？"
+      }
+    ],
+    "pitfall": "Java CompletableFuture 的取消行为不能推广为线程已被中断。",
+    "sourceTitle": "Java SE · CompletableFuture",
+    "sourceUrl": "https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/concurrent/CompletableFuture.html",
+    "sourceVersion": "21",
+    "license": "project-original"
+  },
+  {
+    "id": "software.explain-vs-measure",
+    "version": 1,
+    "family": "software",
+    "title": "执行计划估算与实测",
+    "terms": ["explain analyze", "慢查询", "优化器估算", "实际行数", "query plan"],
+    "foundation": "只看 EXPLAIN 里的预计行数，为什么不能证明优化改动有效？",
+    "experience": "你说查询优化后变快了，当时对照的是哪种证据？",
+    "extension": "把你刚说的基准改成缓存仍热和已冷两种运行情况，比较方法要怎么变？",
+    "scenario": "两版执行计划的预计行数都为1000，但相同请求的延迟差很多，应核对哪一种实际结果？",
+    "task": "计划节点A预计1000行，实测300行且loops为2，指出哪项能支持真实执行判断，并说明单看A还有何局限。",
+    "knowledge": "普通执行计划主要是优化器推断，EXPLAIN ANALYZE多了执行过程中测出的指标。需要匹配数据、负载与运行条件。",
+    "criteria": ["区分估算与实测", "指出比较环境或数据口径", "不从一个节点无条件推整条查询的耗时"],
+    "branches": [
+      {
+        "when": "将预计行数直接当成真正读过",
+        "ask": "要证实扫描行为，你还想看哪类字段或记录？"
+      },
+      {
+        "when": "只以单次总时间判断稳定收益",
+        "ask": "有什么前提会让两次总耗时无法直接比较？"
+      }
+    ],
+    "pitfall": "EXPLAIN ANALYZE会执行对应语句，带写操作的验证需要谨慎。",
+    "sourceTitle": "MySQL Reference Manual · EXPLAIN Statement",
+    "sourceUrl": "https://dev.mysql.com/doc/refman/8.4/en/explain.html",
+    "sourceVersion": "8.4",
+    "license": "project-original"
+  },
+  {
+    "id": "software.http-cache",
+    "version": 1,
+    "family": "software",
+    "title": "HTTP 缓存和重新验证",
+    "terms": ["http缓存", "etag", "cache-control", "304", "条件请求"],
+    "foundation": "缓存过了新鲜期，客户端怎样在没有取回整份内容前确认能否继续使用？",
+    "experience": "你实际配置过的缓存响应，用了什么办法区别资源已经更新？",
+    "extension": "如果你刚说的响应改成按登录人生成，缓存规则需考虑什么？",
+    "scenario": "一个公共图表到期，资源内容其实没变，缓存可以怎样减少传输？",
+    "knowledge": "新鲜缓存可直接复用。过期响应可用验证器发条件请求，资源未变化时能沿用已有响应体。",
+    "criteria": [
+      "区分缓存新鲜度和验证器",
+      "说明条件请求及响应体复用",
+      "指出共享缓存与用户相关内容的边界"
+    ],
+    "branches": [
+      {
+        "when": "把到期理解成必须删除",
+        "ask": "资源仍相同，服务端可以怎样告诉客户端重用原内容？"
+      },
+      {
+        "when": "用户专属数据继续走共享缓存",
+        "ask": "你怎么确认别的用户不能重用它？"
+      }
+    ],
+    "pitfall": "304适用于对应条件请求，不能当成任意错误的兜底。",
+    "sourceTitle": "RFC 9111 · HTTP Caching",
+    "sourceUrl": "https://www.rfc-editor.org/rfc/rfc9111.html",
+    "sourceVersion": "RFC 9111",
+    "license": "project-original"
+  },
+  {
+    "id": "ai.retrieval-stages",
+    "version": 1,
+    "family": "ai",
+    "title": "检索增强与失败定位",
+    "terms": ["rag", "检索增强", "向量检索", "retrieval augmented", "检索链路", "检索召回"],
+    "foundation": "在检索增强问答里，召回结果相关和生成结论有依据，分别靠什么检查？",
+    "experience": "你实现的检索问答链路里，自己负责哪一段？",
+    "extension": "如果把你刚描述的检索源改成版本频繁更新的文档，哪一步最需要重新验证？",
+    "scenario": "正确条款已经进入模型输入，答案仍引用另一条无关条款，优先检查哪一段？",
+    "task": "问题问报销审批人，候选A是发票要求，候选B是审批流程，模型只看到了A，写出最短的一条诊断记录。",
+    "knowledge": "检索相关性、上下文保留和生成依据需要分别评估，逐阶段对照候选、输入和输出才能定位失败。",
+    "criteria": [
+      "区分候选缺失、上下文未保留、生成没有依据",
+      "用阶段可见记录定位问题",
+      "根据证据描述尚不能排除的原因"
+    ],
+    "branches": [
+      {
+        "when": "只根据最后答案判断检索差",
+        "ask": "如果正确条款在输入里，哪项证据能帮助你改变判断？"
+      },
+      {
+        "when": "把相关文档等同于回答正确",
+        "ask": "怎样检查结论是否真的由该条款支持？"
+      }
+    ],
+    "pitfall": "命中资料只证明检索到内容，不能推出结论正确。",
+    "sourceTitle": "Microsoft Azure AI Search · Retrieval Augmented Generation",
+    "sourceUrl": "https://learn.microsoft.com/en-us/azure/search/retrieval-augmented-generation-overview",
+    "sourceVersion": "Azure AI Search",
+    "license": "project-original"
+  },
+  {
+    "id": "ai.tool-contract",
+    "version": 1,
+    "family": "ai",
+    "title": "工具调用接口与执行边界",
+    "terms": ["工具调用", "function calling", "tool calling", "tool schema", "函数调用"],
+    "foundation": "模型给出工具参数后，应用还需要做哪些边界判断才执行？",
+    "experience": "说一个你接过的模型工具，参数和返回错误里哪块是你设计的？",
+    "extension": "你刚说的查单工具如果增加写入能力，原有的执行条件需要怎样调整？",
+    "scenario": "客服工具的输入缺少目标账户，模型猜了一个账户编号，执行端该怎么处理？",
+    "task": "查单工具只接受orderId非空字符串和mode为summary或full，给出一组合法参数及一个必须拒绝的输入。",
+    "knowledge": "模型提出调用及参数，应用端仍负责解析、约束校验和按当前用户权限执行，清楚定义错误后模型才好恢复。",
+    "criteria": [
+      "说明模型与执行端分工",
+      "在执行之前检查参数和授权前提",
+      "给缺失字段留下澄清或可诊断的错误出口"
+    ],
+    "branches": [
+      {
+        "when": "只依赖工具描述中的自然语言限制",
+        "ask": "如果模型生成格式正确但越权的参数，谁来拦？"
+      },
+      {
+        "when": "把任意一次失败都当成可重试",
+        "ask": "如果第一次已经写成功但响应超时，直接再执行会怎样？"
+      }
+    ],
+    "pitfall": "结构符合 schema 并不等于调用已获得业务授权。",
+    "sourceTitle": "OpenAI API · Function Calling",
+    "sourceUrl": "https://developers.openai.com/api/docs/guides/function-calling",
+    "sourceVersion": "API guide",
+    "license": "project-original"
+  },
+  {
+    "id": "ai.chunk-boundary",
+    "version": 1,
+    "family": "ai",
+    "title": "文档切分与语义边界",
+    "terms": ["切块", "分块", "chunking", "chunk size", "重叠分块", "文档分段"],
+    "foundation": "分块加长和加入重叠，分别会怎样改变检索上下文和成本？",
+    "experience": "你具体调整过哪种文档的分块规则，效果是怎么对比的？",
+    "extension": "刚才的定长分块如果处理表格，表头和行被切开时会丢掉什么？",
+    "scenario": "关于费用的正文和例外条款被切在两块，搜索常漏掉例外，怎么改变块的边界？",
+    "task": "原文分三段：报销范围、普通上限、特殊人群例外。只允许保留两个块，给一组切分及元数据，确保例外能单独解释。",
+    "knowledge": "有效块要保留可判断语义，块太短易丢前提，太长易混入无关内容。应使用项目样本对比召回与成本。",
+    "criteria": [
+      "指出需要一起保留的上下文或结构",
+      "说明块长和重叠权衡",
+      "提出能测例外及普通问题的对照"
+    ],
+    "branches": [
+      {
+        "when": "只加大块长",
+        "ask": "怎么验证长块没有覆盖过多无关内容？"
+      },
+      {
+        "when": "把重叠作为通用最优选择",
+        "ask": "表格行只剩数值没有表头，重叠未覆盖这一行时怎么处理？"
+      }
+    ],
+    "pitfall": "不同文档结构和任务适用的策略不一定相同。",
+    "sourceTitle": "Microsoft Azure AI Search · Chunk Large Documents",
+    "sourceUrl": "https://learn.microsoft.com/en-us/azure/search/vector-search-how-to-chunk-documents",
+    "sourceVersion": "Azure AI Search",
+    "license": "project-original"
+  },
+  {
+    "id": "ai.reranking",
+    "version": 1,
+    "family": "ai",
+    "title": "召回与重排职责",
+    "terms": ["重排", "rerank", "reranker", "混合检索", "hybrid search"],
+    "foundation": "已经有向量相似度了，什么情况下重排仍能改善结果？",
+    "experience": "你们加重排时怎么判断收益来自排序而非更多候选？",
+    "extension": "如果你刚说的重排接到更窄的候选集，哪类错误它无法改善？",
+    "scenario": "召回前五里没有正确条款，把同一组候选重排能直接解决问题吗？",
+    "knowledge": "候选检索决定覆盖范围，重排只调整已拿到的候选。可对照固定候选集，以排名指标和额外耗时评估收益。",
+    "criteria": ["讲清重排的输入边界", "区分候选召回和排名评估", "说明同一数据或固定候选的对照"],
+    "branches": [
+      {
+        "when": "说重排可以找回任何漏掉的资料",
+        "ask": "末级重排看不到正确内容时，你准备改哪一步？"
+      },
+      {
+        "when": "直接比较两个都换了候选量的版本",
+        "ask": "怎样做一次只改重排器的对照？"
+      }
+    ],
+    "pitfall": "不同打分模型的分数未必能直接比较。",
+    "sourceTitle": "Microsoft Azure AI Search · Semantic Ranking Overview",
+    "sourceUrl": "https://learn.microsoft.com/en-us/azure/search/semantic-search-overview",
+    "sourceVersion": "Azure AI Search",
+    "license": "project-original"
+  },
+  {
+    "id": "ai.rag-evaluation",
+    "version": 1,
+    "family": "ai",
+    "title": "检索评估与答案评估",
+    "terms": ["rag评估", "检索命中率", "recall@k", "retrieval evaluation", "评测集"],
+    "foundation": "用 Recall@K 看检索和用人工看答案依据，各能定位什么？",
+    "experience": "你负责的那项命中率怎么统计，正确片段是怎么标出来的？",
+    "extension": "改用另一种切分方式后，你刚才的原始标注还能直接比较吗？",
+    "scenario": "十道问答中八道检索到了正确依据，但只有五道最终答对，先核对哪组三道题？",
+    "task": "三问各有一个正确文档，正确文档在第一问排2、第二问排4、第三问缺失。计算各问二元命中的平均 Hit@2。",
+    "knowledge": "先明确评估单位和正确依据，分开评估候选覆盖、排序及最终答案。改分块后可用文档或文本范围稳定对照。",
+    "criteria": [
+      "区分文档、片段、问题三个计量单位",
+      "指出 K 与样本口径",
+      "用阶段结果解释失败而非只报单一指标"
+    ],
+    "branches": [
+      {
+        "when": "直接用“准确率”描述整条链路",
+        "ask": "分母是问题、候选片段还是最终回答？"
+      },
+      {
+        "when": "改切分后仍用旧块 ID",
+        "ask": "如何用不会随着重新切块失效的依据对照？"
+      }
+    ],
+    "pitfall": "多相关文档时，Hit@K 与按相关项计算的 Recall@K 不相同。",
+    "sourceTitle": "OpenAI API · Evaluation Best Practices",
+    "sourceUrl": "https://developers.openai.com/api/docs/guides/evaluation-best-practices",
+    "sourceVersion": "API guide",
+    "license": "project-original"
+  },
+  {
+    "id": "ai.retrieval-permission",
+    "version": 1,
+    "family": "ai",
+    "title": "检索来源权限与版本",
+    "terms": ["rag权限", "检索过滤", "security trimming", "文档版本", "acl过滤"],
+    "foundation": "为什么检索系统需要在向模型传递文档前核对读权限？",
+    "experience": "你实际实现的查询过滤在哪里拿到用户权限和文档版本？",
+    "extension": "如果你刚说的权限在半小时内可能撤销，旧索引或缓存要如何参与查询？",
+    "scenario": "搜索候选包含命中度最高的受限资料，最终界面不显示正文，资料可以送给生成服务吗？",
+    "knowledge": "权限检查覆盖内容被看见的所有出口，搜索、重排、提示词和缓存都需要考虑。按作者可访问与当前读取用户可访问并不等同。",
+    "criteria": [
+      "权限依据来自当前请求用户而非模型推断",
+      "避免将不可见内容传入后续处理",
+      "明确版本变化、停用和缓存约束"
+    ],
+    "branches": [
+      {
+        "when": "声称最后把引用隐藏就足够",
+        "ask": "如果总结已经生成，哪些信息可能通过回答透露？"
+      },
+      {
+        "when": "把索引复制时间当成权限更新时间",
+        "ask": "撤销后如何验证查询命中时权限已生效？"
+      }
+    ],
+    "pitfall": "正文不出现在界面，依然可能在答案、服务日志或调用记录中泄漏。",
+    "sourceTitle": "Microsoft Azure AI Search · Security Filters",
+    "sourceUrl": "https://learn.microsoft.com/en-us/azure/search/search-security-trimming-for-azure-search",
+    "sourceVersion": "Azure AI Search",
+    "license": "project-original"
+  },
+  {
+    "id": "ai.agent-budget",
+    "version": 1,
+    "family": "ai",
+    "title": "Agent 循环与停止条件",
+    "terms": ["agent loop", "工具循环", "智能体循环", "max turns", "停止条件"],
+    "foundation": "一个多步工具型助手为什么要由应用定义终止条件？",
+    "experience": "你做的流程里，哪种状态会让应用停止请求下一步？",
+    "extension": "如果你刚说的工具四次都返回同一个错误，流程还能从哪里取得新进展？",
+    "scenario": "旅游问答连续用相同参数调用查天气接口却没得到新信息，应用应该根据什么信号跳出？",
+    "task": "为一个只会查天气和写草稿的助手画四步状态转移，最大三次调用，重复失败时要能解释退出。",
+    "knowledge": "应用根据最终答复、可继续的工具结果、预算和状态变化决定下一步。限制次数只是基础，还要识别重复失败和无进展。",
+    "criteria": ["明确区分模型建议和应用决定", "有可验证的终止或错误出口", "限制工具调用和总耗时"],
+    "branches": [
+      {
+        "when": "只让提示词要求模型停止",
+        "ask": "模型没有遵守指令时，由谁阻止下一次调用？"
+      },
+      {
+        "when": "重复失败继续无限重试",
+        "ask": "不再有新信息时，用户应该收到什么结果？"
+      }
+    ],
+    "pitfall": "无需把每个有界流程改造成可任意调用工具的运行时。",
+    "sourceTitle": "OpenAI Agents SDK · Running Agents",
+    "sourceUrl": "https://openai.github.io/openai-agents-python/running_agents/",
+    "sourceVersion": "SDK documentation",
+    "license": "project-original"
+  },
+  {
+    "id": "ai.context-budget",
+    "version": 1,
+    "family": "ai",
+    "title": "上下文取舍与记忆",
+    "terms": ["上下文窗口", "上下文压缩", "context window", "agent memory", "conversation state"],
+    "foundation": "对话越聊越长时，哪些信息最适合从本轮输入里移出去？",
+    "experience": "你自己实现的记忆策略里，哪些东西每轮重读，哪些用摘要？",
+    "extension": "如果你刚说的摘要会漏掉决定性的例外，怎样保留可以回查的依据？",
+    "scenario": "客服对话积累了二十轮，眼下只要用已确认的订单号和未解决原因。优先留下哪些内容？",
+    "knowledge": "上下文窗口同时承担历史、系统要求、检索结果与生成空间。按当前任务留关键事实与可追溯依据，用结构化状态降低重复。",
+    "criteria": [
+      "指出近期信息、关键事实与高优先级约束的差别",
+      "留下引用或回查渠道",
+      "说明如何测试压缩没有丢必要例外"
+    ],
+    "branches": [
+      {
+        "when": "完整复制所有工具原始返回",
+        "ask": "当输入达到限制时，你优先削减哪些可重建内容？"
+      },
+      {
+        "when": "把摘要当成不可更改事实",
+        "ask": "摘要与原始记录冲突时应该怎么处理？"
+      }
+    ],
+    "pitfall": "上下文存得下不代表有必要传给模型。",
+    "sourceTitle": "OpenAI API · Conversation State",
+    "sourceUrl": "https://developers.openai.com/api/docs/guides/conversation-state",
+    "sourceVersion": "API guide",
+    "license": "project-original"
+  },
+  {
+    "id": "ai.trace-latency",
+    "version": 1,
+    "family": "ai",
+    "title": "AI 链路时延与观测",
+    "terms": ["llm latency", "首字时延", "ttft", "链路时延", "模型时延"],
+    "foundation": "首字耗时与完整答案耗时分别反映哪个环节的体验？",
+    "experience": "你优化过的模型服务，用哪项观测区分是检索慢还是生成慢？",
+    "extension": "如果你刚说的模型切成流式，之前报告的时延指标应怎样拆开？",
+    "scenario": "答案第一字很快出现但全文完成变慢，先看哪两个时间点判断问题？",
+    "task": "记录请求始于0毫秒，首字500毫秒，全文1700毫秒，写出首字、输出阶段和完整耗时。",
+    "knowledge": "流式响应缩短用户等待第一段内容的感受。要按请求端记录首字与完成时间，同时留分段追踪找到瓶颈。",
+    "criteria": [
+      "明确开始、首字、结束三个时间点",
+      "区分排队、检索和推理阶段",
+      "报告尾延迟而非只比较平均值"
+    ],
+    "branches": [
+      {
+        "when": "用首字好转宣称总耗时改善",
+        "ask": "如果生成变慢，你怎样从请求轨迹发现这个现象？"
+      },
+      {
+        "when": "说流式优化降低了所有模型计算",
+        "ask": "模型实际生成的 token 数发生变化了吗？"
+      }
+    ],
+    "pitfall": "首字延迟下降不必然降低一次调用的整体成本。",
+    "sourceTitle": "OpenAI API · Latency Optimization",
+    "sourceUrl": "https://developers.openai.com/api/docs/guides/latency-optimization",
+    "sourceVersion": "API guide",
+    "license": "project-original"
+  },
+  {
+    "id": "ai.structured-output",
+    "version": 1,
+    "family": "ai",
+    "title": "结构化输出和业务验证",
+    "terms": ["structured outputs", "结构化输出", "输出校验", "json schema", "模式验证"],
+    "foundation": "符合 JSON Schema 的模型结果为什么还可能违反产品规则？",
+    "experience": "你实际保存模型结果前，哪条校验由代码实施？",
+    "extension": "如果你刚说的结果引用了文档中的话，怎么验证引文确实存在？",
+    "scenario": "返回结构合法，但把未见过的文档ID写成来源，应用该采取什么处理？",
+    "task": "输出要求一个documentId和quote。输入只含d1，内容为“可在三天内修改”。写出两个格式正确但业务应拒绝的输出。",
+    "knowledge": "结构约束保障字段形状，业务层仍校验资源归属、引用、跨字段约束和异常状态。",
+    "criteria": ["区分解析通过与业务可信", "核对引用和对象存在性", "说明不通过时的可诊断结果"],
+    "branches": [
+      {
+        "when": "认为 schema 能消除模型幻觉",
+        "ask": "字段类型正确但语义无依据时如何发现？"
+      },
+      {
+        "when": "尝试用猜测填补不合格引用",
+        "ask": "如果没有直接依据，应向用户留下什么状态？"
+      }
+    ],
+    "pitfall": "合法 JSON 仅说明语法有效，不代表含有所需字段或满足业务断言。",
+    "sourceTitle": "OpenAI API · Structured Outputs",
+    "sourceUrl": "https://developers.openai.com/api/docs/guides/structured-outputs",
+    "sourceVersion": "API guide",
+    "license": "project-original"
+  },
+  {
+    "id": "ai.model-selection",
+    "version": 1,
+    "family": "ai",
+    "title": "模型路由与成本质量",
+    "terms": ["模型路由", "模型选型", "model selection", "调用成本", "质量评估"],
+    "foundation": "比较两个模型时，为什么同一份任务集上要分别看质量与调用成本？",
+    "experience": "你真正做过的模型选型，哪项用户任务最影响最终决定？",
+    "extension": "如果你刚说的低成本模型在边界问题上常失败，路由器可以用什么判断切换？",
+    "scenario": "便宜模型平均得分较高，但绝大多数失败集中在版本冲突类任务，要怎样选择试用范围？",
+    "knowledge": "部署决策需要分场景看质量阈值、尾延迟和成本。可把高难或需核对问题转给更适合的模型再验证。",
+    "criteria": [
+      "给出固定数据和同一评价规则",
+      "检查总体指标下隐藏的关键子类",
+      "设定路由条件与可靠回退"
+    ],
+    "branches": [
+      {
+        "when": "只看平均评分",
+        "ask": "哪类失败可以在真实业务中产生更大影响？"
+      },
+      {
+        "when": "把全部任务无条件升到大模型",
+        "ask": "有没有能保留质量又控制预期成本的分流依据？"
+      }
+    ],
+    "pitfall": "模型名字和单次结果都不能作为可泛化的质量结论。",
+    "sourceTitle": "OpenAI API · Model Optimization",
+    "sourceUrl": "https://developers.openai.com/api/docs/guides/model-optimization",
+    "sourceVersion": "API guide",
+    "license": "project-original"
+  },
+  {
+    "id": "ai.failure-regression",
+    "version": 1,
+    "family": "ai",
+    "title": "失败样本与回归检查",
+    "terms": ["失败样本", "bad case", "评估集", "eval dataset", "回归评测"],
+    "foundation": "一条线上失败样本怎么变成能反复测的回归案例？",
+    "experience": "你纳入的失败案例里，哪项证据确定了期望行为？",
+    "extension": "如果你刚说的规则之后变了，原来案例应该修订还是另开版本？",
+    "scenario": "新版修好十条共性失败，但在既有问答引入新的错误，发布前应该怎么看这两组结果？",
+    "knowledge": "回归案例需要可重复的输入、稳定参考依据与清晰判据。复测时要同时看针对性改进和已有能力退化。",
+    "criteria": [
+      "保存完整必要条件和可追溯判据",
+      "分开错误修复与回归率",
+      "覆盖临界、正常与不可判定案例"
+    ],
+    "branches": [
+      {
+        "when": "只留下投诉的最终文本",
+        "ask": "还需要哪一种输入或中间结果，别人才能复现？"
+      },
+      {
+        "when": "用看过的失败样本判断所有新请求",
+        "ask": "怎样另找没有用于改动的案例复核？"
+      }
+    ],
+    "pitfall": "评估案例应留独立子集，不把用于调参的案例当作新数据表现。",
+    "sourceTitle": "OpenAI API · Evaluation Best Practices",
+    "sourceUrl": "https://developers.openai.com/api/docs/guides/evaluation-best-practices",
+    "sourceVersion": "API guide",
+    "license": "project-original"
+  },
+  {
+    "id": "frontend.event-loop",
+    "version": 1,
+    "family": "frontend",
+    "title": "事件循环和微任务",
+    "terms": ["事件循环", "event loop", "微任务", "microtask", "promise"],
+    "foundation": "一段同步代码结束后，为什么 Promise 回调可能在定时器回调之前执行？",
+    "experience": "你实际定位过的 UI 更新顺序，哪项日志证明了先后？",
+    "extension": "刚才的页面如果持续生成微任务，下一次渲染什么时候可能被拖住？",
+    "scenario": "点击处理器排了一个微任务和一个零延迟定时器，主线程旁边还有同步代码，哪一组先执行？",
+    "task": "同步打印A，queueMicrotask打印B，setTimeout(0)打印C，最后同步打印D，给出浏览器常规执行顺序。",
+    "knowledge": "当前任务的同步代码先结束，随后清空可执行的微任务，然后才有机会渲染和取后续任务。",
+    "criteria": ["按浏览器事件循环解释先后", "说明零延迟并不表示立即执行", "能用顺序或日志验证"],
+    "branches": [
+      {
+        "when": "认为零毫秒定时器立刻占有主线程",
+        "ask": "当前调用栈还有同步任务时能运行它吗？"
+      },
+      {
+        "when": "无论状态都认为立刻渲染",
+        "ask": "如果微任务不断排新微任务，会怎样？"
+      }
+    ],
+    "pitfall": "浏览器和不同运行时的调度细节不同，应明确题目执行环境。",
+    "sourceTitle": "MDN · Microtask Guide",
+    "sourceUrl": "https://developer.mozilla.org/en-US/docs/Web/API/HTML_DOM_API/Microtask_guide",
+    "sourceVersion": "MDN Web Docs",
+    "license": "project-original"
+  },
+  {
+    "id": "frontend.render-metrics",
+    "version": 1,
+    "family": "frontend",
+    "title": "页面性能指标与瓶颈",
+    "terms": ["首屏性能", "lcp", "inp", "web vitals", "交互延迟"],
+    "foundation": "LCP 和 INP 关注用户体验的哪个时段？",
+    "experience": "你做过的性能改动，拿什么确认是真实使用环境里变快？",
+    "extension": "如果你刚说的用户一半使用低端机，整体平均值还够判断优化有效吗？",
+    "scenario": "页面最大元素出现很快，但点击筛选经常要等半秒，哪个指标更能反映这个问题？",
+    "knowledge": "页面加载、交互响应和视觉稳定性是不同维度。真实用户数据可按设备、路由与分位数定位问题。",
+    "criteria": [
+      "说明加载与交互各对应什么表现",
+      "用分段观测指出可能瓶颈",
+      "给出可比设备和页面条件"
+    ],
+    "branches": [
+      {
+        "when": "把首屏快当成所有性能都好",
+        "ask": "点击慢的信息会体现在哪个指标里？"
+      },
+      {
+        "when": "只报所有用户平均值",
+        "ask": "同一路由低端设备的尾部体验如何单独看？"
+      }
+    ],
+    "pitfall": "实验室单次结果与真实用户分布不能直接等同。",
+    "sourceTitle": "Google web.dev · Web Vitals",
+    "sourceUrl": "https://web.dev/articles/vitals",
+    "sourceVersion": "Web Vitals reference",
+    "license": "project-original"
+  },
+  {
+    "id": "frontend.request-abort",
+    "version": 1,
+    "family": "frontend",
+    "title": "请求取消与陈旧响应",
+    "terms": ["abortcontroller", "请求取消", "陈旧响应", "并发搜索", "竞态请求"],
+    "foundation": "在自动补全中，取消请求和防止旧响应覆盖结果分别做什么？",
+    "experience": "你当时遇到的请求乱序是什么现象，哪条代码挡住旧结果？",
+    "extension": "如果你刚说的请求在取消之前已经完成，如何仍保证页面只渲染最近的输入？",
+    "scenario": "输入 ab 后再输入 abc，abc先返回，ab稍后才返回，页面应采用哪一个结果？",
+    "task": "为onSearch(term)写伪代码，采用递增序号，只显示最后一次调用的返回，上一请求报错也不能清掉新结果。",
+    "knowledge": "取消尝试减少不再需要的工作。响应获得时校验代次或输入快照，确保仅当前请求能改变界面。",
+    "criteria": [
+      "区分停止等待、底层取消与结果归属",
+      "给出陈旧成功和失败的处理",
+      "能说明加载状态的归属"
+    ],
+    "branches": [
+      {
+        "when": "用取消保证所有响应都不会到达",
+        "ask": "已经结束的请求仍进入处理器时会发生什么？"
+      },
+      {
+        "when": "只忽略陈旧成功，错误照显示",
+        "ask": "如何避免旧失败覆盖新内容？"
+      }
+    ],
+    "pitfall": "中止客户端请求不能证明服务端动作未执行。",
+    "sourceTitle": "MDN · AbortController",
+    "sourceUrl": "https://developer.mozilla.org/en-US/docs/Web/API/AbortController",
+    "sourceVersion": "MDN Web Docs",
+    "license": "project-original"
+  },
+  {
+    "id": "frontend.component-state",
+    "version": 1,
+    "family": "frontend",
+    "title": "React 组件状态与标识",
+    "terms": ["react状态", "组件状态", "react key", "列表重排", "状态重置"],
+    "foundation": "React 用什么识别一次渲染里的组件状态能否复用？",
+    "experience": "你做的列表里为什么选了那种 key，出过输入状态串行的问题吗？",
+    "extension": "假设你刚才说的列表新增头部插入和重排序，继续拿数组下标作 key 会出现什么？",
+    "scenario": "两个不同客户共用同一个编辑区域，切换客户时草稿应重置，怎样让 React 区分组件身份？",
+    "task": "列表原顺序[A,B]，A行输入值x，头部插入C并用下标作key。手推哪行可能复用x，再给正确key。",
+    "knowledge": "状态依附于树中匹配的组件位置、类型与键。用稳定业务标识给可重排列表维护实例身份。",
+    "criteria": ["说明位置、类型和 key 的作用", "能推演插入时键的对应", "区分保留和刻意重置需求"],
+    "branches": [
+      {
+        "when": "觉得 key 只影响性能",
+        "ask": "两行 key 对调后，原输入状态会跟着哪一个身份？"
+      },
+      {
+        "when": "用每次生成随机 key 修乱序",
+        "ask": "下一次普通编辑渲染会发生什么？"
+      }
+    ],
+    "pitfall": "没有稳定列表身份时，随机 key 会造成不必要的卸载和重建。",
+    "sourceTitle": "React · Preserving and Resetting State",
+    "sourceUrl": "https://react.dev/learn/preserving-and-resetting-state",
+    "sourceVersion": "React documentation",
+    "license": "project-original"
+  },
+  {
+    "id": "data.sql-grain",
+    "version": 1,
+    "family": "data",
+    "title": "事件粒度和分组去重",
+    "terms": ["数据粒度", "sql去重", "count distinct", "口径", "事件表"],
+    "foundation": "事件表上的 COUNT(*) 和 COUNT(DISTINCT 用户ID)在什么条件下相同？",
+    "experience": "你做过的指标口径怎样处理同一用户重复上报？",
+    "extension": "如果你刚说的指标从按天改成按周，按天去重人数还能直接相加吗？",
+    "scenario": "某用户同一天访问三次，第二天访问一次，计算每日独立访客和两天独立访客时应记录哪些值？",
+    "task": "表visits(user_id, day)只有两列，user_id非空。写SQL按day输出每天的独立用户数，同人同日重复只算一次。",
+    "knowledge": "先确定一行代表的事件、要计量的对象和分组周期，再在对应分组内聚合。跨时段的独立人数不能直接加总。",
+    "criteria": [
+      "区分行数与去重对象",
+      "确保去重发生在正确时间粒度内",
+      "说明缺失或重复时的计数边界"
+    ],
+    "branches": [
+      {
+        "when": "对所有时间统一去重再分组",
+        "ask": "同一个人周一和周二各出现一次，两天各要记几人？"
+      },
+      {
+        "when": "把每日人数直接相加称为周独立用户",
+        "ask": "如果两天全是同一批用户，结果会被放大多少？"
+      }
+    ],
+    "pitfall": "口径需明确时区和身份串联方式，此题只在给出的day字段下计算。",
+    "sourceTitle": "PostgreSQL · Aggregate Expressions",
+    "sourceUrl": "https://www.postgresql.org/docs/current/sql-expressions.html#SYNTAX-AGGREGATES",
+    "sourceVersion": "PostgreSQL current",
+    "license": "project-original"
+  },
+  {
+    "id": "data.sql-retention",
+    "version": 1,
+    "family": "data",
+    "title": "留存的用户队列与连接",
+    "terms": ["留存率", "cohort", "次日留存", "sql留存", "用户队列"],
+    "foundation": "次日留存的分母为什么要按首次出现的用户队列定义？",
+    "experience": "你做过的留存统计，遇到一天内重复活动时怎么计数？",
+    "extension": "如果你刚说的用户过两天才回访，次日和七天留存会分别发生什么？",
+    "scenario": "某日新增100人，次日回来20人，每人至少两条事件，次日留存的分子是多少？",
+    "task": "表daily(user_id,day DATE)含重复。用 PostgreSQL 求每个首日的用户数及次日回访人数，没回访也保留该首日。",
+    "knowledge": "先确定用户首日和活跃定义。每个新用户只在原队列计一次，再判断目标日有无后续事件。",
+    "criteria": ["用首日构成队列分母", "只对目标日匹配的用户计一次", "没有回访时保留队列"],
+    "branches": [
+      {
+        "when": "用内连接后统计分母",
+        "ask": "一个都没回来的日子仍会显示吗？"
+      },
+      {
+        "when": "把同一日所有事件当成不同用户",
+        "ask": "按用户标识在哪一步最好先去重？"
+      }
+    ],
+    "pitfall": "只看近一周数据容易把更早活跃的用户误认为新增。",
+    "sourceTitle": "PostgreSQL · Table Expressions and Joins",
+    "sourceUrl": "https://www.postgresql.org/docs/current/queries-table-expressions.html",
+    "sourceVersion": "PostgreSQL current",
+    "license": "project-original"
+  },
+  {
+    "id": "data.experiment-assignment",
+    "version": 1,
+    "family": "data",
+    "title": "实验分组与效果判断",
+    "terms": ["ab实验", "a/b test", "实验分流", "随机分组", "实验归因"],
+    "foundation": "为什么看整体流量前后变化不能替代随机分组的同期对照？",
+    "experience": "你负责的实验，分组单位和主要指标怎么定？",
+    "extension": "如果你刚说的新功能会在同团队成员之间传播，按个人随机分组会有什么麻烦？",
+    "scenario": "付费率略升，但只有一部分受试用户实际看到了新入口，怎么界定实验主效应？",
+    "knowledge": "随机分配让观察差异更可能归于实验处理，仍须核对分流、样本污染和主体单位。曝光后重新挑分母可能引入偏差。",
+    "criteria": [
+      "明确实验单位、分母和时间窗口",
+      "检查分流与互相影响",
+      "同时考虑业务意义和不确定性"
+    ],
+    "branches": [
+      {
+        "when": "把曝光者与未曝光者直接比",
+        "ask": "谁决定一个用户有没有被曝光，这个过程是否随机？"
+      },
+      {
+        "when": "只报告显著性",
+        "ask": "如果变化很小，对产品决策意味着什么？"
+      }
+    ],
+    "pitfall": "随机分配与表面流量均分不同，需检查实际分配和干扰。",
+    "sourceTitle": "NIST · Completely Randomized Designs",
+    "sourceUrl": "https://www.itl.nist.gov/div898/handbook/pri/section3/pri331.htm",
+    "sourceVersion": "Engineering Statistics Handbook",
+    "license": "project-original"
+  },
+  {
+    "id": "data.funnel-change",
+    "version": 1,
+    "family": "data",
+    "title": "漏斗异动与分群",
+    "terms": ["转化漏斗", "指标异动", "funnel conversion", "分群", "转化率分母"],
+    "foundation": "总转化率下降一定说明每个流量渠道变差了吗？",
+    "experience": "你实际查过的异动里，怎样区分数据口径和真实行为变化？",
+    "extension": "如果你刚说的渠道转化都没降，但低转化渠道占比升了，会怎么改你的结论？",
+    "scenario": "总下单率下降，渠道内下单率持平但流量占比改变，哪种机制解释整体变化？",
+    "knowledge": "总比率由每个子群比率及其分母权重共同决定。应先验证采集和口径，然后拆解组合变化和组内变化。",
+    "criteria": [
+      "写清总指标和分群权重关系",
+      "区分组内变化与流量组合变化",
+      "说明观测结果不足以直接归因"
+    ],
+    "branches": [
+      {
+        "when": "只看总体趋势",
+        "ask": "把两期固定成相同流量结构后还能看到同样趋势吗？"
+      },
+      {
+        "when": "挑一个最大渠道说明全部下降",
+        "ask": "该渠道的分母和其他渠道权重是否也变了？"
+      }
+    ],
+    "pitfall": "分群结果可用于定位但不能自动证明因果。",
+    "sourceTitle": "NIST · Weighted Mean",
+    "sourceUrl": "https://www.itl.nist.gov/div898/software/dataplot/refman2/ch2/weigmean.pdf",
+    "sourceVersion": "Dataplot reference",
+    "license": "project-original"
+  },
+  {
+    "id": "product.user-need",
+    "version": 1,
+    "family": "product",
+    "title": "用户目标与需求证据",
+    "terms": ["用户需求", "user needs", "用户研究", "访谈", "需求验证"],
+    "foundation": "把用户提的功能改写成可验证的用户目标时，应保留哪些信息？",
+    "experience": "你实际做的调研里，哪项证据改变了需求判断？",
+    "extension": "如果你刚说的用户主要来自重度用户群，换成新用户还值得做同一功能吗？",
+    "scenario": "用户要求一键重排工作台，大家实际遇到的是搜不到常用入口，下一步验证什么？",
+    "knowledge": "用户需求描述目标、发生情境和障碍。功能请求是方案线索，可结合观察、行为记录和访谈验证。",
+    "criteria": [
+      "表达清楚目标用户、情境与障碍",
+      "指出能区分多个解释的证据",
+      "能说明验证结果如何改变方案"
+    ],
+    "branches": [
+      {
+        "when": "直接采用用户给的功能名",
+        "ask": "用户为什么提出它，原来的工作目标是什么？"
+      },
+      {
+        "when": "从少数高频用户推到全量",
+        "ask": "对当前假设最有可能提供反例的是哪类用户？"
+      }
+    ],
+    "pitfall": "自述偏好不能单独证明工具对实际行为有效。",
+    "sourceTitle": "GOV.UK Service Manual · Start by Learning User Needs",
+    "sourceUrl": "https://www.gov.uk/service-manual/user-research/start-by-learning-user-needs",
+    "sourceVersion": "Service Manual",
+    "license": "project-original"
+  },
+  {
+    "id": "product.success-criteria",
+    "version": 1,
+    "family": "product",
+    "title": "产品目标与验证指标",
+    "terms": ["成功指标", "产品指标", "验收指标", "success metrics", "产品成效"],
+    "foundation": "产品成功指标和监控保护指标有什么不同？",
+    "experience": "你做的那次上线用哪些信号判断用户问题缓解了？",
+    "extension": "如果你刚看重的完成率上升，但错误率也上升，怎么描述这次结果？",
+    "scenario": "搜索改版的目标是让用户更快找到结果，只看搜索次数能否证明达到目标？",
+    "knowledge": "先明确用户结果和可观测代理，同时保留关键质量保护指标。衡量时重视基线、样本以及指标的可能误读。",
+    "criteria": ["定义用户目标与可验证结果", "说明指标计算和基准", "对冲可能背离用户体验的激励"],
+    "branches": [
+      {
+        "when": "只报流量和事件次数",
+        "ask": "哪些情况下使用次数变多反而表示用户没找到？"
+      },
+      {
+        "when": "只挑有改善的指标",
+        "ask": "有什么信号应该触发暂停或重新检查？"
+      }
+    ],
+    "pitfall": "计数好转不等于目标实现，需对照真实任务表现。",
+    "sourceTitle": "GOV.UK Service Manual · Measuring Service Success",
+    "sourceUrl": "https://www.gov.uk/service-manual/measuring-success/measuring-the-success-of-your-service",
+    "sourceVersion": "Service Manual",
+    "license": "project-original"
+  },
+  {
+    "id": "product.feature-priority",
+    "version": 1,
+    "family": "product",
+    "title": "有限资源下的功能取舍",
+    "terms": ["优先级", "需求取舍", "mvp", "产品排序", "feature prioritization"],
+    "foundation": "两个都带来价值的需求，什么信息能帮助你决定先做哪个？",
+    "experience": "你实际砍掉过哪个需求，取舍依据是什么？",
+    "extension": "如果你刚提到工作量较小的需求只有少数但关键用户需要，排序会怎么变？",
+    "scenario": "团队只够做一个功能，A会提高低频的复杂流程效率，B会降低高频任务失败。你先补什么依据决定顺序？",
+    "knowledge": "先约束目标、受影响人群、预期价值、资源和风险。估计不足时，可以先找最低成本的验证办法。",
+    "criteria": ["提出明确取舍目标", "比较受益、成本和风险", "指出能改变排序的关键证据"],
+    "branches": [
+      {
+        "when": "直接按人多的方案优先",
+        "ask": "少数用户的任务失败代价会影响排序吗？"
+      },
+      {
+        "when": "定一个分数就做不可逆决策",
+        "ask": "最影响分值但把握最小的假设是什么？"
+      }
+    ],
+    "pitfall": "优先级是特定目标与资源约束下的判断，不能靠通用打分万能排序。",
+    "sourceTitle": "Atlassian Team Playbook · Prioritization Matrix",
+    "sourceUrl": "https://www.atlassian.com/team-playbook/plays/prioritization-matrix",
+    "sourceVersion": "Team Playbook",
+    "license": "project-original"
+  },
+  {
+    "id": "product.prototype-test",
+    "version": 1,
+    "family": "product",
+    "title": "原型验证与任务设计",
+    "terms": ["原型测试", "产品验证", "可用性测试", "prototype testing", "usability testing"],
+    "foundation": "原型上的任务提示为什么不应该直接说功能按钮的名字？",
+    "experience": "你负责的那次原型测试发现哪一处理解偏差？",
+    "extension": "如果你刚说的测试对象之前用过原型，怎样验证第一次接触的体验？",
+    "scenario": "为了区分用户没找到筛选入口和没理解筛选选项，你会设计一个什么测试任务？",
+    "knowledge": "围绕实际任务设定目标，与用户操作过程和结果对照。避免提示具体路径，记录犹豫、绕路和失败。",
+    "criteria": ["任务描述保留用户目标", "观察到可区分两种原因的行为", "说明招募和已有熟悉度限制"],
+    "branches": [
+      {
+        "when": "提问时直接提示入口所在",
+        "ask": "如果用户原本找不到，你还会观察到这个问题吗？"
+      },
+      {
+        "when": "只问是否喜欢界面",
+        "ask": "从哪个具体动作能确认用户独立完成任务？"
+      }
+    ],
+    "pitfall": "可用性测试讨论可观察行为，避免用喜欢程度代替任务结果。",
+    "sourceTitle": "GOV.UK Service Manual · Using Moderated Usability Testing",
+    "sourceUrl": "https://www.gov.uk/service-manual/user-research/using-moderated-usability-testing",
+    "sourceVersion": "Service Manual",
+    "license": "project-original"
+  },
+  {
+    "id": "operations.channel-attribution",
+    "version": 1,
+    "family": "operations",
+    "title": "渠道效果和归因窗口",
+    "terms": ["营销归因", "转化跟踪", "归因窗口", "attribution", "渠道运营"],
+    "foundation": "同一个用户从两个渠道触达，为什么各渠道报告的转化不能直接相加？",
+    "experience": "你当时怎样确定一笔转化属于哪次触达？",
+    "extension": "如果你刚说的窗口从一天改成七天，报表变化可以直接说明渠道变好吗？",
+    "scenario": "两个投放平台各报五十单，订单系统只有八十单，先核对什么造成差异？",
+    "knowledge": "营销归因按触达、来源和窗口分配观察到的转化。平台定义不同或同一用户多端重复归因会使整体计数失真。",
+    "criteria": ["明确归因窗口和转化事件", "说明跨平台重复与去重口径", "区分平台归因与新增效果"],
+    "branches": [
+      {
+        "when": "直接加总各平台转化",
+        "ask": "有没有同一订单同时被两个系统记上的可能？"
+      },
+      {
+        "when": "认为归因数变多就是活动更好",
+        "ask": "规则变化前后还在量同一件事吗？"
+      }
+    ],
+    "pitfall": "归因规则回答“记给谁”，不能单靠归因证明因果增量。",
+    "sourceTitle": "Google Analytics Help · Attribution Settings",
+    "sourceUrl": "https://support.google.com/analytics/answer/10597962",
+    "sourceVersion": "Google Analytics Help",
+    "license": "project-original"
+  },
+  {
+    "id": "operations.audience-segment",
+    "version": 1,
+    "family": "operations",
+    "title": "运营人群选择与触达",
+    "terms": ["用户分层", "运营人群", "受众细分", "audience segment", "定向触达"],
+    "foundation": "做触达时，为什么必须同时定义纳入和排除人群？",
+    "experience": "你做过的人群筛选里，哪项行为信号真正区分了用户？",
+    "extension": "如果你刚选的人群近期已收到三次同类提醒，继续触达的收益会变吗？",
+    "scenario": "活动提醒想找加购未支付的人，但领取过优惠的部分人已支付。人群规则先补哪个排除条件？",
+    "knowledge": "可触达人群应有具体的行为窗口、选择依据、排除规则与限制。规则要与目标以及可测结果对应。",
+    "criteria": ["说明选择信号和时间窗口", "针对目标添加合理排除", "关注打扰与转化的平衡"],
+    "branches": [
+      {
+        "when": "只按历史浏览次数选人",
+        "ask": "近期已经完成目标的人为何可能需要排除？"
+      },
+      {
+        "when": "把提醒次数设成全量一致",
+        "ask": "已有多次触达的用户还适合用相同节奏吗？"
+      }
+    ],
+    "pitfall": "历史行为可以帮助定位人群，不能保证该人群有同一意图。",
+    "sourceTitle": "Google Analytics Help · Create and Manage Audiences",
+    "sourceUrl": "https://support.google.com/analytics/answer/9267572",
+    "sourceVersion": "Google Analytics Help",
+    "license": "project-original"
+  },
+  {
+    "id": "operations.conversion-impact",
+    "version": 1,
+    "family": "operations",
+    "title": "活动评估与自然增长",
+    "terms": ["活动复盘", "活动效果", "转化提升", "conversion lift", "增量转化"],
+    "foundation": "活动期间销量上涨和活动带来的增量分别怎么解释？",
+    "experience": "你负责的活动用什么排除了同时发生的流量变化？",
+    "extension": "如果你刚说的对照商品同样参加站内大促，还能做原来的比较吗？",
+    "scenario": "活动实施当日恰好首页加推，销量上升，要补哪类信息估计活动独立影响？",
+    "knowledge": "转化增量依赖可比较的未干预结果，优先用合适的随机或保留对照，核对其他促销、流量与人群变化。",
+    "criteria": ["区分观测提升和因果增量", "指出潜在共同影响与合适对照", "解释估计限制"],
+    "branches": [
+      {
+        "when": "直接用活动前一天对比",
+        "ask": "共同的流量变化能造成多大的虚假提升？"
+      },
+      {
+        "when": "只以领取优惠人数估计效果",
+        "ask": "其中哪些人原本就会购买，怎样估计？"
+      }
+    ],
+    "pitfall": "只报活动前后比率不足以排除季节和渠道变化。",
+    "sourceTitle": "Google Ads Help · Conversion Lift",
+    "sourceUrl": "https://support.google.com/google-ads/answer/12003020",
+    "sourceVersion": "Google Ads Help",
+    "license": "project-original"
+  },
+  {
+    "id": "operations.content-result",
+    "version": 1,
+    "family": "operations",
+    "title": "内容运营成效与指标",
+    "terms": ["内容运营", "内容成效", "内容目标", "engagement metrics", "内容数据"],
+    "foundation": "一篇内容的曝光、点击和后续动作，应按什么目标区分成效？",
+    "experience": "你亲自做的一次选题，哪项观察改变了下一次投放方式？",
+    "extension": "假设你刚说的点击高但完成目标的人变少，怎么决定要不要沿用这个标题？",
+    "scenario": "活动入口文章阅读量创新高，但完成预约率下降，先拆哪个过程检查？",
+    "knowledge": "内容指标按触达、互动和目标行为分层。应统一来源、去重和时间窗口，验证内容有没有推动实际目标。",
+    "criteria": [
+      "明确内容目标和漏斗各步分母",
+      "能判断波动来自哪段而非用单数指标定性",
+      "讨论目标用户与渠道质量"
+    ],
+    "branches": [
+      {
+        "when": "把爆款阅读量直接当成交付",
+        "ask": "从阅读到预约，哪段行为能证实带来价值？"
+      },
+      {
+        "when": "根据点击率断言选题更好",
+        "ask": "如果标题承诺和正文不一致，你还想看哪个指标？"
+      }
+    ],
+    "pitfall": "点击、互动和转化度量的是不同阶段，不能用同一个数代替。",
+    "sourceTitle": "GOV.UK Service Manual · Measuring Service Success",
+    "sourceUrl": "https://www.gov.uk/service-manual/measuring-success/measuring-the-success-of-your-service",
+    "sourceVersion": "Service Manual",
+    "license": "project-original"
+  },
+  {
+    "id": "sre.tail-observability",
+    "version": 1,
+    "family": "sre",
+    "title": "尾延迟和告警依据",
+    "terms": ["尾延迟", "p99", "p95", "监控告警", "red metrics"],
+    "foundation": "平均延迟下降但少数用户仍很慢，应该怎样衡量影响？",
+    "experience": "你设计的告警采用哪项指标，为什么它能反映用户受到影响？",
+    "extension": "如果你刚说的访问流量每小时只几十次，原来的P99告警还稳定吗？",
+    "scenario": "一个服务的平时平均延迟不变，投诉却集中在某条低量接口。监控先从哪个范围看？",
+    "task": "记录中98次请求耗时10毫秒，两次耗时1秒。给出均值，并说明用哪项尾部统计看见慢请求。",
+    "knowledge": "用比例、分位数或桶计数表达延迟分布。低流量、聚合范围和错误请求都会改变对统计指标的解读。",
+    "criteria": ["区分均值和分布", "限定观察时段、接口和用户范围", "结合流量与分位数稳定性"],
+    "branches": [
+      {
+        "when": "只看整体平均值",
+        "ask": "少数慢请求占很小比例时，平均值会怎么表现？"
+      },
+      {
+        "when": "比较两个实例分位数的平均值",
+        "ask": "怎样合并后还能正确表达全部请求的分布？"
+      }
+    ],
+    "pitfall": "分位数定义和计算方式因系统而异，不能直接对多个分位数取均值。",
+    "sourceTitle": "Google SRE Book · Monitoring Distributed Systems",
+    "sourceUrl": "https://sre.google/sre-book/monitoring-distributed-systems/",
+    "sourceVersion": "SRE Book",
+    "license": "project-original"
+  },
+  {
+    "id": "sre.rolling-update",
+    "version": 1,
+    "family": "sre",
+    "title": "滚动发布与可用性",
+    "terms": ["滚动发布", "rolling update", "readiness probe", "kubernetes deployment", "版本回滚"],
+    "foundation": "滚动发布中，容器已经启动为什么还不能直接说明流量可以过去？",
+    "experience": "你做过的发布检查，用了哪条探针或业务信号决定送流量？",
+    "extension": "如果你刚说的实例先就绪但实际依赖冷启动很慢，现有探针还能保护用户吗？",
+    "scenario": "应用刚启动就返回探针成功，但访问数据库时连接还没建立，发布时要改变哪项判定？",
+    "task": "Deployment有3副本，maxUnavailable=0且maxSurge=1。一个新实例一直不Ready时，手推可用旧副本和总副本。",
+    "knowledge": "就绪检查控制实例是否接流量。滚动发布用并行新增数和不可用数上限保护可用副本，并受探针质量影响。",
+    "criteria": [
+      "区分运行、可接流量与健康恢复",
+      "正确解释发布参数决定的边界",
+      "指出就绪检查应覆盖的必要依赖"
+    ],
+    "branches": [
+      {
+        "when": "将进程存在直接当成可用",
+        "ask": "连接依赖未准备好时，哪个信号应当保持未就绪？"
+      },
+      {
+        "when": "只看副本数量宣布发布成功",
+        "ask": "相同副本数下用户仍可能遇到什么错误？"
+      }
+    ],
+    "pitfall": "存活检查和就绪检查用途不同，错误配置可能使慢启动反复失败。",
+    "sourceTitle": "Kubernetes · Deployments",
+    "sourceUrl": "https://kubernetes.io/docs/concepts/workloads/controllers/deployment/",
+    "sourceVersion": "Kubernetes documentation",
+    "license": "project-original"
+  },
+  {
+    "id": "sre.cpu-pressure",
+    "version": 1,
+    "family": "sre",
+    "title": "Linux 负载与资源等待",
+    "terms": ["linux load", "load average", "CPU利用率", "io等待", "cpu pressure"],
+    "foundation": "系统负载高为什么可能同时伴随很低的 CPU 使用率？",
+    "experience": "你实际排查的机器慢在哪个资源，哪条记录支持这个判断？",
+    "extension": "如果你刚说的进程空闲但请求堆积，换成磁盘响应变慢后要看什么指标？",
+    "scenario": "Linux 机器CPU不忙但负载和请求耗时同时升高，假设是任务在等磁盘，应再看什么证据？",
+    "knowledge": "Linux负载平均值不只关注正占CPU的任务，也含部分不可中断等待。需分别观察运行队列、I/O和阻塞进程。",
+    "criteria": [
+      "区分CPU百分比和负载队列",
+      "给出能验证阻塞而非只凭观察推断的信号",
+      "联系请求表现与资源侧证据"
+    ],
+    "branches": [
+      {
+        "when": "看到高负载就认定CPU已满",
+        "ask": "有多少任务在等CPU，有多少在不可中断等待？"
+      },
+      {
+        "when": "只说看一条总指标",
+        "ask": "怎样找到受阻塞的进程或对应设备？"
+      }
+    ],
+    "pitfall": "不同机器核心数有别，需用核心规模正确理解运行队列。",
+    "sourceTitle": "Linux man-pages · proc_loadavg",
+    "sourceUrl": "https://man7.org/linux/man-pages/man5/proc_loadavg.5.html",
+    "sourceVersion": "Linux man-pages",
+    "license": "project-original"
+  },
+  {
+    "id": "sre.storage-persistence",
+    "version": 1,
+    "family": "sre",
+    "title": "容器存储与恢复验证",
+    "terms": ["容器存储", "docker volume", "持久卷", "container storage", "数据恢复"],
+    "foundation": "容器可写层和独立卷的生命周期有什么差别？",
+    "experience": "你自己做的备份恢复，实际验证了哪个数据集和哪个时间点？",
+    "extension": "假设你刚说的卷改成网络存储，恢复怎么验证是否保留应用需要的一致性？",
+    "scenario": "容器删除后重建，镜像还在但原目录不见了，哪项配置能让数据跟容器生命周期解耦？",
+    "knowledge": "应用数据应在适合的持久化边界存放。独立卷不等于备份，恢复还要验证版本、数据完整度和应用一致性。",
+    "criteria": [
+      "说清容器写层和卷生命周期",
+      "指出恢复结果可复现的验证方式",
+      "区分成功挂载和业务可以读写"
+    ],
+    "branches": [
+      {
+        "when": "说保留镜像就保留应用数据",
+        "ask": "应用运行期间写入的文件位于哪个持久化位置？"
+      },
+      {
+        "when": "说卷存在就不用做恢复演练",
+        "ask": "误删了卷内数据时，现有方案还有什么证据能恢复？"
+      }
+    ],
+    "pitfall": "卷可能被显式清除或损坏，仍需独立备份与恢复检查。",
+    "sourceTitle": "Docker · Volumes",
+    "sourceUrl": "https://docs.docker.com/engine/storage/volumes/",
+    "sourceVersion": "Docker Engine documentation",
+    "license": "project-original"
+  }
+]

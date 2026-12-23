@@ -68,6 +68,7 @@ function pool({ snapshot, sections, projectId }: Active) {
           duty: t.duty,
           title: t.title,
           exercise: t.exercise,
+          format: t.format,
           criteria: t.criteria,
           angleId: t.expansion?.angleId,
         },
@@ -214,6 +215,7 @@ export function createPracticeGrowthHandler(generate?: typeof generateStructured
         Math.min(6, amount - start),
         batch + start,
         area,
+        current.sections.items.map((s) => s.jdQuote).join(' '),
       );
       if (!targets.length) break;
       const result = await growPractice(
@@ -225,10 +227,11 @@ export function createPracticeGrowthHandler(generate?: typeof generateStructured
         generate,
       );
       if (!result?.approved.length) break;
-      for (const { target, topic, difference } of result.approved) {
+      for (const { target, topic, publicCard, difference } of result.approved) {
         const practiceId = (plan.bank ?? 'open') + '.practice.r' + randomUUID().replaceAll('-', '');
         const candidate = {
           ...topic,
+          ...(publicCard && { publicCard }),
           practiceId,
           catalogSkill: null,
           readyCall: callRef(result.generated),

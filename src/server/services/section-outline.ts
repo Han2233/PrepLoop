@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { inferFormat } from '../domain/interview-depth';
 import { draftOutline, outlineSchema, type SectionSpec } from '../agents/planner/sections';
 import { matchIntake } from '../agents/planner/intake-match';
 import type { IntakePlan } from '../agents/planner/intake';
@@ -136,6 +137,7 @@ export async function planSections(
       topics: topics.map((t) => ({
         ...t,
         catalogSkill: matched?.plan.areas[i]?.topics[0]?.catalogSkill ?? null,
+        format: t.format ?? inferFormat(t.exercise),
         readyCall: locked.call,
         practiceId: (bank?.roleId ?? 'open') + '.practice.r' + job.id.replaceAll('-', '') + 't1',
       })),

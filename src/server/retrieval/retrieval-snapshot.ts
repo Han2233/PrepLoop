@@ -15,16 +15,22 @@ export type RetrievalQuery = z.input<typeof retrievalQuerySchema>;
 
 const hitSchema = cardMetadataSchema
   .pick({ title: true, sourceTitle: true, sourceUrl: true, sourceVersion: true, retrievedAt: true })
+  .partial({ retrievedAt: true })
   .extend({
     cardId: cardIdSchema,
     cardVersion: text,
     passageId: z.string().regex(/^card\.[^#]+#p[1-9]\d*$/),
     text: z.string().min(1),
     score: z.number().positive(),
+    pinned: z.literal(true).optional(),
   })
   .refine((hit) => hit.passageId.startsWith(hit.cardId + '#p'), {
     path: ['passageId'],
     message: '段落编号与卡片 ID 不一致',
+  })
+  .refine((hit) => hit.pinned || hit.retrievedAt !== undefined, {
+    path: ['retrievedAt'],
+    message: '普通检索段落须保留原资料的查阅日期',
   });
 export type RetrievalHit = z.output<typeof hitSchema>;
 

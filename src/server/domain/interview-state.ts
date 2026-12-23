@@ -1,3 +1,5 @@
+import { exerciseFormat } from '../../lib/exercise-format';
+import { publicCardSchema } from './public-card';
 import type { ClosingExchange } from '../../lib/interview-closing';
 import type { SupplementSource } from '../../lib/fact-supplement';
 import { z } from 'zod';
@@ -26,8 +28,15 @@ const topicSchema = z.strictObject({
     ])
     .optional(),
   contextSkillId: z.string().optional(),
+  materialQuestion: z
+    .strictObject({ itemId: z.uuid(), text: z.string().min(1).max(900) })
+    .optional(),
   practice: z
     .strictObject({
+      format: exerciseFormat.optional(),
+      taskBrief: z.string().trim().min(1).max(600).optional(),
+      publicCard: publicCardSchema.optional(),
+      allowHandoff: z.literal(true).optional(),
       approach: z.enum([
         'baseline',
         'clarify_foundation',
@@ -85,6 +94,7 @@ export interface InterviewState {
   closingLease?: { id: string; expiresAt: number };
   status: InterviewStatus;
   guidedPractice?: true;
+  materialInterview?: { materialId: string };
   session?: SessionOptions;
   retake?: {
     supplements?: SupplementSource[];
@@ -134,6 +144,7 @@ type InterviewEvent =
   | { type: 'recover_main'; draft: MainQuestion; reason: NonNullable<InterviewTurn['recovery']> }
   | { type: 'skip_invalid_probe' }
   | { type: 'present_main'; draft: MainQuestion; call: InterviewCall }
+  | { type: 'present_material'; targetCriterionIds: string[] }
   | { type: 'answer'; text: string; answeredAt?: string; answerAudioId?: string }
   | { type: 'decision'; proposal: InterviewDecision; call: InterviewCall };
 
@@ -155,7 +166,12 @@ export function shouldSkipProbe(state: InterviewState) {
   const remainingMain = state.plan.length - state.mainIndex - 1;
   return (
     state.followUpIndex >= state.maxFollowUps ||
-    remainingTime(state) < (1 + remainingMain * 3) * minuteMs
+    remainingTime(state) <
+      (1 +
+        remainingMain * 3 +
+        state.plan.slice(state.mainIndex + 1).filter((t) => t.practice?.format === 'task').length *
+          5) *
+        minuteMs
   );
 }
 
@@ -170,12 +186,23 @@ export function advanceInterview(state: InterviewState, event: InterviewEvent): 
       if (state.status === 'completed' || state.status === 'abandoned') return state;
       return { ...state, status: 'abandoned' };
     case 'recover_main':
+    case 'present_material':
     case 'present_main':
     case 'present_follow_up': {
       if (state.status !== 'asking') break;
       let draft: MainQuestion;
       let call: InterviewCall | null;
-      if (event.type === 'recover_main') {
+      if (event.type === 'present_material') {
+        const source = state.plan[state.mainIndex]?.materialQuestion;
+        if (!state.materialInterview || state.followUpIndex || !source) break;
+        draft = {
+          question: source.text,
+          basis: null,
+          questionTemplateId: null,
+          targetCriterionIds: event.targetCriterionIds,
+        };
+        call = null;
+      } else if (event.type === 'recover_main') {
         if (
           !state.session ||
           state.followUpIndex ||
@@ -183,7 +210,9 @@ export function advanceInterview(state: InterviewState, event: InterviewEvent): 
           event.draft.basis ||
           event.draft.questionTemplateId ||
           event.draft.targetCriterionIds.length ||
-          event.draft.material
+          (event.draft.material &&
+            (state.plan[state.mainIndex]?.practice?.format !== 'task' ||
+              state.plan[state.mainIndex]?.practice?.taskBrief !== event.draft.material))
         )
           break;
         draft = event.draft;

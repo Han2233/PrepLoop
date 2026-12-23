@@ -9,7 +9,7 @@ const roleSignals = [
   /\b(?:front[ -]?end|back[ -]?end|full[ -]?stack|android|ios|sre|devops|mlops|saas|ux|ui|sdet|llm|data (?:analyst|scientist|engineer)|product (?:manager|owner|designer)|site reliability|platform engineer|cloud engineer|machine learning|software (?:engineer|developer|tester)|game developer)\b/u,
 ];
 const outsideRole =
-  /烘焙师|咖啡师|配音导演|酒店前台|门店(?:店长|运营|主管|经理)|幼[儿稚]园|教师|护士|兽医|厨师|餐厅经理|采购专员|仓库管理员|会务主管|建筑设计师|室内设计师|服装设计师|财务会计|会计师|会计岗|财务专员|互联网公司(?:的)?(?:hr|人事|财务|行政|保安|前台)|行政(?:助理|专员|经理|主管)|人力资源(?:专员|经理)|招聘专员|\b(?:barista|chef|coffee roaster|accountant|nurse|teacher|receptionist)\b/u;
+  /烘焙师|咖啡师|配音导演|酒店前台|门店(?:店长|运营|主管|经理)|幼[儿稚]园|教师|护士|兽医|厨师|餐厅经理|采购专员|仓库管理员|会务主管|建筑设计师|室内设计师|服装设计师|财务会计|^会计$|会计师|会计岗|财务专员|互联网公司(?:的)?(?:hr|人事|财务|行政|保安|前台)|行政(?:助理|专员|经理|主管)|人力资源(?:专员|经理)|招聘专员|\b(?:barista|chef|coffee roaster|accountant|nurse|teacher|receptionist)\b/u;
 
 export function internetRole(text: string): RoleSignal {
   const heading = text

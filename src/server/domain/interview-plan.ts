@@ -1,3 +1,5 @@
+import type { ExerciseFormat } from '../../lib/exercise-format';
+import type { PublicCard } from './public-card';
 import type { SessionOptions } from '../../lib/interview-session';
 import type { InterviewSettings } from '../../lib/interviews';
 import type { PrepItem } from '../../lib/prep-checklist';
@@ -20,6 +22,11 @@ type JobSpan = Pick<PrepItem['evidence'][number], 'charStart' | 'charEnd'>;
 
 export type RouteItem = Pick<PrepItem, 'skillId' | 'skillTitle' | 'priority'> & {
   routeExercise?: string;
+  format?: ExerciseFormat;
+  taskBrief?: string;
+  publicCard?: PublicCard;
+  allowHandoff?: boolean;
+  incidental?: boolean;
   personal?: boolean;
   duty?: string;
   core?: boolean;
@@ -29,7 +36,8 @@ export type RouteItem = Pick<PrepItem, 'skillId' | 'skillTitle' | 'priority'> & 
 type Skill = RoleConfig['skills'][number]['topics'][number];
 
 export function practiceTopic(
-  skill: Pick<Skill, 'skillId' | 'title'> & { routeExercise?: string },
+  skill: Pick<Skill, 'skillId' | 'title'> &
+    Pick<RouteItem, 'routeExercise' | 'format' | 'publicCard' | 'allowHandoff' | 'taskBrief'>,
   record?: InterviewPracticeRecord,
   personal = false,
 ): InterviewTopic {
@@ -50,6 +58,10 @@ export function practiceTopic(
     practice: {
       approach,
       recentQuestions: [...new Set(record?.questions)].slice(0, 5),
+      ...(skill.format && { format: skill.format }),
+      ...(skill.taskBrief && { taskBrief: skill.taskBrief }),
+      ...(skill.publicCard && { publicCard: skill.publicCard }),
+      ...(skill.allowHandoff && { allowHandoff: true as const }),
       ...(skill.routeExercise && { routeExercise: skill.routeExercise }),
       ...(personal && { personalSkillId: skill.skillId }),
     },
@@ -135,6 +147,8 @@ export function planInterviewTopics(
       })),
   );
   let pool = routeOnly ? candidates.filter(({ planned }) => planned) : candidates;
+  const professional = session?.round === 'professional' || session?.round === 'combined';
+  if (professional) pool = pool.filter((c) => !c.planned?.incidental);
   if (session?.minutes === 15) {
     const areas = [...new Set(pool.map((c) => c.area))].map((area) => {
       const items = pool.filter((c) => c.area === area);
@@ -193,6 +207,24 @@ export function planInterviewTopics(
       count >= 3 &&
       plan.length === count - 1 &&
       !plan.some((t) => t.practice?.personalSkillId);
+    // Work from the actual pool. Never turn an unrelated task into a coding
+    // question, or an ungrounded scenario into an assertion about a résumé.
+    const typed = professional && ranked.some((c) => c.planned?.format);
+    const n = plan.length;
+    const used = (format: ExerciseFormat) =>
+      plan.filter((t) => t.practice?.format === format).length;
+    const taskDue = count >= 6 && n >= Math.floor(count * 0.65) && !used('task');
+    function preference(item: (typeof ranked)[number]) {
+      const t = item.planned;
+      if (!typed || intent === 'review' || t?.personal) return 0;
+      if (!t?.format) return 7;
+      if (t.format === 'task') return taskDue ? -4 : 8;
+      if (!n && t.format === 'experience' && t.resumeLinked) return -3;
+      if (t.format === 'experience' && !t.resumeLinked) return 3;
+      // Prefer an underrepresented mode. Foundation is available without a project.
+      const target = t.format === 'foundation' ? 0.43 : t.format === 'experience' ? 0.34 : 0.23;
+      return used(t.format) - target * (n + 1);
+    }
     function rank(item: (typeof ranked)[number]) {
       if (!session) return 0;
       const { planned, record } = item;
@@ -234,6 +266,13 @@ export function planInterviewTopics(
       const offset = (index: number) =>
         (index + remaining.length - (seed % remaining.length)) % remaining.length;
       return (
+        (typed && intent !== 'review'
+          ? rank(a) < 0 || rank(b) < 0
+            ? rank(a) - rank(b)
+            : Number(a.planned?.core === false) - Number(b.planned?.core === false) ||
+              Number(!!a.record?.sessions) - Number(!!b.record?.sessions) ||
+              preference(a) - preference(b)
+          : 0) ||
         rank(a) - rank(b) ||
         dutyCoverage ||
         dutyFrequency ||
@@ -259,6 +298,7 @@ export function planInterviewTopics(
     if (duty) dutyCount.set(duty, (dutyCount.get(duty) ?? 0) + 1);
     const topic = practiceTopic(
       {
+        ...((professional || !session) && pick.planned),
         ...pick.skill,
         title: pick.planned?.skillTitle ?? pick.skill.title,
         routeExercise: pick.planned?.routeExercise,

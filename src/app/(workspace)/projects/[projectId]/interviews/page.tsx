@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { beginSession } from '@/app/(workspace)/interviews/actions';
 import { notFound } from 'next/navigation';
 import { revalidatePath } from 'next/cache';
-import { AudioLines, Mic, Play } from 'lucide-react';
+import { AudioLines, FileText, Mic, Play } from 'lucide-react';
 import { RefreshWhilePending } from '@/components/common/refresh-while-pending';
 import { PageHeader } from '@/components/common/page-header';
 import { InterviewSettingsForm } from '@/components/interviews/settings-form';
@@ -163,23 +163,38 @@ export default async function ProjectInterviewsPage({
             />
           </div>
         </Card>
-        <Card className="grid gap-3">
-          <h2 className="text-title flex items-center gap-2 font-semibold">
-            <AudioLines aria-hidden className="text-primary-soft-foreground size-5" />
-            导入面试录音
-          </h2>
-          <p className="text-meta text-muted-foreground">上传已有录音，校对转写后生成复盘。</p>
-          <div className="flex flex-wrap gap-2">
-            {!planning && !refresh && (
-              <Button asChild variant="soft">
-                <Link href={recordingPath(projectId, 'new')}>上传录音</Link>
+        <div className="grid gap-4">
+          {!planning && !refresh && !archivedScope && (
+            <Card className="grid gap-2">
+              <h2 className="text-title flex items-center gap-2 font-semibold">
+                <FileText aria-hidden className="text-primary-soft-foreground size-5" />
+                用面经模拟
+              </h2>
+              <Button asChild variant="soft" className="w-fit">
+                <Link href={'/projects/' + projectId + '/interviews/material'}>上传面经</Link>
               </Button>
-            )}
-            <Button asChild variant="ghost">
-              <Link href={'/projects/' + projectId + '/history?kind=recordings'}>查看录音记录</Link>
-            </Button>
-          </div>
-        </Card>
+            </Card>
+          )}
+          <Card className="grid gap-3">
+            <h2 className="text-title flex items-center gap-2 font-semibold">
+              <AudioLines aria-hidden className="text-primary-soft-foreground size-5" />
+              导入面试录音
+            </h2>
+            <p className="text-meta text-muted-foreground">上传已有录音，校对转写后生成复盘。</p>
+            <div className="flex flex-wrap gap-2">
+              {!planning && !refresh && (
+                <Button asChild variant="soft">
+                  <Link href={recordingPath(projectId, 'new')}>上传录音</Link>
+                </Button>
+              )}
+              <Button asChild variant="ghost">
+                <Link href={'/projects/' + projectId + '/history?kind=recordings'}>
+                  查看录音记录
+                </Link>
+              </Button>
+            </div>
+          </Card>
+        </div>
       </div>
     </div>
   );

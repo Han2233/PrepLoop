@@ -1,3 +1,5 @@
+import { exerciseFormat } from '../../../lib/exercise-format';
+import { publicCardSchema } from '../../domain/public-card';
 import { z } from 'zod';
 import { generateStructured } from '../../ai';
 import type { CallContext } from '../../ai/call-record';
@@ -30,6 +32,8 @@ export const intakePlanSchema = intakeDraftSchema.extend({
             catalogSkill: z.string().nullable(),
             practiceId: z.string().min(1).optional(),
             knowledge: sentence.optional(),
+            format: exerciseFormat.optional(),
+            publicCard: publicCardSchema.optional(),
             expansion: z
               .strictObject({
                 batch: z.int().positive(),

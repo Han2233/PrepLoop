@@ -153,11 +153,16 @@ export function activeMaterialFamilies(ctx: ServiceContext) {
     )
     .orderBy(items.family, items.materialId, items.offset, items.id);
 }
-export async function retryMaterial(ctx: ServiceContext, id: string) {
+export async function retryMaterial(ctx: ServiceContext, id: string, projectId?: string) {
   const [row] = await ctx.db
     .select({ jobId: sources.jobId })
     .from(sources)
-    .where(ownedSource(ctx, id));
+    .where(
+      and(
+        ownedSource(ctx, id),
+        projectId ? and(scope(projectId), eq(sources.enabled, true)) : undefined,
+      ),
+    );
   if (!row?.jobId) throw new AppError('not_found');
   await retryFailedJob(ctx, materialJobType, row.jobId);
 }

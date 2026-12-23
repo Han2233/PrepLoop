@@ -2,7 +2,7 @@ import { z } from 'zod';
 import type { PracticeItem } from '../../../lib/lesson';
 import { generateStructured } from '../../ai';
 import type { CallContext } from '../../ai/call-record';
-import { personalLessonVersion } from './prompts';
+import { personalLessonVersion, publicLessonPrompt } from './prompts';
 import type { LessonMaterials } from './index';
 import type { LessonDraft } from './schema';
 
@@ -41,6 +41,7 @@ export async function planJudgment(
     criteria,
     feedback,
     sequence,
+    teachingBasis,
   }: LessonMaterials,
   ctx: CallContext,
   signal?: AbortSignal,
@@ -78,16 +79,18 @@ export async function planJudgment(
   };
   return generate({
     purpose: 'lesson.plan',
-    prompt: personalGoal
-      ? {
-          ...judgmentPrompt,
-          id: judgmentPrompt.id + '.elective',
-          version: judgmentPrompt.version + '-' + personalLessonVersion,
-          template:
-            judgmentPrompt.template +
-            '\n这次是学员主动追加的具体考点。exercise 是这节课的完整主题，learnerGoal 仅供识别原先的讲解或练习偏好。演示只需让人能分清这一个判断，确认哪些条件能改变它。不要把整个项目的其他任务、无关的专业名词或精确实现细节搬进来。',
-        }
-      : judgmentPrompt,
+    prompt: teachingBasis
+      ? publicLessonPrompt(judgmentPrompt)
+      : personalGoal
+        ? {
+            ...judgmentPrompt,
+            id: judgmentPrompt.id + '.elective',
+            version: judgmentPrompt.version + '-' + personalLessonVersion,
+            template:
+              judgmentPrompt.template +
+              '\n这次是学员主动追加的具体考点。exercise 是这节课的完整主题，learnerGoal 仅供识别原先的讲解或练习偏好。演示只需让人能分清这一个判断，确认哪些条件能改变它。不要把整个项目的其他任务、无关的专业名词或精确实现细节搬进来。',
+          }
+        : judgmentPrompt,
     schema,
     example: sample,
     offlineOutput: () => ({ ...sample, judgment: (criteria[0] ?? skill).slice(0, 480) }),
@@ -103,6 +106,7 @@ export async function planJudgment(
           criteria,
           feedback,
           sequence,
+          ...(teachingBasis && { teachingBasis }),
         }),
       },
     ],

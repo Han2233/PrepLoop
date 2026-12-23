@@ -1,3 +1,4 @@
+import { canAskHandoff, inferFormat, incidentalDuty, inScope } from '../domain/interview-depth';
 import type { RoleConfig } from '../content/role-config';
 import { plannerPrompt } from '../agents/planner/prompts';
 import {
@@ -205,7 +206,17 @@ export async function prepareInterviewPractice(ctx: ServiceContext, project: Pro
       skillTitle: topic.title,
       ...(area.areaId === 'personal'
         ? { personal: true }
-        : { routeExercise: topic.exercise, duty: 'duty' in topic ? topic.duty : undefined }),
+        : {
+            routeExercise: topic.exercise,
+            duty: 'duty' in topic ? topic.duty : undefined,
+            format: ('format' in topic && topic.format) || inferFormat(topic.exercise),
+            ...('format' in topic && topic.format === 'task' && { taskBrief: topic.exercise }),
+            publicCard: 'publicCard' in topic ? topic.publicCard : undefined,
+            allowHandoff: canAskHandoff(role.name, ('duty' in topic && topic.duty) || ''),
+            incidental:
+              incidentalDuty(role.name, ('duty' in topic && topic.duty) || '') ||
+              !inScope(role.name, ('duty' in topic && topic.duty) || '', topic.exercise),
+          }),
       priority: index === 0 ? ('high' as const) : ('medium' as const),
     })),
   );
@@ -253,7 +264,12 @@ export function chooseInterviewPracticeTopic(
   if (!skill) throw new AppError('not_found');
   const target = selection.checklist.find((item) => item.skillId === skillId);
   return practiceTopic(
-    { skillId, title: target?.skillTitle ?? skill.title, routeExercise: target?.routeExercise },
+    {
+      ...target,
+      skillId,
+      title: target?.skillTitle ?? skill.title,
+      routeExercise: target?.routeExercise,
+    },
     selection.record.get(skillId),
     target?.personal,
   );

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { internetRole } from './internet-role';
 
 const dimensions = ['action', 'tradeoff', 'verification', 'recovery', 'handoff'] as const;
 const angleSchema = z.strictObject({
@@ -24,7 +25,21 @@ type Collection = {
 const collections: readonly Collection[] = [
   {
     family: 'software',
-    roleTerms: ['后端', '软件工程', 'backend', 'software engineer', '全栈', 'full stack'],
+    roleTerms: [
+      '后端',
+      '服务端',
+      '软件工程',
+      '软件开发',
+      '软件研发',
+      'backend',
+      'back-end',
+      'backend developer',
+      'software engineer',
+      'software developer',
+      '全栈',
+      'full stack',
+      'full-stack',
+    ],
     dutyTerms: ['数据库', '服务接口', '回调', '缓存', '事务', 'api', 'database'],
     prompts: {
       action: '新旧调用方需要同时工作时，先选一处接口行为说明怎样兼容。',
@@ -43,9 +58,26 @@ const collections: readonly Collection[] = [
       'agent engineer',
       '机器学习',
       '大模型',
+      '智能体开发',
+      'llm engineer',
       'machine learning',
     ],
-    dutyTerms: ['检索增强', 'rag', '检索重排', '召回重排', '向量召回', '知识库', '模型评估'],
+    dutyTerms: [
+      '检索增强',
+      'rag',
+      '检索重排',
+      '召回重排',
+      '向量召回',
+      '知识库',
+      '模型评估',
+      '向量检索',
+      '检索召回',
+      '推理成本',
+      '拒答策略',
+      '工具调用',
+      '检索排序',
+      '模型推理',
+    ],
     prompts: {
       action: '同类问题突然得不到可靠答案时，先选择一处链路检查是否还拿得到原资料。',
       tradeoff: '两种处理方式效果相近但等待时间不同，用一个服务目标决定适用范围。',
@@ -56,7 +88,14 @@ const collections: readonly Collection[] = [
   },
   {
     family: 'data',
-    roleTerms: ['数据分析', '分析师', 'data analyst', 'analytics', 'business intelligence'],
+    roleTerms: [
+      '数据分析',
+      '商业分析',
+      '业务分析',
+      'data analyst',
+      'analytics engineer',
+      'business intelligence',
+    ],
     dutyTerms: ['分析报表', '统计口径', '漏斗', '实验分析', '仪表盘', 'dashboard'],
     prompts: {
       action: '同一个指标在两张报表中不同，先选择一个可以逐条核对的口径。',
@@ -68,7 +107,16 @@ const collections: readonly Collection[] = [
   },
   {
     family: 'product',
-    roleTerms: ['产品经理', '产品管理', 'product manager', 'product owner'],
+    roleTerms: [
+      '产品经理',
+      '产品负责人',
+      '产品策划',
+      '产品助理',
+      '产品实习',
+      '产品管理',
+      'product manager',
+      'product owner',
+    ],
     dutyTerms: ['产品需求', '需求优先级', '用户调研', '产品迭代', 'roadmap'],
     prompts: {
       action: '两类用户反馈互相冲突时，先决定找谁补访以确定真实场景。',
@@ -104,7 +152,7 @@ const collections: readonly Collection[] = [
   },
   {
     family: 'frontend',
-    roleTerms: ['前端开发', '前端工程', 'frontend', 'web engineer'],
+    roleTerms: ['前端', '前端开发', '前端工程', 'frontend', 'front-end', 'web engineer'],
     dutyTerms: ['浏览器渲染', '页面重排', '首屏性能', '前端埋点', '前端组件'],
     prompts: {
       action: '首屏网络请求都已完成，用户仍要等两秒才能点按钮。你先打开哪段浏览器性能记录？',
@@ -119,6 +167,7 @@ const collections: readonly Collection[] = [
     roleTerms: [
       '客户端开发',
       '移动开发',
+      '移动端',
       'iOS 开发',
       '安卓开发',
       'android engineer',
@@ -135,7 +184,15 @@ const collections: readonly Collection[] = [
   },
   {
     family: 'test',
-    roleTerms: ['软件测试', '测试开发', '质量保障', 'qa engineer', 'test engineer'],
+    roleTerms: [
+      '软件测试',
+      '测试开发',
+      '测试工程师',
+      '质量保障',
+      'sdet',
+      'qa engineer',
+      'test engineer',
+    ],
     dutyTerms: ['回归测试', '契约测试', '自动化测试', '端到端测试'],
     prompts: {
       action: '提交表单后提示成功但记录偶尔消失。你先在哪个边界补一条断言？',
@@ -147,7 +204,7 @@ const collections: readonly Collection[] = [
   },
   {
     family: 'sre',
-    roleTerms: ['运维开发', '站点可靠性', 'sre', 'devops', '运维工程'],
+    roleTerms: ['运维', '运维开发', '站点可靠性', 'sre', 'devops', '运维工程'],
     dutyTerms: ['值班告警', '服务容量', '线上监控', '服务降级'],
     prompts: {
       action: '请求响应突然变慢但 CPU 没变。第一张要看的图是什么？',
@@ -243,7 +300,13 @@ const collections: readonly Collection[] = [
   },
   {
     family: 'cloudsales',
-    roleTerms: ['云计算售前', '技术售前', '解决方案工程师', 'solutions engineer'],
+    roleTerms: [
+      '云计算售前',
+      '技术售前',
+      '解决方案工程师',
+      'solutions engineer',
+      'solutions architect',
+    ],
     dutyTerms: ['云服务选型', '技术验证', 'poc', '客户上云'],
     prompts: {
       action: '客户说需要低延迟却没有明确服务场景。你先要求哪项工作负载信息？',
@@ -255,7 +318,16 @@ const collections: readonly Collection[] = [
   },
   {
     family: 'gamedev',
-    roleTerms: ['游戏开发', '游戏客户端', '游戏策划', 'game developer', 'game designer'],
+    roleTerms: [
+      '游戏开发',
+      '游戏客户端',
+      '游戏客户端开发',
+      '游戏服务端',
+      '游戏后端',
+      '游戏策划',
+      'game developer',
+      'game designer',
+    ],
     dutyTerms: ['游戏服务器', '帧率', '游戏经济', '匹配机制'],
     prompts: {
       action: '多人对局中画面流畅但动作间歇回退。优先检查哪一类同步记录？',
@@ -311,9 +383,79 @@ function normalize(text: string) {
 
 function matches(text: string, keyword: string) {
   const term = normalize(keyword);
-  return /^[a-z ]+$/u.test(term)
-    ? new RegExp('(?:^|[^a-z0-9])' + term + '(?:$|[^a-z0-9])', 'u').test(text)
-    : text.includes(term);
+  if (!/^[a-z0-9 .-]+$/u.test(term)) return text.includes(term);
+  const parts = term.split(/ +/u).map((part) => part.replace(/[.]/gu, '\\.'));
+  const pattern = parts.join('[ -]+');
+  return new RegExp('(?:^|[^a-z0-9])' + pattern + '(?:$|[^a-z0-9])', 'u').test(text);
+}
+
+export const handoffQuestion =
+  /交接班|交班|接班(?:人|时)|下一班|值班交接|交接(?:记录|给同事|清单)|交给(?:下一位|接手人)|换班(?:时|前|后)|shift handover|handover to (?:the )?next shift/iu;
+
+const shiftWork = /值守|轮班|倒班|夜班|值班|当班|交班|换班|交接班|handover|on[- ]?call|shift/iu;
+
+export function canAskHandoff(roleName: string, duty: string) {
+  const role = normalize(roleName);
+  if (/值班专项|on[- ]?call specialist|shift operator/iu.test(role)) return true;
+
+  const dedicatedShiftRole =
+    /(?:(?:轮班|倒班|值守|值班|夜班).{0,8}(?:运维|sre|监控)|(?:运维|sre|监控).{0,8}(?:轮班|倒班|夜班|值守))/iu.test(
+      role,
+    );
+  const isReliabilityRole = interviewFamily(role, '') === 'sre';
+  return normalize(duty)
+    .split(/[。；;，,]/u)
+    .some((part) => {
+      if (
+        !shiftWork.test(part) ||
+        /可选|偶尔|协助|配合|参与|轮值|无需|不负责|非主要|辅助|incidental|optional/iu.test(part)
+      ) {
+        return false;
+      }
+      const primaryShiftDuty =
+        /(?:核心|主要|专职|专岗).{0,18}(?:值守|轮班|倒班|夜班|值班|交接班)|负责.{0,10}(?:7[×x*]24|24[×x*]7|全天).{0,10}(?:值守|轮班|值班)|(?:轮班|倒班|夜班|值守).{0,10}(?:交接|告警处置)|(?:primary|dedicated).{0,20}(?:shift|on[- ]?call)/iu.test(
+          part,
+        );
+      return dedicatedShiftRole || (isReliabilityRole && primaryShiftDuty);
+    });
+}
+
+// Broad engineering titles can coexist with an explicit specialty in the same title.
+const broadSoftwareTitle = /^(?:软件工程|软件开发|软件研发|software engineer|software developer)$/u;
+
+// Only verified JD excerpts may disambiguate an otherwise unclassified title.
+// A single buzzword or unrelated résumé expertise is insufficient.
+export function publicFamily(roleName: string, jobDescription: string) {
+  const explicit = interviewFamily(roleName, '');
+  if (explicit || !jobDescription || internetRole(roleName) === 'outside') return explicit;
+  const text = normalize(jobDescription);
+  const families = collections.filter(
+    (c) => c.dutyTerms.filter((t) => matches(text, t)).length >= 2,
+  );
+  return families.length === 1 ? families[0]!.family : undefined;
+}
+
+export function interviewFamily(roleName: string, duty: string) {
+  const role = normalize(roleName);
+  if (internetRole(role) === 'outside') return undefined;
+  const scope = normalize(duty);
+  const scores = collections.map((collection) => {
+    const terms = collection.roleTerms.filter((term) => matches(role, term));
+    return {
+      family: collection.family,
+      specificity: Math.max(
+        0,
+        ...terms.map((term) => (broadSoftwareTitle.test(term) ? 1 : normalize(term).length)),
+      ),
+      matches: terms.length,
+      byDuty: collection.dutyTerms.filter((term) => matches(scope, term)).length,
+    };
+  });
+  return scores
+    .filter((score) => score.specificity || score.byDuty)
+    .sort(
+      (a, b) => b.specificity - a.specificity || b.matches - a.matches || b.byDuty - a.byDuty,
+    )[0]?.family;
 }
 
 export function selectInterviewLibraryAngles(input: {
@@ -324,22 +466,16 @@ export function selectInterviewLibraryAngles(input: {
   limit?: number;
 }): InterviewLibraryAngle[] {
   const used = new Set(input.usedIds);
-  const role = normalize(input.roleName);
-  const duty = normalize(input.duty + ' ' + (input.skill ?? ''));
-  const family = collections
-    .map((collection) => ({
-      family: collection.family,
-      score:
-        collection.roleTerms.filter((term) => matches(role, term)).length * 3 +
-        collection.dutyTerms.filter((term) => matches(duty, term)).length * 2,
-    }))
-    .sort((a, b) => b.score - a.score)
-    .find(({ score }) => score > 0)?.family;
+  const family = interviewFamily(input.roleName, input.duty + ' ' + (input.skill ?? ''));
   const limit = Math.max(0, Math.min(10, Math.trunc(input.limit ?? 3)));
   return [
     ...interviewLibraryAngles.filter((angle) => angle.family === family),
     ...interviewLibraryAngles.filter((angle) => angle.family === 'internet'),
   ]
-    .filter((angle) => !used.has(angle.id))
+    .filter(
+      (angle) =>
+        !used.has(angle.id) &&
+        (angle.dimension !== 'handoff' || canAskHandoff(input.roleName, input.duty)),
+    )
     .slice(0, limit);
 }

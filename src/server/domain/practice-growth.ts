@@ -1,5 +1,8 @@
+import type { ExerciseFormat } from '../../lib/exercise-format';
+import { incidentalDuty, inferFormat, matchPublicCards } from './interview-depth';
 import { hasJoinedQuestions } from './question-scope';
 import { selectInterviewLibraryAngles, type InterviewLibraryAngle } from './interview-library';
+import type { PublicCard } from './public-card';
 
 export interface PracticeSeed {
   area: number;
@@ -10,12 +13,16 @@ export interface PracticeSeed {
   exercise: string;
   criteria: string[];
   angleId?: string;
+  format?: ExerciseFormat;
 }
 export interface GrowthTarget {
   area: number;
   duty: string;
   title: string;
   angle: InterviewLibraryAngle;
+  format?: ExerciseFormat;
+  reference?: string;
+  card?: PublicCard;
 }
 
 export function missingQuestions(
@@ -40,10 +47,12 @@ export function growthTargets(
   amount: number,
   batch: number,
   area?: number,
+  jobDescription = '',
 ) {
   const routes = new Map<string, PracticeSeed[]>();
   for (const seed of seeds) {
     if (area !== undefined && area !== seed.area) continue;
+    if (incidentalDuty(roleName, seed.duty)) continue;
     const group = routes.get(seed.duty) ?? [];
     group.push(seed);
     routes.set(seed.duty, group);
@@ -72,15 +81,49 @@ export function growthTargets(
     );
     const c = candidates[0]!;
     const { area: idx, duty, title } = c.original;
-    const used = new Set([
-      ...c.group.map((s) => s.angleId),
-      ...out.filter((t) => t.duty === duty).map((t) => t.angle.id),
-    ]);
+    const earlier = out.filter((t) => t.duty === duty).map((t) => t.angle);
+    const used = new Set([...c.group.map((s) => s.angleId), ...earlier.map((angle) => angle.id)]);
     const all = selectInterviewLibraryAngles({ roleName, duty, skill: title, limit: 10 });
     const angles = all.filter((a) => !used.has(a.id));
-    const options = angles.length ? angles : all;
+    const available = angles.length ? angles : all;
+    const freshDimensions = available.filter(
+      (angle) => !earlier.some((item) => item.dimension === angle.dimension),
+    );
+    const options = freshDimensions.length ? freshDimensions : available;
     const angle = options[(batch + i) % options.length]!;
-    out.push({ area: idx, duty, title, angle });
+    const cards = matchPublicCards(roleName, duty + ' ' + title, jobDescription);
+    const start = cards.length ? batch % cards.length : 0;
+    const orderedCards = [...cards.slice(start), ...cards.slice(0, start)];
+    const priorPrompts = [
+      ...seeds,
+      ...out.flatMap((target) => (target.reference ? [{ exercise: target.reference }] : [])),
+    ];
+    const availableCard = (format: ExerciseFormat) =>
+      orderedCards.find((card) => {
+        const reference = card[format];
+        return reference && freshQuestion(priorPrompts, reference);
+      });
+    const choices: ExerciseFormat[] = [
+      'foundation',
+      'experience',
+      ...(availableCard('task') ? ['task' as const] : []),
+      'scenario',
+    ];
+    const usedFormats = [
+      ...c.group.map((s) => s.format ?? inferFormat(s.exercise)),
+      ...out.filter((t) => t.duty === duty).map((t) => t.format),
+    ];
+    const count = (k: ExerciseFormat) => usedFormats.filter((f) => f === k).length;
+    const format = choices.sort((a, b) => count(a) - count(b))[0]!;
+    const card = availableCard(format);
+    out.push({
+      area: idx,
+      duty,
+      title,
+      angle,
+      format,
+      ...(card && { reference: card[format], card }),
+    });
     c.slots++;
   }
   return out;

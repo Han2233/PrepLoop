@@ -69,7 +69,7 @@ export async function persistTransition(
         { projectId: row.projectId, interviewId: row.id, revisionId },
         state.rubricVersion,
       );
-    if (hasAnswers && row.source === 'mock')
+    if (hasAnswers && row.source === 'mock' && !state.materialInterview)
       await schedulePracticeGrowth(ctx, row.projectId, state);
   } else if (state.status === 'asking' || state.status === 'deciding') {
     await queueStep(ctx, saved);
@@ -380,6 +380,8 @@ export async function interviewView(ctx: ServiceContext, projectId: string, id: 
       : 0;
   return {
     session: row.state.session,
+    materialInterview: !!row.state.materialInterview,
+    materialQuestionCount: row.state.materialInterview ? row.state.plan.length : undefined,
     asOfMs: timed ? Date.now() : undefined,
     remainingMs: timed ? Math.max(0, remainingTime(row.state)) : undefined,
     presentedAt: timed && row.status === 'awaiting_answer' ? latest?.presentedAt : undefined,

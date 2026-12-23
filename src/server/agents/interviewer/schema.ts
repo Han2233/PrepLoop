@@ -1,3 +1,5 @@
+import type { ExerciseFormat } from '../../../lib/exercise-format';
+import { handoffQuestion } from '../../domain/interview-library';
 import { hasJoinedQuestions } from '../../domain/question-scope';
 import type { SessionOptions } from '../../../lib/interview-session';
 import type { InterviewTopic } from '../../domain/interview-state';
@@ -7,6 +9,11 @@ import type { DocumentKind } from '../../../lib/project-documents';
 export interface InterviewMaterials {
   roleName: string;
   session?: { round: SessionOptions['round']; angle: NonNullable<InterviewTopic['angle']> };
+  depth?: {
+    format: ExerciseFormat;
+    allowHandoff?: boolean;
+    branches?: { when: string; ask: string }[];
+  };
   personalAngles?: string[];
   materialOpportunity?: boolean;
   visibleMaterial?: string;
@@ -70,6 +77,7 @@ export const mainQuestionDraft = z.strictObject({
 export type MainQuestion = z.infer<typeof mainQuestionDraft>;
 
 const probeReason = z.discriminatedUnion('kind', [
+  z.strictObject({ kind: z.literal('extension'), anchorQuote: quote }),
   z.strictObject({ kind: z.literal('missing_answer'), requestedQuote: quote }),
   z.strictObject({ kind: z.literal('unsupported_claim'), assertedQuote: quote }),
   z.strictObject({
@@ -222,6 +230,25 @@ export function mainQuestionSchema(materials: InterviewMaterials) {
     : mainQuestionDraft.omit({ material: true });
   return shape.superRefine((draft, ctx) => {
     if (
+      materials.depth &&
+      !materials.depth.allowHandoff &&
+      handoffQuestion.test(draft.question + (draft.material ?? ''))
+    )
+      ctx.addIssue({
+        code: 'custom',
+        path: ['question'],
+        message: 'Ask about the main skill, not an incidental shift or handoff.',
+      });
+    if (
+      materials.depth?.format === 'foundation' &&
+      /你会先|第一步|优先核对|先查哪/u.test(draft.question)
+    )
+      ctx.addIssue({
+        code: 'custom',
+        path: ['question'],
+        message: 'Ask directly about a principle, not a first action.',
+      });
+    if (
       draft.material &&
       (!materials.materialOpportunity ||
         draft.basis ||
@@ -247,6 +274,26 @@ export function mainQuestionSchema(materials: InterviewMaterials) {
         path: ['material'],
         message: 'Include the material referred to in the spoken question.',
       });
+    }
+    if (materials.depth?.format === 'task') {
+      const visible = draft.question + ' ' + (draft.material ?? '');
+      const source = materials.practice?.routeExercise ?? '';
+      const missingQuery =
+        /\bselect\b[^。？]*\bfrom\b/iu.test(source) &&
+        !/\bselect\b[^。？]*\bfrom\b/iu.test(visible);
+      const dangling =
+        !draft.material &&
+        /(?:这|下|上|该)(?:条|份|段|张|组|幅|个|一)?(?:查询|SQL|代码|函数|表格?|图|原文|样例|输入|日志|数据集)/iu.test(
+          draft.question,
+        ) &&
+        !/[：:\n]|\bselect\b/iu.test(draft.question);
+      if (missingQuery || dangling)
+        ctx.addIssue({
+          code: 'custom',
+          path: ['material'],
+          message:
+            'Include the complete task input in material. Preserve expressions, code and query placeholders.',
+        });
     }
     if (materials.practice && !isConciseQuestion(draft.question))
       ctx.addIssue({ code: 'custom', path: ['question'], message: conciseQuestionMessage });
@@ -387,6 +434,33 @@ export function followUpSchema(materials: InterviewMaterials, requireReason = fa
       });
     }
     if (draft.decision === 'follow_up') {
+      if (materials.depth && !materials.depth.allowHandoff && handoffQuestion.test(draft.question))
+        ctx.addIssue({
+          code: 'custom',
+          path: ['question'],
+          message: 'Stay on the candidate’s subject.',
+        });
+      if (draft.probeReason?.kind === 'extension') {
+        const last = materials.history.at(-1);
+        const anchor = draft.probeReason.anchorQuote;
+        if (
+          !materials.session ||
+          !['professional', 'combined'].includes(materials.session.round) ||
+          !materials.depth ||
+          !['foundation', 'experience'].includes(materials.depth.format) ||
+          last?.followUpIndex !== 0 ||
+          !last.answer?.includes(anchor) ||
+          comparable(anchor).length < 2 ||
+          /没(?:有)?(?:做过|测过|试过|参与|接触|负责)|记不清|不方便|不清楚|不知道|不确定|跳过|无法确认/u.test(
+            last.answer,
+          )
+        )
+          ctx.addIssue({
+            code: 'custom',
+            path: ['probeReason'],
+            message: 'Only extend a concrete first answer about a mechanism or a personal project.',
+          });
+      }
       if (materials.session && explicitlySkipsQuestion(materials.history.at(-1)?.answer ?? ''))
         ctx.addIssue({
           code: 'custom',
@@ -418,7 +492,8 @@ export function followUpSchema(materials: InterviewMaterials, requireReason = fa
           const answer = latest?.answer ?? '';
           const reason = draft.probeReason;
           const grounded =
-            reason?.kind === 'missing_answer'
+            reason?.kind === 'extension' ||
+            (reason?.kind === 'missing_answer'
               ? (latest?.question ?? '').includes(reason.requestedQuote)
               : reason?.kind === 'unsupported_claim'
                 ? answer.includes(reason.assertedQuote)
@@ -431,7 +506,7 @@ export function followUpSchema(materials: InterviewMaterials, requireReason = fa
                   answer.includes(reason.firstStepQuote) &&
                   answer.includes(reason.secondStepQuote) &&
                   !reason.firstStepQuote.includes(reason.secondStepQuote) &&
-                  !reason.secondStepQuote.includes(reason.firstStepQuote);
+                  !reason.secondStepQuote.includes(reason.firstStepQuote));
           if (!grounded)
             ctx.addIssue({
               code: 'custom',

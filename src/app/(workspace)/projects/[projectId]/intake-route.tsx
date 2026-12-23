@@ -9,6 +9,7 @@ import {
 } from '@/components/skills/route-progress';
 import { cn } from '@/lib/utils';
 import type { SkillStatus } from '@/lib/review-status';
+import { formatNames } from '@/lib/exercise-format';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { RefreshWhilePending } from '@/components/common/refresh-while-pending';
@@ -22,6 +23,7 @@ import {
   type PracticeGrowthStatus,
 } from '@/components/projects/practice-growth-control';
 import { addPracticeQuestions } from './practice-growth-action';
+import { CardFeedback } from './card-feedback';
 import { prioritizePreparationSection } from './section-actions';
 import { retryPreparationIntake } from '../intake-actions';
 
@@ -111,6 +113,12 @@ export function Planning({
 type Topic = ReturnType<typeof projectCurriculum>['areas'][number]['topics'][number];
 type Sections = ReturnType<typeof snapshotSchema.parse>['sections'];
 
+function TopicFormat({ topic }: { topic: Topic }) {
+  return 'format' in topic && topic.format ? (
+    <span className="text-caption text-subtle-foreground ml-1">{formatNames[topic.format]}</span>
+  ) : null;
+}
+
 export function sectionsPending(sections: Sections) {
   return (
     !!sections &&
@@ -129,22 +137,39 @@ export function TopicDetails({
   topic: Topic;
   note?: string;
 }) {
+  const card = 'publicCard' in topic ? topic.publicCard : undefined;
+  const knowledge = card?.knowledge ?? ('knowledge' in topic ? topic.knowledge : undefined);
   return (
     <footer className="border-raised-border text-meta text-muted-foreground flex flex-wrap items-start justify-between gap-3 border-t pt-4">
       <details key={topic.skillId} className="group min-w-0">
         <summary className="hover:text-primary flex w-fit cursor-pointer list-none items-center gap-1">
-          {'knowledge' in topic && topic.knowledge ? '查看知识要点与评价依据' : '查看评价要点'}
+          {knowledge ? '查看知识要点与评价依据' : '查看评价要点'}
           <span className="sr-only">（可能含参考答案）</span>
           <ChevronDown aria-hidden className="size-4 group-open:rotate-180" />
         </summary>
-        {'knowledge' in topic && typeof topic.knowledge === 'string' && (
-          <p className="mt-2 wrap-anywhere">{topic.knowledge}</p>
-        )}
+        {knowledge && <p className="mt-2 wrap-anywhere">{knowledge}</p>}
         <ul className="mt-2 list-disc space-y-1 pl-5 wrap-anywhere">
           {topic.criteria.map((c, k) => (
             <li key={k}>{c}</li>
           ))}
         </ul>
+        {card && (
+          <>
+            <p className="mt-2 wrap-anywhere">
+              <span className="font-semibold">易错点　</span>
+              {card.pitfall}
+            </p>
+            <a
+              href={card.sourceUrl}
+              target="_blank"
+              rel="noreferrer"
+              className="text-primary-soft-foreground mt-2 inline-block hover:underline"
+            >
+              {card.sourceTitle} · {card.sourceVersion}
+            </a>
+            <CardFeedback key={card.id + ':' + card.version} id={card.id} version={card.version} />
+          </>
+        )}
       </details>
       <Link
         className="hover:text-primary inline-flex items-center gap-1"
@@ -271,6 +296,7 @@ export function GeneratedRoute({
                   className="rounded-item hover:bg-muted block min-h-10 px-2 py-2 font-medium wrap-anywhere"
                 >
                   {topic.title}
+                  <TopicFormat topic={topic} />
                 </Link>
               </li>
             ))}
@@ -327,6 +353,7 @@ export function GeneratedRoute({
                   </span>
                   <span className="min-w-0 flex-1 wrap-anywhere">
                     {t.title}
+                    <TopicFormat topic={t} />
                     {'expansion' in t && !!t.expansion && (
                       <span className="text-caption text-subtle-foreground ml-1">补充</span>
                     )}

@@ -70,6 +70,11 @@ export async function runInterviewStep(
   if (state.status === 'deciding' && shouldSkipProbe(state))
     return advanceInterview(state, { type: 'apply_limit' });
   const topic = state.plan[state.mainIndex]!;
+  if (state.status === 'asking' && state.materialInterview && topic.materialQuestion)
+    return advanceInterview(state, {
+      type: 'present_material',
+      targetCriterionIds: interviewTopicCriteria(role, topic).map((c) => c.criterionId),
+    });
   const hr = state.session?.round === 'hr';
   const targeted = hr || !!(topic.practice?.routeExercise || topic.practice?.personalSkillId);
   const criteria = interviewMainCriteria(role, state);
@@ -77,6 +82,9 @@ export async function runInterviewStep(
   const previousDecision = state.turns.at(-1)?.decision?.proposal;
   const materials: InterviewMaterials = {
     roleName: role.name,
+    ...(topic.practice?.format && {
+      depth: { format: topic.practice.format, allowHandoff: topic.practice.allowHandoff },
+    }),
     ...(state.session &&
       topic.angle && { session: { round: state.session.round, angle: topic.angle } }),
     focus: topic.focus,
@@ -141,7 +149,7 @@ export async function runInterviewStep(
         !malformed(error)
       )
         throw error;
-      const draft = recoveryQuestion(materials);
+      const draft = recoveryQuestion(materials, topic.practice?.taskBrief);
       if (!draft) throw error;
       return advanceInterview(state, { type: 'recover_main', draft, reason: error.code });
     }
@@ -157,6 +165,9 @@ export async function runInterviewStep(
   const visible: InterviewMaterials = state.session
     ? {
         roleName: materials.roleName,
+        ...(materials.depth && {
+          depth: { ...materials.depth, branches: topic.practice?.publicCard?.branches },
+        }),
         session: materials.session,
         focus: exchange[0]!.question,
         round: materials.round,
@@ -198,22 +209,37 @@ function malformed(error: unknown): error is ModelCallError & {
   );
 }
 
-// Local recovery uses the public topic title only. Never interpolate a hidden
-// exercise, a criterion, or anything the model returned on a failed attempt.
-function recoveryQuestion(materials: InterviewMaterials) {
+// Only a learner-facing task can be reused verbatim. Never interpolate a
+// criterion or anything returned by a failed model call.
+function recoveryQuestion(materials: InterviewMaterials, taskBrief?: string) {
+  if (materials.depth?.format === 'task') {
+    if (!taskBrief || materials.practice?.newScenario || !materials.materialOpportunity) return;
+    const checked = mainQuestionSchema(materials).safeParse({
+      question: '看这份材料，请给出你的解答。',
+      material: taskBrief,
+      basis: null,
+      questionTemplateId: null,
+      targetCriterionIds: [],
+    });
+    return checked.success ? checked.data : undefined;
+  }
   const subject = materials.focus.trim();
   if (!/^[\p{L}\p{N}\p{Zs}（）()、·+.#/，,：:—&%\-]{1,100}$/u.test(subject)) return;
   const questions =
-    materials.session?.round === 'hr'
-      ? [
-          '谈到「' + subject + '」，你对下一份工作有什么期待？',
-          '在「' + subject + '」这方面，你希望自己有怎样的成长？',
-        ]
-      : [
-          '如果让你接手「' + subject + '」这项工作，你会先确认什么？',
-          '做「' + subject + '」时，你怎么判断结果能不能交付？',
-          '关于「' + subject + '」，什么情况会让你改变原来的做法？',
-        ];
+    materials.depth?.format === 'foundation'
+      ? ['「' + subject + '」的核心原理是什么？', '「' + subject + '」在什么条件下适用？']
+      : materials.depth?.format === 'experience'
+        ? ['能选一段和「' + subject + '」相关的经历讲讲自己做的部分吗？']
+        : materials.session?.round === 'hr'
+          ? [
+              '谈到「' + subject + '」，你对下一份工作有什么期待？',
+              '在「' + subject + '」这方面，你希望自己有怎样的成长？',
+            ]
+          : [
+              '如果让你接手「' + subject + '」这项工作，你会先确认什么？',
+              '做「' + subject + '」时，你怎么判断结果能不能交付？',
+              '关于「' + subject + '」，什么情况会让你改变原来的做法？',
+            ];
   const schema = mainQuestionSchema(materials);
   for (const question of questions) {
     const checked = schema.safeParse({

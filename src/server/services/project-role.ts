@@ -145,7 +145,10 @@ export function projectCurriculum(
           t.criteria.map((description, i) => ({
             criterionId: t.skillId + (t.catalogSkill ? '.practice-check' : '.check') + (i + 1),
             skillId: t.skillId,
-            description,
+            description:
+              t.publicCard && i === 0
+                ? description + '（核对时留意：' + t.publicCard.pitfall + '）'
+                : description,
           })),
         ),
       ),
@@ -267,8 +270,14 @@ export async function projectForVersion(ctx: ServiceContext, id: string, roleVer
   };
 }
 
-export async function readProjectRole(ctx: ServiceContext, id: string, roleVersion?: string) {
-  return roleForProject(await projectForVersion(ctx, id, roleVersion));
+export async function readProjectRole(
+  ctx: ServiceContext,
+  id: string,
+  roleVersion?: string,
+  includePersonal = false,
+) {
+  const project = await projectForVersion(ctx, id, roleVersion);
+  return roleForProject(project, includePersonal ? project.materialTopics : []);
 }
 
 // Reuse unchanged tasks once, regardless of their position. Never transfer a learning

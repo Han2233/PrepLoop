@@ -4,6 +4,7 @@ import { FakeLLM } from '../../ai/fake';
 import { createModelAdapter } from '../../ai/model';
 import { loadRoleConfig } from '../../content/load-role-config';
 import { loadKnowledgeCards } from '../../content/load-knowledge-cards';
+import { publicCards } from '../../domain/public-bank';
 import { runReview, type ReviewInput } from './index';
 
 const role = await loadRoleConfig('backend');
@@ -51,6 +52,31 @@ const proposal: ReviewProposal = {
   suggestion: '分别列出两次提交的结果。',
 };
 const keep = { draftId: 1, verdict: 'keep', reason: '引文支持该判断。' };
+it('can verify a knowledge gap using the versioned public source with no matching legacy card', async () => {
+  const pinnedCard = publicCards.find((card) => card.id === 'software.transaction-boundary')!;
+  const pinnedId = 'card.backend.bank-software-transaction-boundary#p1';
+  const fake = new FakeLLM({
+    'review.generate': [
+      { content: JSON.stringify({ findings: [{ ...proposal, passageIds: [pinnedId] }] }) },
+    ],
+    'review.verify': [{ content: JSON.stringify({ decisions: [keep] }) }],
+  });
+  const result = await runReview(
+    input,
+    role,
+    [],
+    { evalRunId: 'unit', recordCall: vi.fn() },
+    undefined,
+    createModelAdapter(fake, 'fake').generateStructured,
+    { checkMaterialEvidence: true, pinnedCard },
+  );
+  expect(result.verified[0]).toMatchObject({
+    verdict: 'keep',
+    validationErrors: [],
+    finding: { references: [{ passageId: pinnedId, cardVersion: String(pinnedCard.version) }] },
+  });
+});
+
 function exercise(
   findings: ReviewProposal[],
   decisions: unknown[],

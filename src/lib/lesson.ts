@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { capacityDiagramSchema, eventOrderDiagramSchema } from './interactive-lesson';
 import { flowDiagramSchema, parseLegacyMermaid, sequenceDiagramSchema } from './flow-diagram';
 import { lessonWidgetSchema } from './lesson-widget';
+import { exerciseFormat } from './exercise-format';
 
 const text = z.string().trim().min(1);
 const short = text.max(480);
@@ -177,6 +178,22 @@ export const reviewNoteSchema = z.strictObject({
 export type ReviewNote = z.infer<typeof reviewNoteSchema>;
 export const maxReviewNotes = 8;
 
+export const lessonTeachingBasisSchema = z.strictObject({
+  format: exerciseFormat.optional(),
+  knowledge: text.optional(),
+  pitfall: text.optional(),
+  reference: z
+    .strictObject({
+      id: text,
+      version: z.int().positive(),
+      title: text,
+      url: z.url({ protocol: /^https$/ }),
+      sourceVersion: text,
+    })
+    .optional(),
+});
+export type LessonTeachingBasis = z.infer<typeof lessonTeachingBasisSchema>;
+
 export const lessonSchema = z.strictObject({
   skillId: text,
   reviewNotes: z.array(reviewNoteSchema).min(1).max(maxReviewNotes).optional(),
@@ -185,6 +202,7 @@ export const lessonSchema = z.strictObject({
   selectedTopic: materialHintSchema.optional(),
   previousLesson: z.strictObject({ id: z.uuid(), title: text }).optional(),
   target: z.strictObject({ exercise: text, criteria: z.array(text).min(1) }).optional(),
+  teachingBasis: lessonTeachingBasisSchema.optional(),
   title: text.max(100),
   objectives: z.array(short).min(1).max(4),
   steps: z

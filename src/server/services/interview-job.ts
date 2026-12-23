@@ -44,7 +44,7 @@ export function createInterviewHandler(generate?: typeof generateStructured): Jo
     const started = Date.now();
     try {
       const [role, resume, jd] = await Promise.all([
-        readProjectRole(ctx, projectId, row.state.roleVersion),
+        readProjectRole(ctx, projectId, row.state.roleVersion, !!row.state.materialInterview),
         row.resumeId ? readDocument(ctx, projectId, 'resume', row.resumeId) : undefined,
         row.jdId ? readDocument(ctx, projectId, 'job_description', row.jdId) : undefined,
       ]);
@@ -69,7 +69,8 @@ export function createInterviewHandler(generate?: typeof generateStructured): Jo
         !topic.practice?.personalSkillId &&
         row.state.status === 'asking' &&
         row.state.followUpIndex === 0 &&
-        !row.state.retake
+        !row.state.retake &&
+        !row.state.materialInterview
       ) {
         const target = [
           topic.focus,

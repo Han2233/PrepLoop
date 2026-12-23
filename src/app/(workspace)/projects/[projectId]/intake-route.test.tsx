@@ -5,7 +5,10 @@ import { projectCurriculum, snapshotSchema } from '@/server/services/project-rol
 import { GeneratedRoute, Planning, TopicDetails } from './intake-route';
 
 vi.mock('./practice-growth-action', () => ({ addPracticeQuestions: vi.fn() }));
-vi.mock('./section-actions', () => ({ prioritizePreparationSection: vi.fn() }));
+vi.mock('./section-actions', () => ({
+  prioritizePreparationSection: vi.fn(),
+  reportCard: vi.fn(),
+}));
 vi.mock('../intake-actions', () => ({ retryPreparationIntake: vi.fn() }));
 
 const topic = {
@@ -61,6 +64,7 @@ it('keeps the assessment criteria behind a closed disclosure for the selected sk
     <TopicDetails projectId="project" topic={{ ...topic, skillId: 'open.practice1.topic1' }} />,
   );
   expect(html).toContain('查看评价要点');
+  expect(html).not.toContain('答案存疑');
   expect(html).toContain(topic.criteria[0]);
   expect(html).not.toMatch(/<details[^>]* open/);
   expect(html).toContain('/projects/project/skills?skill=open.practice1.topic1#skill-record');
@@ -253,4 +257,60 @@ it('links to a new goal when the preparation job rejects the role', () => {
   expect(html).toContain('目前只支持互联网岗位');
   expect(html).toContain('href="/projects/new"');
   expect(html).not.toContain('重新生成');
+});
+
+it('labels a public-bank exercise and reveals its knowledge and source only in details', () => {
+  const publicCard = {
+    id: 'product.experiment',
+    version: 2,
+    family: 'product',
+    title: '验证新功能效果',
+    terms: ['新功能', '对照', '实验'],
+    knowledge: '比较同一窗口内实验与对照的结果。',
+    criteria: ['说出比较对象', '核对分组条件'],
+    foundation: '怎样建立对照组？',
+    experience: '你们用了什么对照？',
+    extension: '如果分组后又有用户跨组，你会怎么解释结果？',
+    scenario: '新功能只发给活跃用户，如何解释转化提升？',
+    branches: [
+      { when: '提到实验', ask: '随机分到两组的是谁？' },
+      { when: '只看整体变化', ask: '变化还有哪些其他原因？' },
+    ],
+    pitfall: '活跃用户与全量用户的对比不能直接作因果结论。',
+    sourceTitle: '实验方法手册',
+    sourceVersion: '2026',
+    sourceUrl: 'https://example.test/experiment',
+    license: 'project-original',
+  };
+  const snapshot = snapshotSchema.parse({
+    plan: {
+      title: '产品准备',
+      roleName: '产品经理',
+      summary: '学习看产品变化。',
+      bank: null,
+      resumeExcerpt: null,
+      jdExcerpt: null,
+      areas: [
+        { title: '实验', topics: [{ ...topic, format: 'foundation', publicCard }] },
+        { title: '经历', topics: [topic] },
+      ],
+    },
+    bank: null,
+    model: 'fake',
+    promptRef: 'planner.intake@1#fake',
+  });
+  const { areas } = projectCurriculum(snapshot.plan, snapshot.bank, 'project');
+  const route = renderToStaticMarkup(
+    <GeneratedRoute projectId="project" snapshot={snapshot} areas={areas} states={{}} />,
+  );
+  expect(route).toContain('专业基础');
+  expect(route).not.toContain(publicCard.pitfall);
+  const details = renderToStaticMarkup(
+    <TopicDetails projectId="project" topic={areas[0]!.topics[0]!} />,
+  );
+  expect(details).toContain(publicCard.pitfall);
+  expect(details).toContain(publicCard.knowledge);
+  expect(details).toContain(publicCard.sourceUrl);
+  for (const label of ['太偏', '重复', '答案存疑']) expect(details).toContain(label);
+  expect(details).not.toMatch(/<details[^>]* open/);
 });

@@ -51,3 +51,37 @@ it('requires one independent approval for the requested duty and skips reusable 
   );
   expect(result?.approved.map((a) => a.topic.exercise)).toEqual([items[0]!.topic.exercise]);
 });
+
+it('keeps distinct practice formats across the offline shortlist for a shared duty', async () => {
+  const duty = '规划首页上线';
+  const seed = {
+    area: 0,
+    core: true,
+    duty,
+    skillId: 'open.demo',
+    title: '首页上线',
+    exercise: '首页发布时间变了，你先核对哪一项安排？',
+    criteria: ['说明排期限制', '核对新计划'],
+  };
+  const role = '平台运营';
+  const targets = growthTargets(role, [seed], new Set(), 3, 1, 0);
+  expect(new Set(targets.map((target) => target.angle.dimension)).size).toBe(3);
+  const result = await growPractice(
+    role,
+    targets,
+    [seed],
+    { evalRunId: 'mock', recordCall: () => undefined },
+    new AbortController().signal,
+    createModelAdapter(new FakeLLM(), 'local').generateStructured,
+  );
+  const approved = result?.approved ?? [];
+  expect(approved).toHaveLength(3);
+  expect(approved.map(({ topic }) => topic.format)).toEqual([
+    'foundation',
+    'experience',
+    'foundation',
+  ]);
+  expect(approved.find(({ topic }) => topic.format === 'experience')?.topic.exercise).toContain(
+    '由你独立完成',
+  );
+});

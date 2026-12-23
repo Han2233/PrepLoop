@@ -468,3 +468,20 @@ it('uses prior session questions locally for rejection, never as conversational 
     expect(call.messages[0]!.content).not.toContain(main.question);
   }
 });
+
+it('only recovers an interactive hands-on input from the visible task, never hidden notes', async () => {
+  const state = spokenSession();
+  const practice = state.plan[0]!.practice!;
+  const task = '给定 SELECT * FROM p WHERE team=? AND age>? ORDER BY age，请设计索引。';
+  practice.format = 'task';
+  const bad = () => harness({ 'interview.question': [reply({}), reply({})] });
+  await expect(bad().step(state)).rejects.toMatchObject({ code: 'invalid_schema' });
+  practice.taskBrief = task;
+  const nextState = await bad().step(state);
+  expect(nextState.turns[0]).toMatchObject({
+    material: task,
+    call: null,
+    recovery: 'invalid_schema',
+  });
+  expect(JSON.stringify(nextState.turns)).not.toContain('内部');
+});

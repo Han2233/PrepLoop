@@ -35,7 +35,7 @@ describe('interview library', () => {
       ...input,
       usedIds: first.map(({ id }) => id),
     });
-    expect(next.map((angle) => angle.family)).toEqual(['operations', 'operations', 'internet']);
+    expect(next.map((angle) => angle.family)).toEqual(['operations', 'internet', 'internet']);
     expect(
       selectInterviewLibraryAngles({ roleName: '开孔工', duty: '根据图纸加工' })[0]?.family,
     ).toBe('internet');
@@ -46,4 +46,37 @@ describe('interview library', () => {
       selectInterviewLibraryAngles({ roleName: 'Unknown', duty: 'Set campaign targets' })[0],
     ).toMatchObject({ family: 'internet' });
   });
+});
+
+it.each([
+  ['后端工程师', '用户转化漏斗和缓存一致性', 'software'],
+  ['AI 应用后端研发工程师', '缓存与事务', 'ai'],
+  ['Business Intelligence Analyst', '开发知识库报表', 'data'],
+  ['产品负责人', '确认数据库接口', 'product'],
+  ['客服主管', '分析渠道转化', 'support'],
+  ['广告视觉设计师', '核对广告归因', 'design'],
+  ['Front-end Engineer', '用户调研、数据库', 'frontend'],
+  ['移动端研发', '实现前端组件', 'mobile'],
+  ['测试工程师', '检查广告转化回归', 'test'],
+  ['SRE 工程师', '维护数据库和缓存', 'sre'],
+  ['Software Engineer - SRE', '维护数据库和缓存', 'sre'],
+  ['技术平台工程师', '维护线上监控', 'platform'],
+  ['Data Engineer', '分析业务漏斗', 'analytics'],
+  ['用户增长运营', '内容分发', 'growth'],
+  ['社区运营', '处理工单与投诉', 'content'],
+  ['商家运营', '优惠券核销与推广', 'ecommerce'],
+  ['广告投放优化师', '优化商品详情页', 'ads'],
+  ['支付研发工程师', '维护数据库和缓存', 'payments'],
+  ['云计算售前', '核对商家平台数据', 'cloudsales'],
+  ['游戏客户端开发工程师', '排查移动端应用启动缓慢', 'gamedev'],
+  ['活动运营', '核对平台指标', 'operations'],
+])('keeps %s within its specialty when duties mention adjacent roles', (roleName, duty, family) => {
+  expect(selectInterviewLibraryAngles({ roleName, duty })[0]?.family).toBe(family);
+});
+
+it('does not use online tools to infer a specialty for a stated outside role', () => {
+  expect(
+    selectInterviewLibraryAngles({ roleName: '门店运营主管', duty: '用小程序优化投放转化' })[0]
+      ?.family,
+  ).toBe('internet');
 });
