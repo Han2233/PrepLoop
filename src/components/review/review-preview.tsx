@@ -11,6 +11,7 @@ export function ReviewPreview({
       question: string;
       claim: string;
       quote?: string;
+      suggestion: string | null;
       clarification: string | null;
     }[];
   } | null;
@@ -30,8 +31,12 @@ export function ReviewPreview({
           {preview.checked} / {preview.total}
         </span>
       </div>
-      {preview.items.map(({ id, question, claim, quote, clarification }) => (
-        <details key={id} className="border-border-subtle grid gap-2 border-t pt-3">
+      {preview.items.map(({ id, question, claim, quote, clarification, suggestion }, index) => (
+        <details
+          key={id}
+          open={index === 0}
+          className="border-border-subtle grid gap-2 border-t pt-3"
+        >
           <summary className="text-body cursor-pointer font-medium">{question}</summary>
           <p className="text-body pt-2">{claim}</p>
           {quote && (
@@ -39,7 +44,11 @@ export function ReviewPreview({
               {quote}
             </blockquote>
           )}
-          {clarification && <p className="text-meta text-muted-foreground pt-2">{clarification}</p>}
+          {suggestion && (
+            <p className="text-body text-primary pt-2 wrap-anywhere">
+              {clarification ? '还需确认' : '下次可以这样答'} · {suggestion}
+            </p>
+          )}
         </details>
       ))}
     </Card>

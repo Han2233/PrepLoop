@@ -1,3 +1,4 @@
+import { scheduleReview } from '../domain/review-schedule';
 import { materialForTurn } from '../domain/interview-material';
 import { and, eq, inArray, ne, or } from 'drizzle-orm';
 import { z } from 'zod';
@@ -248,8 +249,6 @@ async function resolveRetakeTasks(
   }
 }
 
-const reviewConcurrency = 2;
-
 export function createReviewHandler(generate?: typeof generateStructured): JobHandler {
   return async ({ ctx, job, signal, checkpoint }) => {
     const parsed = reviewPayload.safeParse(job.payload);
@@ -330,7 +329,12 @@ export function createReviewHandler(generate?: typeof generateStructured): JobHa
       loadKnowledgeCards(role),
     ]);
     const reviewed = new Set(saved.map((q) => q.qaItemId));
-    const pending = archive.items.filter((item) => !reviewed.has(item.id));
+    const lengths = new Map(archive.speech.map(({ id, text }) => [id, text.trim().length]));
+    const { items: pending, concurrency } = scheduleReview(
+      archive.items.filter((item) => !reviewed.has(item.id)),
+      job.attempts,
+      (item) => item.answerUtteranceIds.reduce((sum, id) => sum + (lengths.get(id) ?? 0), 0),
+    );
     const reviewItem = async (item: Item) => {
       signal.throwIfAborted();
       const contextual = reviewUsesInterviewContext(archive, item);
@@ -440,9 +444,7 @@ export function createReviewHandler(generate?: typeof generateStructured): JobHa
       }
     };
     // Drain in-flight work before releasing the lease. Each verified item can be read independently.
-    const results = await Promise.allSettled(
-      Array.from({ length: Math.min(reviewConcurrency, pending.length) }, processItems),
-    );
+    const results = await Promise.allSettled(Array.from({ length: concurrency }, processItems));
     for (const result of results) if (result.status === 'rejected') throw result.reason;
     await ctx.db.transaction(async (db) => {
       await checkpoint({ step: done.step, state: done.state }, db);

@@ -7,7 +7,7 @@ import {
   createInterviewState,
   type InterviewState,
 } from '../domain/interview-state';
-import { interviewMainCriteria, runInterviewStep } from './interview-step';
+import { interviewMainCriteria, recoverTimedOutMain, runInterviewStep } from './interview-step';
 
 const role = await loadRoleConfig('backend');
 const documents = { resume: '我维护排班表。', job_description: '参与服务可靠性建设。' };
@@ -484,4 +484,43 @@ it('only recovers an interactive hands-on input from the visible task, never hid
     recovery: 'invalid_schema',
   });
   expect(JSON.stringify(nextState.turns)).not.toContain('内部');
+});
+
+it('uses a standalone same-topic exercise on timeout and preserves a contextual opening', () => {
+  const state = spokenSession();
+  const topic = state.plan[0]!;
+  topic.angle = 'practice';
+  topic.practice!.format = 'foundation';
+  topic.practice!.routeExercise = '什么条件下同一个请求可以安全重试？';
+  expect(recoverTimedOutMain(state, role, documents)?.turns[0]).toMatchObject({
+    question: topic.practice!.routeExercise,
+    call: null,
+    basis: null,
+    recovery: 'wait_timeout',
+  });
+  topic.practice!.recentQuestions = [topic.practice!.routeExercise];
+  expect(recoverTimedOutMain(state, role, documents)).toBeUndefined();
+  topic.practice!.recentQuestions = [];
+  topic.angle = 'experience';
+  expect(recoverTimedOutMain(state, role, documents)).toBeUndefined();
+  topic.angle = 'practice';
+  topic.practice!.routeExercise = '你做过的项目里，那次重试为什么没有失败？';
+  expect(recoverTimedOutMain(state, role, documents)).toBeUndefined();
+});
+
+it('does not turn a practical timeout into a theory question or invent input', () => {
+  const state = spokenSession();
+  const topic = state.plan[0]!;
+  topic.angle = 'practice';
+  topic.practice!.format = 'task';
+  const brief = '给定 SELECT * FROM p WHERE team=? AND age>? ORDER BY age，请设计索引。';
+  topic.practice!.routeExercise = brief;
+  expect(recoverTimedOutMain(state, role, documents)).toBeUndefined();
+  topic.practice!.taskBrief = brief;
+  expect(recoverTimedOutMain(state, role, documents)?.turns[0]).toMatchObject({
+    material: brief,
+    call: null,
+    basis: null,
+    recovery: 'wait_timeout',
+  });
 });

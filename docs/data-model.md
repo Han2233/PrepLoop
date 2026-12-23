@@ -202,3 +202,10 @@
 准备路线的 topic 可有 `format` 和版本化 `publicCard`。面试 plan 的 practice 可固定相同信息以及 `allowHandoff`。递进追问理由需要 `anchorQuote` 对应当次回答。面经场次保存 `materialInterview.materialId`，每个主问题保存 `materialQuestion.itemId` 和核对后的题面。选中的中性考点追加到本人项目的 `materialTopics`。普通场次不需要这些字段。
 
 短课内容可有 `teachingBasis`，保存题型、知识点、易错点和专业出处。复盘检索快照中 `pinned=true` 标记与原题绑定的专业资料，记录来源版本，可省略未记录的页面查阅日期。复测保留同技能的卡片快照。旧项目、历史短课和复盘继续使用各自的快照。字段在既有 JSON 列中追加，没有修改关系表或历史迁移。
+
+### O13 生成与等待状态
+
+- 面试主问题和预备题可保存内部 materialCheck。仅包含同一题面材料的核验结论，不属于用户回答或转写。预备题有材料却无可用核验时重新生成。题目 recovery 可记录 wait_timeout。单步任务状态中的 timeoutRetry 和 freshBudget 用于同一版本的超时续跑。
+- 板块任务可在检查点记录 indices。每次提交重新读取项目快照，已发布板块不撤销。动态题可以同时保存 readyCall 和版本化 publicCard。
+- 短课任务载荷可选 brief 或 warmup，分别固定原考点的专业出处或练习和要求。修订检查点用 local 标识局部稿。复盘预览从已核验结果实时读取，不新增报告类型。
+- 以上数据均使用现有 JSON 字段，旧记录可读，无表结构变动。

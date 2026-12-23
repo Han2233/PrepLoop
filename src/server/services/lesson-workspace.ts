@@ -3,6 +3,8 @@ import { z } from 'zod';
 import { and, desc, eq } from 'drizzle-orm';
 import { lessonResponse, type LessonStepTarget } from '../../lib/lesson';
 import { typicalDuration, type LessonGenerationSnapshot } from '../../lib/lesson-generation';
+import { criteriaCovered } from '../domain/lesson-review';
+import { lessonProgressSchema } from '../pipelines/lesson';
 import { readProject } from '../db/repositories/projects';
 import { jobs, lessonStepAnswers } from '../db/schema';
 import { AppError } from '../errors';
@@ -47,6 +49,36 @@ export async function lessonWorkspace(ctx: ServiceContext, projectId: string, le
   const input = lessonJobPayload.safeParse(job?.payload);
   if (!job || !input.success || input.data.projectId !== projectId) return null;
   const state = job.state;
+  // Until the independent audit clears the full draft, only pinned public reading is visible.
+  const checked =
+    (job.status === 'running' || job.status === 'queued') &&
+    (job.step === 'checking_practice' || job.step === 'publishing')
+      ? lessonProgressSchema.safeParse(state)
+      : undefined;
+  const latest =
+    checked?.success && !checked.data.revised
+      ? (checked.data.revisions?.at(-1) ?? {
+          draft: checked.data.initial,
+          audit: checked.data.audit,
+        })
+      : undefined;
+  const first =
+    latest?.audit && criteriaCovered(latest.audit.output) && latest.audit.output.edits.length === 0
+      ? latest.draft.output.steps[0]
+      : undefined;
+  const publicHits = input.data.version === 5 ? input.data.publicCandidates.hits : [];
+  const selected = checked?.success ? checked.data.sourceSelection?.passages : undefined;
+  const references = new Map<string, { title: string; url: string; sourceVersion: string }>();
+  for (const n of first?.sourceNumbers ?? []) {
+    const hitIndex = selected?.[n - 1];
+    const hit = hitIndex && publicHits[hitIndex - 1];
+    if (hit)
+      references.set(hit.sourceUrl + ':' + hit.sourceVersion, {
+        title: hit.sourceTitle,
+        url: hit.sourceUrl,
+        sourceVersion: hit.sourceVersion,
+      });
+  }
   const generation: LessonGenerationSnapshot = {
     status: job.status,
     step: job.step,
@@ -61,6 +93,16 @@ export async function lessonWorkspace(ctx: ServiceContext, projectId: string, le
     status: job.status,
     error: job.error,
     source: input.data.source,
+    ...('brief' in input.data && input.data.brief && { brief: input.data.brief }),
+    ...('warmup' in input.data && input.data.warmup && { warmup: input.data.warmup }),
+    ...(first && {
+      preview: {
+        title: first.title,
+        text: first.body,
+        ...(first.diagram && { diagram: first.diagram }),
+        references: [...references.values()],
+      },
+    }),
     generation,
     // The current attempt starts when the job became due; a retry moves this forward.
     attemptStartedAt: job.runAfter.toISOString(),

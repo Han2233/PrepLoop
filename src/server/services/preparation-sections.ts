@@ -1,4 +1,5 @@
 import {
+  attachPublicEvidence,
   inferFormat,
   inScope,
   publicExercises,
@@ -139,6 +140,7 @@ async function build(
   ]);
   const spec = progress.items[index];
   const prior = plan.areas.flatMap((a) => a.topics);
+  const jobDescription = jd?.text ?? plan.jdExcerpt ?? '';
   const input = {
     roleName: plan.roleName,
     summary: plan.summary,
@@ -166,41 +168,59 @@ async function build(
         result.output.gaps.filter((t) => inScope(plan.roleName, t.duty, t.exercise)),
       ),
       uncertain: result.output.uncertain,
+      jobDescription,
     };
   }
-  const result = await expandSection({ ...input, index }, callContext, signal, generate);
-  const authored = publicExercises(
-    plan.roleName,
-    spec!,
-    prior,
-    jd?.text ?? plan.jdExcerpt ?? '',
-    progress.items,
+  const authored = publicExercises(plan.roleName, spec!, prior, jobDescription, progress.items);
+  // The same batch also publishes curated questions. Let the author see them before drafting.
+  const result = await expandSection(
+    {
+      ...input,
+      index,
+      existing: [
+        ...input.existing,
+        ...authored.map(({ title, duty, exercise }) => ({ title, duty, exercise })),
+      ],
+    },
+    callContext,
+    signal,
+    generate,
   );
   const topics = uniqueExercises<SectionExercise | DepthExercise>(prior, [
     ...authored,
     ...result.output.topics.filter((t) => inScope(plan.roleName, t.duty, t.exercise)),
   ]);
   if (!topics.length && !plan.areas[index]!.topics.length) return null;
-  return { call: callRef(result), topics, uncertain: [] };
+  return { call: callRef(result), topics, uncertain: [], jobDescription };
 }
 
 function append(
   { snapshot, progress }: Active,
   index: number,
   result: Awaited<ReturnType<typeof build>>,
+  candidates: (SectionExercise | DepthExercise)[],
 ) {
   const { plan } = snapshot;
   const item = progress.items[index];
-  if (item) item.status = result ? 'ready' : 'failed';
+  if (item)
+    item.status =
+      result && (candidates.length || plan.areas[index]!.topics.length) ? 'ready' : 'failed';
   else progress.audit = result ? 'ready' : 'failed';
   if (!result) return;
-  const topics = result.topics.map((topic: SectionExercise | DepthExercise) => ({
-    ...topic,
-    format: topic.format ?? inferFormat(topic.exercise),
-    catalogSkill: null,
-    ...(!('publicCard' in topic) && { readyCall: result.call }),
-    practiceId: (plan.bank ?? 'open') + '.practice.r' + randomUUID().replaceAll('-', ''),
-  }));
+  const topics = candidates.map((topic) => {
+    const authored = 'publicCard' in topic;
+    const card = authored
+      ? topic.publicCard
+      : attachPublicEvidence(plan.roleName, topic.duty, topic, result.jobDescription);
+    return {
+      ...topic,
+      format: topic.format ?? inferFormat(topic.exercise),
+      catalogSkill: null,
+      ...(card && { publicCard: card }),
+      ...(!authored && { readyCall: result.call }),
+      practiceId: (plan.bank ?? 'open') + '.practice.r' + randomUUID().replaceAll('-', ''),
+    };
+  });
   if (!progress.firstSkillId && topics.length) progress.firstSkillId = topics[0]!.practiceId;
   if (item) {
     plan.areas[index]!.topics.push(...topics);
@@ -221,8 +241,7 @@ function append(
   }
 }
 
-// One job claims one section. Publish and enqueue its successor under the same
-// project lock and lease. The model runs between transactions, never inside one.
+// One lease owns up to two independent sections. Each publishes against the latest snapshot.
 export function createSectionHandler(generate?: typeof generateStructured): JobHandler {
   return async ({ ctx, job, checkpoint, signal }) => {
     const target = payloadSchema.parse(job.payload);
@@ -234,36 +253,78 @@ export function createSectionHandler(generate?: typeof generateStructured): JobH
       const active = await current(tx, target);
       if (!active) return null;
       const { progress, snapshot } = active;
-      const index = nextSection(
-        progress.items,
-        snapshot.plan.areas.map((a) => a.topics.length),
-      );
-      if (index === -1) {
-        if (!canAudit(progress)) return null;
-        progress.audit = 'running';
-      } else {
-        const item = progress.items[index]!;
-        item.status = 'running';
-        item.requested = false;
+      const counts = snapshot.plan.areas.map((a) => a.topics.length);
+      const remaining = progress.items.map((item) => ({ ...item }));
+      const indices: number[] = [];
+      // If no question is usable yet, let the first ready section set the path for subsequent work.
+      const parallelism = counts.some((count) => count > 0) ? 2 : 1;
+      for (let slot = 0; slot < parallelism; slot++) {
+        const index = nextSection(remaining, counts);
+        if (index === -1) break;
+        indices.push(index);
+        remaining[index]!.status = 'ready';
+        progress.items[index]!.status = 'running';
+        progress.items[index]!.requested = false;
       }
-      await checkpoint({ step: 'expanding', state: { index } }, db);
-      await publish(tx, projectId, snapshot);
-      return { active, index };
+      if (!indices.length && canAudit(progress)) {
+        progress.audit = 'running';
+        indices.push(-1);
+      }
+      if (indices.length) {
+        await checkpoint({ step: 'expanding', state: { indices } }, db);
+        await publish(tx, projectId, snapshot);
+      }
+      return { active, indices };
     });
     if (!claim) return done;
-    const { index, active } = claim;
-    const result = await build(ctx, active, index, signal, generate).catch((error) => {
-      if (signal.aborted || !(error instanceof ModelCallError || error instanceof AppError))
-        throw error;
-      return null;
-    });
+    const { indices, active } = claim;
+    const runSection = async (
+      index: number,
+      input: Active,
+      retryDuplicate: boolean,
+    ): Promise<boolean> => {
+      const result = await build(ctx, input, index, signal, generate).catch((error) => {
+        if (signal.aborted || !(error instanceof ModelCallError || error instanceof AppError))
+          throw error;
+        return null;
+      });
+      const outcome = await ctx.db.transaction(async (db) => {
+        const tx = { ...ctx, db };
+        const latest = await current(tx, target);
+        if (!latest) return true;
+        const candidates = uniqueExercises(
+          latest.snapshot.plan.areas.flatMap((area) => area.topics),
+          result?.topics ?? [],
+        );
+        if (
+          retryDuplicate &&
+          index >= 0 &&
+          result?.topics.length &&
+          !candidates.length &&
+          !latest.snapshot.plan.areas[index]!.topics.length
+        )
+          return latest;
+        await checkpoint({ step: 'expanding', state: { indices } }, db);
+        append(latest, index, result, candidates);
+        await publish(tx, projectId, latest.snapshot);
+        return index === -1
+          ? latest.progress.audit === 'ready'
+          : latest.progress.items[index]?.status === 'ready';
+      });
+      // Another section may have published the identical decision. Use the new context once.
+      return typeof outcome === 'boolean' ? outcome : runSection(index, outcome, false);
+    };
+    const outcomes = await Promise.allSettled(
+      indices.map((index) => runSection(index, active, true)),
+    );
+    const failed = outcomes.find((outcome) => outcome.status === 'rejected');
+    if (failed?.status === 'rejected') throw failed.reason;
     const committed = await ctx.db.transaction(async (db) => {
       const tx = { ...ctx, db };
       const latest = await current(tx, target);
       if (!latest) return false;
       await checkpoint(saved, db);
       const { snapshot, progress, project } = latest;
-      append(latest, index, result);
       progress.sequence++;
       await publish(tx, projectId, snapshot);
       if (progress.items.some((item) => item.status === 'pending') || canAudit(progress)) {
@@ -277,7 +338,8 @@ export function createSectionHandler(generate?: typeof generateStructured): JobH
       }
       return true;
     });
-    if (committed && !result) throw new JobFailure('section_generation_failed', false);
+    if (committed && outcomes.some((outcome) => outcome.status === 'fulfilled' && !outcome.value))
+      throw new JobFailure('section_generation_failed', false);
     return done;
   };
 }

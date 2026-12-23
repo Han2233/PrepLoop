@@ -2,6 +2,7 @@ import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { interviewIds } from '../../lib/interviews';
 import { productReviewPromptRefs } from '../agents/reviewer';
+import { previewPriority } from '../domain/review-schedule';
 import { retryFailedJob } from '../db/repositories/jobs';
 import { AppError } from '../errors';
 import { findings, jobs, qaItems, reviewItems, reviews, utterances } from '../db/schema';
@@ -171,26 +172,30 @@ export async function readReviewPreview(
   return {
     checked: visibleQuestions.length,
     total: questions.length,
-    items: visibleQuestions.flatMap(({ id, speechIds }) =>
-      verified
-        .filter((row) => row.questionId === id)
-        .flatMap((row) =>
-          row.finding
-            ? [
-                {
-                  id: row.id,
-                  question: speechIds.map((speechId) => text.get(speechId)).join(' '),
-                  claim: row.finding.claim,
-                  quote: row.finding.evidence[0]?.quote,
-                  clarification:
-                    row.finding.issueType === 'insufficient_context'
-                      ? row.finding.suggestion
-                      : null,
-                },
-              ]
-            : [],
-        ),
-    ),
+    items: visibleQuestions
+      .flatMap(({ id, speechIds }) =>
+        verified
+          .filter((row) => row.questionId === id)
+          .flatMap((row) =>
+            row.finding
+              ? [
+                  {
+                    id: row.id,
+                    question: speechIds.map((speechId) => text.get(speechId)).join(' '),
+                    claim: row.finding.claim,
+                    quote: row.finding.evidence[0]?.quote,
+                    priority: previewPriority(row.finding.issueType),
+                    suggestion: row.finding.suggestion,
+                    clarification:
+                      row.finding.issueType === 'insufficient_context'
+                        ? row.finding.suggestion
+                        : null,
+                  },
+                ]
+              : [],
+          ),
+      )
+      .sort((a, b) => a.priority - b.priority),
   };
 }
 

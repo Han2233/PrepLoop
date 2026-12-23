@@ -6,6 +6,13 @@ import type { InterviewTopic } from '../../domain/interview-state';
 import { z } from 'zod';
 import type { DocumentKind } from '../../../lib/project-documents';
 
+export const materialAssessment = z.object({
+  usable: z.boolean(),
+  supported: z.string().max(260),
+  unconfirmed: z.string().max(260),
+});
+export type MaterialAssessment = z.infer<typeof materialAssessment>;
+
 export interface InterviewMaterials {
   roleName: string;
   session?: { round: SessionOptions['round']; angle: NonNullable<InterviewTopic['angle']> };

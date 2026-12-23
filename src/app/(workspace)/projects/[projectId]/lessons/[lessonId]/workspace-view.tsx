@@ -49,6 +49,24 @@ function Origin({ projectId, source }: { projectId: string; source: LessonSource
   );
 }
 
+function LessonSourceLink({
+  reference,
+}: {
+  reference: { title: string; url: string; sourceVersion: string };
+}) {
+  return (
+    <a
+      className="text-meta text-primary inline-flex w-fit items-center gap-1.5"
+      href={reference.url}
+      target="_blank"
+      rel="noreferrer"
+    >
+      {reference.title} · {reference.sourceVersion}
+      <ExternalLink aria-hidden className="size-4 shrink-0" />
+    </a>
+  );
+}
+
 export function LessonGenerationStatus({
   projectId,
   view,
@@ -68,6 +86,53 @@ export function LessonGenerationStatus({
     <Card className="mx-auto grid w-full max-w-[720px] gap-4">
       <Origin projectId={projectId} source={view.source} />
       <h1 className="text-heading font-semibold">{active ? '正在生成短课' : '生成短课'}</h1>
+      {view.preview ? (
+        <section
+          aria-label="第一节已核验"
+          className="border-raised-border bg-muted/40 rounded-item grid min-w-0 gap-3 border p-4"
+        >
+          <h2 className="text-title font-semibold">{view.preview.title}</h2>
+          {view.preview.diagram && <LessonVisual diagram={view.preview.diagram} />}
+          <p className="text-body leading-relaxed wrap-anywhere whitespace-pre-line">
+            {view.preview.text}
+          </p>
+          {view.preview.references.map((reference) => (
+            <LessonSourceLink key={reference.title + reference.url} reference={reference} />
+          ))}
+        </section>
+      ) : view.brief ? (
+        <section
+          aria-label="先看知识要点"
+          className="border-raised-border bg-muted/40 rounded-item grid min-w-0 gap-2 border p-4"
+        >
+          <h2 className="text-title font-semibold">{view.brief.title}</h2>
+          <p className="text-body leading-relaxed wrap-anywhere whitespace-pre-line">
+            {view.brief.text}
+          </p>
+          {view.brief.pitfall && (
+            <p className="text-meta text-muted-foreground">易错点　{view.brief.pitfall}</p>
+          )}
+          <LessonSourceLink reference={view.brief.reference} />
+        </section>
+      ) : view.warmup ? (
+        <section
+          aria-label="课前自查"
+          className="border-raised-border bg-muted/40 rounded-item grid min-w-0 gap-3 border p-4"
+        >
+          <h2 className="text-title font-semibold">课前想一想</h2>
+          <p className="text-body leading-relaxed wrap-anywhere whitespace-pre-line">
+            {view.warmup.exercise}
+          </p>
+          <details>
+            <summary className="text-primary cursor-pointer">这题看什么</summary>
+            <ul className="list-disc space-y-1 pt-2 pl-5">
+              {view.warmup.criteria.map((criterion, i) => (
+                <li key={i}>{criterion}</li>
+              ))}
+            </ul>
+          </details>
+        </section>
+      ) : null}
       <LessonGenerationProgress
         generation={view.generation}
         attemptStartedAt={view.attemptStartedAt}

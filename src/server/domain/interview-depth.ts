@@ -84,6 +84,42 @@ export function materialReference(roleName: string, question: string) {
   return candidates.length === 1 ? candidates[0] : undefined;
 }
 
+// A generated question keeps its own wording, rubric and provenance. Its
+// reference must be supported locally; the rest of the JD only gates the family.
+export function attachPublicEvidence(
+  roleName: string,
+  duty: string,
+  topic: { title: string; exercise: string },
+  jobDescription = '',
+): PublicCard | undefined {
+  const normalize = (value: string) => value.normalize('NFKC').toLowerCase();
+  // Distinguish the request from the background in a long case.
+  const clauses = normalize(topic.exercise)
+    .split(/[。；;，,？！?!\n]/u)
+    .map((s) => s.trim())
+    .filter(Boolean);
+  const asks = clauses.filter((s) =>
+    /如何|什么|怎么|哪[一类些个种条项]|为何|为什么|是否|怎样|请|说说|解释|设计|写出|给出|\b(?:what|why|which|how|explain|describe|design)\b/u.test(
+      s,
+    ),
+  );
+  const question = asks.length ? asks.join(' ') : (clauses.at(-1) ?? '');
+  const title = normalize(topic.title);
+  const scope = normalize(duty);
+  const candidates = matchPublicCards(roleName, question, jobDescription).filter((card) => {
+    const hits = card.terms.filter((term) => keyword(question, term));
+    const inTitle = card.terms.some((term) => keyword(title, term));
+    if (!inTitle && normalize(card.title) !== title) return false;
+    if (hits.some((term) => term.length >= 3)) return true;
+    // Short names are often ordinary verbs. Require a second subject signal.
+    if (card.terms.some((term) => !hits.includes(term) && keyword(scope + ' ' + title, term)))
+      return true;
+    const rest = hits.reduce((value, term) => value.replaceAll(term, ' '), normalize(card.title));
+    return [...rest.matchAll(/(?=(\p{Script=Han}{2}))/gu)].some((m) => scope.includes(m[1]!));
+  });
+  return candidates.length === 1 ? candidates[0] : undefined;
+}
+
 export interface DepthExercise {
   duty: string;
   title: string;

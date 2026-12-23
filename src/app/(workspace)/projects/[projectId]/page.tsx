@@ -44,7 +44,7 @@ import {
 } from '@/server/services/interviews';
 import { materialSuggestions } from '@/server/services/personal-materials';
 import { preparationView } from '@/server/services/prep-checklists';
-import { intakeDocuments, intakeStatus } from '@/server/services/project-intake';
+import { intakeDocuments, intakeStatus, preparationWarmup } from '@/server/services/project-intake';
 import { sectionQueueStopped } from '@/server/services/preparation-sections';
 import { routeRefreshStatus } from '@/server/services/project-refresh';
 import { activeInterview, projectNextStep } from '@/server/services/project-next-step';
@@ -75,14 +75,13 @@ export default async function ProjectPage({
   if (!overview) notFound();
   const { project } = overview;
   const home = '/projects/' + project.id;
-  if (project.intakeGoal !== null && !project.intakeSnapshot)
-    return (
-      <Planning
-        id={project.id}
-        goal={project.intakeGoal}
-        job={await intakeStatus(ctx, project.id)}
-      />
-    );
+  if (project.intakeGoal !== null && !project.intakeSnapshot) {
+    const [job, warmup] = await Promise.all([
+      intakeStatus(ctx, project.id),
+      preparationWarmup(ctx, project),
+    ]);
+    return <Planning id={project.id} goal={project.intakeGoal} job={job} warmup={warmup} />;
+  }
   const refresh = await routeRefreshStatus(ctx, project.id);
   if (refresh) {
     const previous = project.intakeSnapshot

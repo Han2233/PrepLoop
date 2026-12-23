@@ -1,4 +1,3 @@
-import { z } from 'zod';
 import { ModelCallError } from '../../ai/types';
 import { generateStructured } from '../../ai';
 import type { CallContext } from '../../ai/call-record';
@@ -15,16 +14,12 @@ import {
   followUpSchema,
   isConciseQuestion,
   mainQuestionSchema,
+  materialAssessment,
+  type MaterialAssessment,
   repeatedMainQuestion,
   type InterviewMaterials,
   type InterviewDecision,
 } from './schema';
-
-const materialAssessment = z.object({
-  usable: z.boolean(),
-  supported: z.string().max(260),
-  unconfirmed: z.string().max(260),
-});
 
 async function checkMaterial(
   question: string,
@@ -230,8 +225,9 @@ export async function askMainQuestion(
       generate,
     );
     if (checked?.usable === false) throw new ModelCallError('invalid_schema');
+    return { ...result, materialCheck: checked };
   }
-  return result;
+  return { ...result, materialCheck: undefined };
 }
 
 export async function decideFollowUp(
@@ -239,6 +235,7 @@ export async function decideFollowUp(
   ctx: CallContext,
   signal?: AbortSignal,
   generate = generateStructured,
+  publishedCheck?: MaterialAssessment,
 ) {
   const next: InterviewDecision = {
     decision: 'next_question',
@@ -253,7 +250,8 @@ export async function decideFollowUp(
     latest?.answer &&
     latest.followUpIndex === 0 &&
     !explicitlySkipsQuestion(latest.answer)
-      ? await checkMaterial(latest.question, materials.visibleMaterial, ctx, signal, generate)
+      ? (publishedCheck ??
+        (await checkMaterial(latest.question, materials.visibleMaterial, ctx, signal, generate)))
       : undefined;
   return generate({
     purpose: 'interview.follow_up',

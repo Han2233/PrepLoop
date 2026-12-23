@@ -1,5 +1,6 @@
 import { z } from 'zod';
-import { inferFormat } from '../domain/interview-depth';
+import { attachPublicEvidence, inferFormat, publicExercises } from '../domain/interview-depth';
+import { warmupCard } from '../domain/preparation-warmup';
 import { draftOutline, outlineSchema, type SectionSpec } from '../agents/planner/sections';
 import { matchIntake } from '../agents/planner/intake-match';
 import type { IntakePlan } from '../agents/planner/intake';
@@ -128,6 +129,8 @@ export async function planSections(
     },
   );
   const bank = matched?.bank ?? null;
+  const starterEvidence =
+    starter && attachPublicEvidence(base.roleName, starter.duty, starter, input.jd);
   const plan: IntakePlan = {
     ...base,
     bank: bank?.roleId ?? null,
@@ -139,10 +142,31 @@ export async function planSections(
         catalogSkill: matched?.plan.areas[i]?.topics[0]?.catalogSkill ?? null,
         format: t.format ?? inferFormat(t.exercise),
         readyCall: locked.call,
+        ...(starterEvidence && { publicCard: starterEvidence }),
         practiceId: (bank?.roleId ?? 'open') + '.practice.r' + job.id.replaceAll('-', '') + 't1',
       })),
     })),
   };
+  const warmup = warmupCard(input.goal, input.jd);
+  // Bind the same practice shown while waiting only when the verified outline has a natural slot.
+  const warmupSkill = (bank?.roleId ?? 'open') + '.practice.r' + job.id.replaceAll('-', '') + 't0';
+  if (warmup) {
+    for (const [index, section] of sections.entries()) {
+      if (section.priority !== 'core') continue;
+      const found = publicExercises(base.roleName, section, [], input.jd, sections).find(
+        (topic) => topic.format === 'foundation' && topic.publicCard.id === warmup.id,
+      );
+      if (!found) continue;
+      if (!plan.areas[index]!.topics.some((topic) => topic.exercise === found.exercise)) {
+        plan.areas[index]!.topics.unshift({
+          ...found,
+          catalogSkill: null,
+          practiceId: warmupSkill,
+        });
+      }
+      break;
+    }
+  }
   const progress: Progress = {
     generationId: job.id,
     includeGoal: !!input.goal,
@@ -159,7 +183,8 @@ export async function planSections(
     plan.jdExcerpt = previous.jdExcerpt;
     reconcile(plan, progress, project);
   }
-  const first = projectCurriculum(plan, bank, project.id).areas.flatMap((a) => a.topics)[0];
+  const topics = projectCurriculum(plan, bank, project.id).areas.flatMap((a) => a.topics);
+  const first = topics.find((topic) => topic.skillId === warmupSkill) ?? topics[0];
   if (first) progress.firstSkillId = first.skillId;
   return snapshotSchema.parse({
     plan,

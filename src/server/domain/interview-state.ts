@@ -5,7 +5,11 @@ import type { SupplementSource } from '../../lib/fact-supplement';
 import { z } from 'zod';
 import type { SessionOptions } from '../../lib/interview-session';
 import { defaultInterviewSettings, maxFollowUpsSchema } from '../../lib/interviews';
-import type { InterviewDecision, MainQuestion } from '../agents/interviewer/schema';
+import type {
+  InterviewDecision,
+  MainQuestion,
+  MaterialAssessment,
+} from '../agents/interviewer/schema';
 import type { RoleConfig } from '../content/role-config';
 
 const topicSchema = z.strictObject({
@@ -82,7 +86,8 @@ export interface InterviewTurn extends MainQuestion {
   acknowledgedAt?: string;
   reviewScope?: string[];
   prepared?: true;
-  recovery?: 'invalid_json' | 'invalid_schema' | 'truncated' | 'empty_content';
+  materialCheck?: MaterialAssessment;
+  recovery?: 'invalid_json' | 'invalid_schema' | 'truncated' | 'empty_content' | 'wait_timeout';
   decisionMs?: number;
   skippedAt?: string;
   skipped?: true;
@@ -143,7 +148,12 @@ type InterviewEvent =
   | { type: 'skip'; skippedAt?: string }
   | { type: 'recover_main'; draft: MainQuestion; reason: NonNullable<InterviewTurn['recovery']> }
   | { type: 'skip_invalid_probe' }
-  | { type: 'present_main'; draft: MainQuestion; call: InterviewCall }
+  | {
+      type: 'present_main';
+      draft: MainQuestion;
+      call: InterviewCall;
+      materialCheck?: MaterialAssessment;
+    }
   | { type: 'present_material'; targetCriterionIds: string[] }
   | { type: 'answer'; text: string; answeredAt?: string; answerAudioId?: string }
   | { type: 'decision'; proposal: InterviewDecision; call: InterviewCall };
@@ -243,6 +253,11 @@ export function advanceInterview(state: InterviewState, event: InterviewEvent): 
       const turn: InterviewTurn = {
         ...draft,
         ...(event.type === 'recover_main' && { recovery: event.reason }),
+        ...(event.type === 'present_main' &&
+          draft.material &&
+          event.materialCheck?.usable && {
+            materialCheck: event.materialCheck,
+          }),
         call,
         seq,
         parentSeq: state.followUpIndex ? seq - state.followUpIndex : null,

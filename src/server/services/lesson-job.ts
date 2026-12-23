@@ -75,6 +75,7 @@ export function createLessonHandler(generate?: typeof generateStructured): JobHa
         },
         resolved.candidates,
         resolved.publicCandidates,
+        (parsed.data.version ?? 1) >= 4,
       );
       const published = {
         ...saved,

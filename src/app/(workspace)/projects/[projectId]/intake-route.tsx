@@ -16,6 +16,8 @@ import { RefreshWhilePending } from '@/components/common/refresh-while-pending';
 import { JobProgress } from '@/components/common/job-progress';
 import { QueueNote } from '@/app/(workspace)/queue-note';
 import type { intakeStatus } from '@/server/services/project-intake';
+import { PreparationWarmup } from '@/components/projects/preparation-warmup';
+import type { PublicCard } from '@/server/domain/public-card';
 import type { projectCurriculum, snapshotSchema } from '@/server/services/project-role';
 import { SubmitButton } from '@/components/common/submit-button';
 import {
@@ -32,11 +34,13 @@ export function Planning({
   goal,
   job,
   updating = false,
+  warmup,
 }: {
   id: string;
   goal: string;
   job: Awaited<ReturnType<typeof intakeStatus>>;
   updating?: boolean;
+  warmup?: PublicCard;
 }) {
   const unsupportedRole = job?.lastError === 'internet_role_required';
   const retry = !job || job.status === 'failed' || job.status === 'cancelled';
@@ -50,6 +54,17 @@ export function Planning({
         <blockquote className="border-primary-soft text-body line-clamp-4 border-l-2 pl-3">
           {goal}
         </blockquote>
+      )}
+      {warmup && !unsupportedRole && (
+        <PreparationWarmup
+          key={warmup.id + '/' + warmup.version}
+          title={warmup.title}
+          question={warmup.foundation}
+          explanation={warmup.knowledge}
+          criteria={warmup.criteria}
+          source={{ url: warmup.sourceUrl, title: warmup.sourceTitle }}
+          pending={!retry}
+        />
       )}
       {retry ? (
         <JobProgress
@@ -90,7 +105,7 @@ export function Planning({
             }
             waiting={<QueueNote jobId={job.id} />}
           />
-          <RefreshWhilePending />
+          {!warmup && <RefreshWhilePending />}
         </>
       )}
       {updating && (
@@ -138,7 +153,7 @@ export function TopicDetails({
   note?: string;
 }) {
   const card = 'publicCard' in topic ? topic.publicCard : undefined;
-  const knowledge = card?.knowledge ?? ('knowledge' in topic ? topic.knowledge : undefined);
+  const knowledge = ('knowledge' in topic ? topic.knowledge : undefined) ?? card?.knowledge;
   return (
     <footer className="border-raised-border text-meta text-muted-foreground flex flex-wrap items-start justify-between gap-3 border-t pt-4">
       <details key={topic.skillId} className="group min-w-0">

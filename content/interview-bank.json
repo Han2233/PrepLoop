@@ -1375,5 +1375,732 @@
     "sourceUrl": "https://docs.docker.com/engine/storage/volumes/",
     "sourceVersion": "Docker Engine documentation",
     "license": "project-original"
+  },
+  {
+    "id": "software.redis-durability",
+    "version": 1,
+    "family": "software",
+    "title": "Redis 持久化与恢复",
+    "terms": [
+      "redis 持久化",
+      "redis rdb",
+      "redis aof",
+      "appendfsync",
+      "aof 重写",
+      "缓存恢复",
+      "写入落盘"
+    ],
+    "foundation": "对同一份 Redis 数据，RDB 和 AOF 在重启时各用什么信息恢复？",
+    "experience": "如果你给 Redis 配过持久化，团队怎样验证重启后最多会丢多少数据？",
+    "extension": "把你刚描述的恢复流程换成整块磁盘失效，哪些恢复步骤还有效？",
+    "scenario": "一个服务把可从主库重建的排行榜放在 Redis，重启后也要尽快恢复查询。你会先验证持久化方案的哪项恢复指标？",
+    "task": "Redis 只启用 RDB，10:00 写完快照，10:03 确认新写入 K，10:04 断电且磁盘完好。只用这份快照恢复，K 会出现吗？",
+    "knowledge": "RDB 用时间点快照恢复，AOF 用持久化的写操作日志恢复。AOF 的 fsync 策略影响可能丢失的尾部写入和延迟。选型同时看可容忍的数据损失和恢复时间。",
+    "criteria": [
+      "区分快照时点与 AOF 的已落盘边界",
+      "用恢复演练验证丢失窗口或恢复时长",
+      "区分磁盘完好的重启与需要独立备份的磁盘故障"
+    ],
+    "branches": [
+      {
+        "when": "把 Redis 返回成功等同于已经可靠落盘",
+        "ask": "如果 AOF 配置为 everysec，返回成功的那次写入一定已经同步到磁盘了吗？"
+      },
+      {
+        "when": "只讨论容忍多少写入丢失",
+        "ask": "如果恢复的最长时间也有限制，你会怎样用演练测出这个时间？"
+      }
+    ],
+    "pitfall": "持久化文件和 Redis 进程在同一故障域时，保留了本地快照也不能覆盖整块盘损坏。",
+    "sourceTitle": "Redis Docs · Redis persistence",
+    "sourceUrl": "https://redis.io/docs/latest/operate/oss_and_stack/management/persistence/",
+    "sourceVersion": "Redis Open Source 在线文档",
+    "license": "project-original"
+  },
+  {
+    "id": "software.jvm-g1-pauses",
+    "version": 1,
+    "family": "software",
+    "title": "JVM G1 停顿诊断",
+    "terms": ["jvm gc", "g1 gc", "垃圾回收", "full gc", "gc 停顿", "老年代", "对象分配"],
+    "foundation": "为什么设置了 G1 的目标停顿时间，实际停顿仍然可能超过它？",
+    "experience": "如果你排查过 JVM 延迟，你拿哪类日志判断尖峰和 GC 有关系？",
+    "extension": "如果延迟尖峰和 Full GC 总在同一时段，但增加堆后尖峰出现得更少、一次更久，你会怎么判断调整有没有改善？",
+    "scenario": "一个 Java 服务高峰时偶尔卡住，G1 日志同一时段出现 Evacuation Failure 并紧接一次 Full GC，你会先检查老年代的哪项变化？",
+    "task": "同一实例时钟统一，12:02:05 有一次 21 毫秒的 Young GC，12:02:10 有一次 450 毫秒的 Full GC。目标请求在 12:02:10 开始变慢。指出优先核对的 GC 事件。",
+    "knowledge": "G1 会按停顿目标调整回收工作，但回收压力、复制失败或来不及回收都可能造成较长停顿。日志能区分回收类型、阶段耗时和堆使用变化。",
+    "criteria": [
+      "将请求与同一实例的 GC 事件按时钟和时间区间对齐",
+      "区分单次停顿、暂停频率和吞吐",
+      "用分配或堆占用证据支持调整建议"
+    ],
+    "branches": [
+      {
+        "when": "把目标停顿时间当作每次暂停的硬上限",
+        "ask": "如果标记尚未完成、老年代已经接近用满，这个目标能阻止 Full GC 吗？"
+      },
+      {
+        "when": "只看到时间重合就断定延迟由 GC 导致",
+        "ask": "哪项实例级证据能帮你排除网络或上游同时变慢？"
+      }
+    ],
+    "pitfall": "一次峰值与 GC 时间重合，只能建立排查方向。加大堆或频繁调低停顿目标都需要观察吞吐、停顿分布和内存余量。",
+    "sourceTitle": "Oracle Java SE · Garbage-First Garbage Collector Tuning",
+    "sourceUrl": "https://docs.oracle.com/en/java/javase/21/gctuning/garbage-first-garbage-collector-tuning.html",
+    "sourceVersion": "Java SE 21",
+    "license": "project-original"
+  },
+  {
+    "id": "software.java-memory-visibility",
+    "version": 1,
+    "family": "software",
+    "title": "Java 并发可见性与安全发布",
+    "terms": ["java 内存模型", "jmm", "volatile", "happens-before", "并发可见性", "安全发布"],
+    "foundation": "Java 中 volatile 的写和读建立了什么顺序关系？",
+    "experience": "如果你在 Java 程序里共享过配置快照，那份新配置是怎么发布给读线程的？",
+    "extension": "如果发布之后还有线程修改配置对象内部的普通字段，只把对象引用声明为 volatile 够用吗？",
+    "scenario": "写线程先初始化不可变快照，再把它赋给 volatile 引用。读线程取到新引用后，为什么可以使用快照里已经初始化的数据？",
+    "task": "两个线程同时对初始值为 0 的 volatile int 执行一次 count++。给出一种最后只得到 1 的交错顺序。",
+    "knowledge": "Java 内存模型中，对同一 volatile 变量的写先行发生于其后的读，可连同线程内顺序建立可见性。count++ 仍由读、计算和写组成。",
+    "criteria": [
+      "通过写入、发布和读取三步说明 happens-before",
+      "区分引用发布之前的写和发布之后新增的修改",
+      "能给出并发自增丢失更新的具体交错"
+    ],
+    "branches": [
+      {
+        "when": "只说内存可见，没有说清不同操作的顺序",
+        "ask": "配置填充与 volatile 引用赋值的先后顺序为什么重要？"
+      },
+      {
+        "when": "声称 volatile 让自增不可分割",
+        "ask": "两个线程都先读到 0 再分别写回时，最后一个写入值是什么？"
+      }
+    ],
+    "pitfall": "读到已发布对象不等于对象以后可无锁修改。单次读写的可见性也不能保护跨多个字段或步骤的不变量。",
+    "sourceTitle": "Java Language Specification · Chapter 17. Threads and Locks",
+    "sourceUrl": "https://docs.oracle.com/javase/specs/jls/se21/html/jls-17.html",
+    "sourceVersion": "Java SE 21",
+    "license": "project-original"
+  },
+  {
+    "id": "ai.long-term-memory",
+    "version": 1,
+    "family": "ai",
+    "title": "Agent 跨会话记忆与更新",
+    "terms": ["长期记忆", "跨会话记忆", "用户记忆", "memory store", "记忆命名空间", "记忆过期"],
+    "foundation": "给同一个用户开一个新会话时，哪些信息应该来自跨会话记忆，而不是旧会话的执行状态？",
+    "experience": "如果你做过跨会话个性化，怎样决定用户的一条新偏好要覆盖上一条还是另存？",
+    "extension": "如果用户撤回某条长期偏好，但它已经被异步索引，你如何让下次检索不再把它带回来？",
+    "scenario": "同一用户在工作区 A 和 B 配置了不同的输出语言。你会怎样给记忆划分范围，使新会话只读到当前工作区的配置？",
+    "task": "同租户同工作区有三条同一用户的语言记录，旧中文偏好有效、较新英文偏好已撤回、另一用户有日文偏好。给出本次可供模型使用的语言。",
+    "knowledge": "会话状态记录某一个线程的执行进度。长期记忆需要独立存储、按用户或工作区划分作用域，并在取回时处理权限、时间、覆盖和撤回状态。",
+    "criteria": [
+      "明确会话标识与长期记忆作用域",
+      "先隔离用户和工作区，再做相似度或时间筛选",
+      "说明更新、撤回和索引不同步时的处理规则"
+    ],
+    "branches": [
+      {
+        "when": "用同一个线程 ID 解决所有跨会话记忆",
+        "ask": "两个执行中的会话都要保留各自进度，偏好应在哪一层共享？"
+      },
+      {
+        "when": "以向量排名最高作为选用旧偏好的充分条件",
+        "ask": "它已被用户撤回，但还排在第一，你会在哪一步挡住它？"
+      }
+    ],
+    "pitfall": "把对话里的临时需求或助手推断直接写成长久偏好，可能让后续会话一直沿用错误信息。",
+    "sourceTitle": "LangGraph Python Docs · Memory",
+    "sourceUrl": "https://docs.langchain.com/oss/python/langgraph/add-memory",
+    "sourceVersion": "LangGraph Python 在线文档",
+    "license": "project-original"
+  },
+  {
+    "id": "ai.tool-human-approval",
+    "version": 1,
+    "family": "ai",
+    "title": "Agent 工具的人审与恢复",
+    "terms": ["人工审批", "human-in-the-loop", "hitl", "工具审批", "中断恢复", "人工确认"],
+    "foundation": "一个 Agent 提议执行有副作用的工具时，审批应绑定哪一次具体操作？",
+    "experience": "如果你做过人工确认流程，模型生成的修改提案如何在等待审批期间保存下来？",
+    "extension": "如果审批完成前资源的当前状态改变了，恢复时你会重新核验什么？",
+    "scenario": "一个文档助手申请将文件公开，审核通过后助手被重启。恢复任务时，怎样核对将要执行的公开权限与人审核过的一致？",
+    "task": "审批快照批准打开文档 D1 的访问权限，恢复任务却提交了 D2。同一审批 ID 仍有效。写出执行端必须返回的决策。",
+    "knowledge": "把待审参数作为受控提案保存，审批针对对应的动作和参数。恢复时校验权限、提案版本和资源状态，并使用幂等记录避免重放副作用。",
+    "criteria": [
+      "审批绑定动作、对象和关键参数",
+      "拒绝或重新审批变化后的请求",
+      "说明如何恢复审批节点及防止重复执行"
+    ],
+    "branches": [
+      {
+        "when": "使用一个全局布尔值传递批准",
+        "ask": "怎样区分已批准的参数与模型后来修改的参数？"
+      },
+      {
+        "when": "认为同一线程恢复就能保证操作只执行一次",
+        "ask": "如果外部工具已修改权限，流程还没来得及保存状态就崩溃，恢复后怎么防重复？"
+      }
+    ],
+    "pitfall": "批准一次操作不代表批准模型随后修改的动作、对象或金额。恢复时仍需控制实际提交的副作用。",
+    "sourceTitle": "LangGraph Python Docs · Interrupts",
+    "sourceUrl": "https://docs.langchain.com/oss/python/langgraph/interrupts",
+    "sourceVersion": "LangGraph Python 在线文档",
+    "license": "project-original"
+  },
+  {
+    "id": "ai.prompt-prefix-caching",
+    "version": 1,
+    "family": "ai",
+    "title": "提示词前缀缓存与观测",
+    "terms": [
+      "提示词缓存",
+      "前缀缓存",
+      "prompt cache",
+      "prefix cache",
+      "kv 缓存",
+      "prompt_cache_hit_tokens"
+    ],
+    "foundation": "为什么把每次变化的动态信息放到提示词最前面，可能降低输入前缀的缓存命中？",
+    "experience": "如果你做过提示词调用提速，你用什么数据区分前缀缓存改善和模型输出变短？",
+    "extension": "如果系统指令每天更新，但同一版本下会处理大量请求，你会怎么安排固定内容和动态片段的位置？",
+    "scenario": "同一服务的静态行为规范占输入一半，时间戳放在它之前。用户问题独立且不断变化。怎样组织这几块内容有利于复用已缓存的前缀？",
+    "task": "候选结构一把请求 ID 放在 800 token 固定规范之前，结构二把 ID 放在其后。每次 ID 不同，规范一致。选出更容易复用这段前缀的结构。",
+    "knowledge": "部分模型 API 支持复用先前已经持久化且相同的输入前缀。稳定规则放前，动态输入随后。用缓存命中输入量和未命中输入量观察效果。",
+    "criteria": [
+      "区分相同前缀和仅共享中间片段",
+      "区分输入缓存与复用生成答案",
+      "用缓存命中、首 token 时间和输出长度验证效果"
+    ],
+    "branches": [
+      {
+        "when": "认为两个提示词里有同一长段就一定命中",
+        "ask": "如果长段之前的时间戳不同，为什么不能认定这个缓存前缀完全一致？"
+      },
+      {
+        "when": "用总响应时间下降证明缓存命中",
+        "ask": "要把缓存命中和回答变短区分开，至少要比较哪两类日志数据？"
+      }
+    ],
+    "pitfall": "共享固定输入不能保证实时命中。不要删减权限要求或混用用户资料来提高命中，也不要只依据总耗时推断命中。",
+    "sourceTitle": "DeepSeek API Docs · Context Caching",
+    "sourceUrl": "https://api-docs.deepseek.com/guides/kv_cache/",
+    "sourceVersion": "DeepSeek API 在线文档",
+    "license": "project-original"
+  },
+  {
+    "id": "support.incident-severity",
+    "family": "support",
+    "version": 1,
+    "title": "客户工单的影响与升级",
+    "terms": [
+      "客户工单",
+      "工单分级",
+      "客诉升级",
+      "客户影响",
+      "客服工单",
+      "服务升级",
+      "事件升级",
+      "escalation"
+    ],
+    "foundation": "客服收到一条标为紧急的工单时，哪些信息决定应按多高的严重程度跟进？",
+    "experience": "讲一次你实际处理的工单，当时用什么事实判断要不要升级？",
+    "extension": "如果你刚说的绕行方案后来失效，哪项判断必须立即重新核对？",
+    "scenario": "同一时间有客户抱怨报表颜色不对，另有多家商户在营业中无法结账。你怎样判断哪条工单该先升级？",
+    "task": "A：商户无法结账，备用收银也不可用。B：管理报表排序异常，可导出处理。选一条先升级，写一句交给技术支持的影响摘要。",
+    "knowledge": "根据受影响的业务、范围、功能是否中断及可行的临时办法评估严重程度。记录可复现证据与时间，新的事实足以改变影响时重新评估。",
+    "criteria": [
+      "比较核心业务中断和普通功能退化的实际影响",
+      "区分已有可用绕行方案与未经验证的猜测",
+      "给出可让下一位处理者行动的影响证据"
+    ],
+    "branches": [
+      {
+        "when": "只用投诉人数决定优先级",
+        "ask": "只有一家商户受影响时，什么证据仍可能要求立即升级？"
+      },
+      {
+        "when": "称有办法绕行",
+        "ask": "怎样核对这个办法对受影响的用户确实可用？"
+      }
+    ],
+    "pitfall": "用户标注紧急、提交者职位或投诉措辞不能单独决定技术事件的严重程度。评估影响也不能自行承诺固定恢复时限。",
+    "sourceTitle": "AWS Support User Guide · Case management",
+    "sourceUrl": "https://docs.aws.amazon.com/awssupport/latest/user/case-management.html",
+    "sourceVersion": "AWS Support User Guide",
+    "license": "project-original"
+  },
+  {
+    "id": "design.keyboard-focus",
+    "family": "design",
+    "version": 1,
+    "title": "交互流程与键盘焦点顺序",
+    "terms": [
+      "键盘焦点",
+      "无障碍设计",
+      "焦点顺序",
+      "键盘可访问",
+      "交互可访问",
+      "可访问性",
+      "keyboard navigation",
+      "focus order"
+    ],
+    "foundation": "设计表单时，怎样判断键盘焦点顺序是否有意义、能让用户顺利完成操作？",
+    "experience": "讲一次你验收交互流程的经历，当时怎样观察不用鼠标的人能否完成关键动作？",
+    "extension": "如果你刚说的流程只改了窄屏布局，你会怎样验证键盘用户还能按顺序完成任务？",
+    "scenario": "手机号验证字段有两个紧接的输入项，但焦点在二者之间跳去页面底部的帮助入口。你会怎样验证这影响了操作？",
+    "task": "设置页有「选择通知事件」「去帮助中心」「填写通知时间」「保存」。若选择事件后必须填写时间，写出一条顺序并说明用键盘怎样验收。",
+    "knowledge": "当顺序影响理解或操作时，焦点移动应保留它们的关系。测试实际任务中焦点是否有意义、动作是否可执行，合理顺序可以有多种。",
+    "criteria": [
+      "连贯地安排依赖关系明确的操作",
+      "用真实键盘遍历验证核心流程",
+      "解释辅助链接的位置为何不妨碍理解和操作"
+    ],
+    "branches": [
+      {
+        "when": "要求逐项照搬屏幕从左到右的视觉顺序",
+        "ask": "如果一个控制项实际改变另一栏选项，怎样安排会更容易操作？"
+      },
+      {
+        "when": "只检查每个按钮都能点到",
+        "ask": "焦点能到达保存按钮，却先跳过必填项，你会记录什么验收问题？"
+      }
+    ],
+    "pitfall": "焦点可达只是检查的一部分。即使单个控件都能聚焦，任务在不合理的跳转下仍可能难以完成。",
+    "sourceTitle": "W3C WAI · Understanding SC 2.4.3 Focus Order",
+    "sourceUrl": "https://www.w3.org/WAI/WCAG22/Understanding/focus-order",
+    "sourceVersion": "WCAG 2.2",
+    "license": "project-original"
+  },
+  {
+    "id": "mobile.offline-sync",
+    "family": "mobile",
+    "version": 1,
+    "title": "离线优先应用的数据同步",
+    "terms": [
+      "离线优先",
+      "离线同步",
+      "弱网",
+      "同步冲突",
+      "本地数据库",
+      "待同步",
+      "offline first",
+      "客户端同步"
+    ],
+    "foundation": "离线优先的客户端让界面从本地数据源读取，对弱网切换时的展示有什么作用？",
+    "experience": "你实际处理过哪种弱网问题，当时用哪些本地状态判断数据尚待同步？",
+    "extension": "如果你刚说的同一条记录可在两台设备上同时编辑，你会在同步前保留什么信息来判断冲突？",
+    "scenario": "用户断网改了置顶状态，重连时服务端仍返回旧值。界面一会儿显示旧值、一会儿显示新值。你会怎样设计读取和同步路径？",
+    "task": "画出一条离线收藏从点按到服务端确认的状态路径。题设允许离线写且可持久化，请标出重启恢复和同步失败后用户看到的状态。",
+    "knowledge": "界面可统一从持久化的本地源观察数据。支持离线写时，要保存待同步变更及重试状态，重连时按系统约定处理服务端与本地版本冲突。",
+    "criteria": [
+      "给出一个界面一致观察的数据源",
+      "区分本地已保存、待同步和服务端确认",
+      "用持久化任务与明确冲突规则处理失败或多端更新"
+    ],
+    "branches": [
+      {
+        "when": "界面同时听本地和网络回包",
+        "ask": "两者返回顺序颠倒时，你怎么保证用户不会先看到自己的修改又被改回？"
+      },
+      {
+        "when": "提出重连后直接覆盖",
+        "ask": "两台设备都改过时，你需要看到哪些版本信息，才能决定是否覆盖？"
+      }
+    ],
+    "pitfall": "本地写入成功还没有证明远端保存成功。重试与合并也需要明确产品策略，不能假定任意冲突都适合使用最后一次写入。",
+    "sourceTitle": "Android Developers · Build an offline-first app",
+    "sourceUrl": "https://developer.android.com/topic/architecture/data-layer/offline-first",
+    "sourceVersion": "Android App architecture guide",
+    "license": "project-original"
+  },
+  {
+    "id": "test.flaky-retries",
+    "family": "test",
+    "version": 1,
+    "title": "自动化回归中的不稳定测试",
+    "terms": [
+      "不稳定测试",
+      "flaky test",
+      "测试重试",
+      "测试隔离",
+      "回归测试",
+      "自动化测试",
+      "端到端测试",
+      "playwright"
+    ],
+    "foundation": "自动化测试首次失败、重试通过时，为什么仍应记录这次失败并调查？",
+    "experience": "说一个你排查过的偶发回归失败，当时比较了哪些记录才查到原因？",
+    "extension": "如果你刚说的问题只在多个测试同时运行时发生，怎样用对照验证是否有共享状态？",
+    "scenario": "登录成功提示偶尔超时，单独运行总能通过。开启两次重试后流水线显示绿色。你会怎样判断问题在测试等待、数据隔离或应用本身？",
+    "task": "按 Playwright 重试报告分类这三条记录，并选一条优先保存首次失败证据。甲首次通过，乙先失败后通过，丙每次都失败。",
+    "knowledge": "首次通过、重试后通过和持续失败应分别记录。重试能够缓解偶发失败对运行的影响，也能暴露波动，无法证明产品或测试已修复。",
+    "criteria": [
+      "正确区分首次通过、不稳定和持续失败",
+      "保留首次失败的页面、请求或日志证据",
+      "给出能验证共享状态、等待条件或应用异常的对照"
+    ],
+    "branches": [
+      {
+        "when": "只建议增加重试次数",
+        "ask": "进入重试前，哪一份证据最容易被新环境覆盖？"
+      },
+      {
+        "when": "把偶发失败一律归因于环境",
+        "ask": "用什么对照能区分测试没等到正确状态和产品没有进入该状态？"
+      }
+    ],
+    "pitfall": "重试通过与首次稳定通过不能记为同样的质量结果。固定增加等待时间也可能掩盖环境或产品中的竞争问题。",
+    "sourceTitle": "Playwright · Retries",
+    "sourceUrl": "https://playwright.dev/docs/test-retries",
+    "sourceVersion": "Playwright Test documentation",
+    "license": "project-original"
+  },
+  {
+    "id": "platform.namespace-quota",
+    "family": "platform",
+    "version": 1,
+    "title": "平台命名空间配额与扩容准入",
+    "terms": [
+      "命名空间配额",
+      "资源配额",
+      "租户配额",
+      "服务配额",
+      "租户隔离",
+      "resourcequota",
+      "resource quota",
+      "准入限制"
+    ],
+    "foundation": "共享 Kubernetes 集群时，命名空间资源配额限制的是什么？它能保证工作负载一定调度成功吗？",
+    "experience": "讲一次你支持租户扩容的经历，当时怎样区分配额拒绝和节点容量不足？",
+    "extension": "如果你刚说的部署改成滚动发布且旧副本暂时保留，配额估算时会多出什么用量？",
+    "scenario": "Deployment 更新已提交，事件里却显示创建新 Pod 被 quota 拒绝。节点还有可用 CPU。你会先往哪一层查？",
+    "task": "命名空间 requests.cpu 上限 4 核，当前用量 3.5 核。新 Pod 各请求 0.3 核，计划同时创建两个。按这个配额判断是否都可准入。",
+    "knowledge": "资源配额约束命名空间内的累计用量，超额申请在 API 准入阶段被拒绝。集群容量和调度可行性独立判断，工作负载对象已创建也不保证其副本能创建。",
+    "criteria": [
+      "按所配置的资源维度核对配额和已用量",
+      "区分工作负载对象、Pod 准入和 Pod 调度",
+      "核对控制器事件与配额使用状态后再调整"
+    ],
+    "branches": [
+      {
+        "when": "只提到加节点",
+        "ask": "节点容量变大、配额不变时，新 Pod 的拒绝理由会消失吗？"
+      },
+      {
+        "when": "把请求用量和实际资源消耗相加",
+        "ask": "requests.cpu 配额应该与哪个口径的用量相比较？"
+      }
+    ],
+    "pitfall": "空闲节点与命名空间配额是不同条件。不得把新增资源配额当成真正预留了可调度的资源。",
+    "sourceTitle": "Kubernetes Documentation · Resource Quotas",
+    "sourceUrl": "https://kubernetes.io/docs/concepts/policy/resource-quotas/",
+    "sourceVersion": "Kubernetes documentation",
+    "license": "project-original"
+  },
+  {
+    "id": "analytics.incremental-window",
+    "family": "analytics",
+    "version": 1,
+    "title": "数仓增量同步与迟到数据",
+    "terms": [
+      "增量同步",
+      "增量模型",
+      "迟到数据",
+      "迟到事件",
+      "数仓补数",
+      "数据水位",
+      "lookback window",
+      "incremental model",
+      "数据仓库"
+    ],
+    "foundation": "数仓增量用事件时间筛选时，为什么只读取大于上次最大时间的记录可能漏数？",
+    "experience": "讲一次你修过的数仓漏数，当时怎么验证是迟到、源表遗漏还是合并逻辑导致的？",
+    "extension": "如果迟到记录比你刚说的回看窗口更早，这个窗口还能捕获它吗？",
+    "scenario": "日报按事件时间过滤新增记录。昨天晚上发生的事件在今天中午才入库，而水位已推进到今天上午。怎样补回它并避免其他记录重复？",
+    "task": "上次最大事件时间是 10 日 12 点。允许向前回看 24 小时，按事件 ID 更新。给出筛选下界，并说明如何处理两次输入里的同一个 ID。",
+    "knowledge": "数据的事件时间可能早于到达时间。增量可回看有限窗口，在支持更新的策略中用稳定、非空、唯一的键合并，超出窗口的迟到数据另行补算。",
+    "criteria": [
+      "解释为什么严格最大事件时间过滤会漏掉迟到记录",
+      "说明回看窗口的边界和重复输入的处理",
+      "给出能检验漏数和重复数的源表对照"
+    ],
+    "branches": [
+      {
+        "when": "建议重读历史但仍然只追加",
+        "ask": "重读覆盖上次已写入的同一事件时，怎样避免新增第二条？"
+      },
+      {
+        "when": "认为固定窗口就不会再漏",
+        "ask": "你会如何知道存在超过窗口才到达的记录？"
+      }
+    ],
+    "pitfall": "回看窗口只能处理覆盖到的迟到记录。合并还依赖键的唯一性和执行策略，也要关注同一批中存在的重复键。",
+    "sourceTitle": "dbt Developer Hub · Incremental models in-depth",
+    "sourceUrl": "https://docs.getdbt.com/best-practices/materializations/4-incremental-models",
+    "sourceVersion": "dbt Developer Hub · Materializations",
+    "license": "project-original"
+  },
+  {
+    "id": "growth.sample-ratio",
+    "family": "growth",
+    "version": 1,
+    "title": "增长实验的样本比例异常",
+    "terms": [
+      "增长实验",
+      "流量分流",
+      "实验样本",
+      "样本比例异常",
+      "分流偏差",
+      "实验上线",
+      "sample ratio mismatch",
+      "srm"
+    ],
+    "foundation": "A/B 实验的实际样本比例明显偏离分流配置时，为什么要先查数据质量？",
+    "experience": "讲一次你实际跟过的增长实验，当时用哪些记录确认分流和指标统计用的是同一人群？",
+    "extension": "如果你刚说的实验在原始分流日志里比例正常，却在进入分析表后失衡，你会查哪个环节？",
+    "scenario": "首登引导实验配置按账户 50:50，分流日志基本相符，转化看板却显示 B 组人数少很多又转化更高。你会怎样决定是否采纳结论？",
+    "task": "分流日志 A、B 各 5000 个分配账户，加入曝光表后 A 仍 5000、B 变成 3500。分别算两处 B 组占比，并指出优先检查的连接或筛选。",
+    "knowledge": "对照配置比例和实验单位，检查样本比例是否显著偏离。比例失配可能来自流量分配、采集或分析筛选，应确定偏差在哪一步出现再解释效果。",
+    "criteria": [
+      "使用配置比例和一致的实验单位核对源头分配",
+      "比较分流、曝光、连接和报告阶段的人群",
+      "在比例异常原因明确前暂停依据当前结果决策"
+    ],
+    "branches": [
+      {
+        "when": "只按两组样本量重新加权",
+        "ask": "如果失去的是转化概率更高的一批用户，加权人数能补回什么信息？"
+      },
+      {
+        "when": "看到人数略不等就断定实验坏了",
+        "ask": "怎样区分有限样本下正常波动和需要排查的比例异常？"
+      }
+    ],
+    "pitfall": "人数不完全相等不一定构成样本比例异常。发现明显失配也不能只补齐数量或条形图比例便继续推效果。",
+    "sourceTitle": "Microsoft Learn · PlayFab Experiments Best Practices and Recommendations",
+    "sourceUrl": "https://learn.microsoft.com/en-us/xbox/playfab/live-service-management/game-configuration/experiments/experimentation-keys",
+    "sourceVersion": "PlayFab documentation",
+    "license": "project-original"
+  },
+  {
+    "id": "content.flag-triage",
+    "family": "content",
+    "version": 1,
+    "title": "社区举报分流与人工复核",
+    "terms": [
+      "社区审核",
+      "社区规则",
+      "内容审核",
+      "用户举报",
+      "帖子处置",
+      "复核队列",
+      "误判申诉",
+      "moderation queue"
+    ],
+    "foundation": "社区为什么会把举报、临时隐藏和人工定案设计成不同环节？",
+    "experience": "讲一次你参与处理的内容审核，怎样从举报线索回到原帖和当时适用的规则？",
+    "extension": "如果你刚说的同一篇内容收到集中举报，却找不到能够支持该举报的具体片段，你会怎样安排复核？",
+    "scenario": "一篇争议帖收到很多举报，另一篇明显垃圾帖只收到一条。人手有限，你怎样安排处理并保留之后复核需要的证据？",
+    "task": "给两条帖子分配处理队列并写入复核理由。甲有一条广告举报且全文附推广链接，乙有十条相同理由的举报但原文缺失。",
+    "knowledge": "举报是线索，可结合类型、时间、来源与原文评估风险。自动措施可暂时控制影响，人工复核需按当时规则核对具体证据并保留可回溯的处置记录。",
+    "criteria": [
+      "区分举报数量、可核实证据和最终处置依据",
+      "依据可见风险安排队列或可逆的临时措施",
+      "保留原文或版本线索、适用规则与复核记录"
+    ],
+    "branches": [
+      {
+        "when": "按举报总数自动永久删除",
+        "ask": "如果十条是同一批人复制相同理由，你用什么补充证据再决定处置？"
+      },
+      {
+        "when": "为减少误伤暂时什么都不做",
+        "ask": "什么情况下应先做可以恢复的临时处置，再请同事复核？"
+      }
+    ],
+    "pitfall": "不同平台的阈值和规则都可配置。举报量不能成为通用的违规判据，也不能替代查阅原文。",
+    "sourceTitle": "Discourse Meta · Understanding post flags in Discourse",
+    "sourceUrl": "https://meta.discourse.org/t/understanding-post-flags-in-discourse/275",
+    "sourceVersion": "Discourse moderation documentation",
+    "license": "project-original"
+  },
+  {
+    "id": "ecommerce.partial-refund",
+    "version": 1,
+    "family": "ecommerce",
+    "title": "退款订单和退货件数",
+    "terms": ["部分退款", "退款分析", "退款率", "退货率", "退款订单", "退款商品", "售后退款"],
+    "foundation": "为什么按订单统计的退款率和按商品件数统计的退货率可能差很多？",
+    "experience": "挑一次售后分析，讲讲你用什么把退回的商品和原来的购买记录对应起来。",
+    "extension": "如果刚才那件商品分两次退了，报表里要怎么体现？",
+    "scenario": "活动后出现大量只退一件的订单，怎么判断是某个商品的问题，还是组合销售方式变了？",
+    "task": "甲单买 A 两件和 B 一件，只退一件 A。乙单买 B 一件未退。算有退款的订单占比及退货件数占比。",
+    "knowledge": "订单维度要按原交易去重，商品维度还需商品标识和退回数量。先约定购买批次和退款观察期，示例中一共两单四件，一单部分退款，退回一件。",
+    "criteria": [
+      "区分交易、商品和件数三个层级，能把部分退款归回原交易",
+      "说清分母和统计时间。题设按订单为 1/2，按件数为 1/4"
+    ],
+    "branches": [
+      {
+        "when": "只报了一个退款比例",
+        "ask": "你的分子是去重后的订单还是退回件数？"
+      },
+      {
+        "when": "提到按交易去重",
+        "ask": "想识别最常退的单品，还要保留哪些字段？"
+      }
+    ],
+    "pitfall": "一张订单退回多件或分批退回时，退款事件数不能直接当作发生退款的订单数。",
+    "sourceTitle": "Google Analytics · Measure ecommerce",
+    "sourceUrl": "https://developers.google.com/analytics/devguides/collection/ga4/ecommerce",
+    "sourceVersion": "Web · 2026-12-23 查阅",
+    "license": "project-original"
+  },
+  {
+    "id": "ads.conversion-count",
+    "version": 1,
+    "family": "ads",
+    "title": "广告转化的计次方式",
+    "terms": ["转化计数", "转化次数", "线索去重", "转化计次", "转化统计", "conversion counting"],
+    "foundation": "同一个人点击一次广告后提交了两次表单，什么情况下报表只算一次转化？",
+    "experience": "选一次你看过的投放，讲讲转化目标和计次方式是怎么定的。",
+    "extension": "按你刚才的口径，如果用户第二天再次点击广告并留资，还会多算一次吗？",
+    "scenario": "广告投放费用没变，后台转化数突然增加，销售却说拿到的有效线索没变，你先核对哪个统计设置？",
+    "task": "一次点击带来三次同类留资和两笔不同的购买。留资按该点击只计一次，购买每次都计，两项各是多少？",
+    "knowledge": "不同转化动作可以分别设置计次方式。同一次符合归因条件的点击下，同类留资只计一次可减少重复提交的影响，独立订单往往需要逐笔统计。",
+    "criteria": [
+      "解释按点击、按转化动作计数的范围，区分同类重复和独立购买",
+      "能根据业务价值选择计次方式，给定示例留资一次、购买两次"
+    ],
+    "branches": [
+      {
+        "when": "把一次点击等同于一个人",
+        "ask": "同一人先后点了两次广告，按点击计次还能保证去重吗？"
+      },
+      {
+        "when": "希望所有动作都只算一次",
+        "ask": "那同一点击带来的第二笔真实订单怎么统计？"
+      }
+    ],
+    "pitfall": "按点击计一次无法保证跨点击或跨设备的人数唯一。",
+    "sourceTitle": "Google Ads Help · About conversion counting options",
+    "sourceUrl": "https://support.google.com/google-ads/answer/3438531?hl=en",
+    "sourceVersion": "Web · 2026-12-23 查阅",
+    "license": "project-original"
+  },
+  {
+    "id": "payments.notification-order",
+    "version": 1,
+    "family": "payments",
+    "title": "异步支付通知的顺序和重复",
+    "terms": ["支付通知", "支付回调", "异步通知", "webhook", "重复通知", "回调乱序", "支付状态"],
+    "foundation": "支付平台重复投递同一事件，和先送到成功通知、再送到处理中通知，分别会带来什么问题？",
+    "experience": "讲一次你核对支付状态的经历。你依据哪条记录判断这笔钱已经收到了？",
+    "extension": "按你的处理方法，如果两条通知的时间戳相同，还能判断哪条应该生效吗？",
+    "scenario": "订单已经发货，随后又收到同一笔支付的处理中通知，你怎么核实这次变更能否生效？",
+    "task": "同一笔支付先收到成功事件 S，再收到 S 的重投，最后收到更早的处理中事件 P。画出每步支付状态和发货次数，假定成功已核实且未退款。",
+    "knowledge": "通知可能乱序或重投。记录处理过的事件能识别重投，业务动作也要按订单等标识防重。乱序还需核对允许的状态变化，信息不足时向支付方查询当前对象。",
+    "criteria": [
+      "区分事件重投与同一交易不同事件的先后",
+      "核对权威支付状态，避免晚到的旧通知覆盖新结果或重复履约"
+    ],
+    "branches": [
+      {
+        "when": "只讨论去重",
+        "ask": "通知编号不同但对应同一笔交易，该怎样决定是否改状态？"
+      },
+      {
+        "when": "打算直接忽略后续消息",
+        "ask": "那合法的退款事件要怎样识别？"
+      }
+    ],
+    "pitfall": "只按事件标识去重挡不住另一个更早的事件晚到。",
+    "sourceTitle": "Stripe Docs · Webhooks, Event ordering and duplicate events",
+    "sourceUrl": "https://docs.stripe.com/webhooks",
+    "sourceVersion": "Web · 2026-12-23 查阅",
+    "license": "project-original"
+  },
+  {
+    "id": "cloudsales.incremental-migration",
+    "version": 1,
+    "family": "cloudsales",
+    "title": "分步迁移的客户验证",
+    "terms": [
+      "客户上云",
+      "应用迁移",
+      "分步迁移",
+      "迁移验证",
+      "上云迁移",
+      "渐进式迁移",
+      "strangler fig"
+    ],
+    "foundation": "客户担心业务中断，把系统按功能分步迁移为什么能降低一次切换的风险？",
+    "experience": "挑一次你参与过的技术验证，你和客户怎么选定第一段真实业务？",
+    "extension": "你选的功能还要读老系统的数据，这会怎样影响刚才的验收方案？",
+    "scenario": "客户只能给一个很短的切换窗口，怎样证明一部分请求已经能由新服务接管？",
+    "task": "客户有商品查询和扣款两项功能，扣款必须沿用原系统。给出试点范围、流量去向和一项退回条件。",
+    "knowledge": "可以在入口按功能把请求送往新旧系统，先验证边界清晰的一段业务，再逐步扩大。共存期间要说明共享数据的读写归属、路由依赖和异常退回方式。",
+    "criteria": [
+      "用客户可核对的真实请求说明试点范围、去向和成功条件",
+      "保留未迁移功能原有路径，能指出新旧共存时的依赖和退回限制"
+    ],
+    "branches": [
+      {
+        "when": "只做了环境演示",
+        "ask": "客户如何看到这次请求实际去了哪边？"
+      },
+      {
+        "when": "提出切回旧系统",
+        "ask": "如果新系统已经接收写入，切回前需要核对什么？"
+      }
+    ],
+    "pitfall": "只在新环境里演示成功无法证明真实入口的请求已切过去。",
+    "sourceTitle": "AWS Prescriptive Guidance · Strangler fig pattern",
+    "sourceUrl": "https://docs.aws.amazon.com/prescriptive-guidance/latest/cloud-design-patterns/strangler-fig.html",
+    "sourceVersion": "Web · 2026-12-23 查阅",
+    "license": "project-original"
+  },
+  {
+    "id": "gamedev.match-expansion",
+    "version": 1,
+    "family": "gamedev",
+    "title": "排队时长与匹配范围",
+    "terms": [
+      "匹配机制",
+      "匹配规则",
+      "匹配分",
+      "匹配等待",
+      "对局匹配",
+      "排位匹配",
+      "matchmaking",
+      "flexmatch"
+    ],
+    "foundation": "为什么很多游戏刚开始排队时限制双方实力差距，等一段时间才逐步放宽？",
+    "experience": "选一个你做过或熟悉的匹配系统，说说你会怎么判断放宽规则后体验有没有变好。",
+    "extension": "如果只看你刚才提到的平均等待时间，哪些玩家的问题容易被掩盖？",
+    "scenario": "低峰期老玩家等了很久，每当新玩家加入队列，放宽门槛的时间又往后推，可能是怎么回事？",
+    "task": "一组未满员的匹配按最新加入者计时，满 30 秒才放宽分差。首人在第 0 秒加入，下一人在第 25 秒加入。此后无人加入，最早何时放宽？",
+    "knowledge": "逐步放宽约束能扩大可选对手范围，同时可能增大实力差距。计时基准可以调整。若以当前组最新加入的请求为准，加入新请求可能推迟放宽，示例要等到第 55 秒。",
+    "criteria": [
+      "说明候选范围、等待时长和对局公平之间的取舍",
+      "能按给定的计时基准推演，并关注等待特别久的玩家或分差变化"
+    ],
+    "branches": [
+      {
+        "when": "只看匹配速度",
+        "ask": "怎样发现新规则把实力差距拉得太大？"
+      },
+      {
+        "when": "按最先入队的人算",
+        "ask": "题目里重置等待时钟的事件是哪一个？"
+      }
+    ],
+    "pitfall": "不同系统的计时起点可以不同，不能默认首个玩家入队后固定时间必然放宽。",
+    "sourceTitle": "Amazon GameLift Servers · Allow requirements to relax over time",
+    "sourceUrl": "https://docs.aws.amazon.com/gameliftservers/latest/flexmatchguide/match-rulesets-components-expansion.html",
+    "sourceVersion": "Web · 2026-12-23 查阅",
+    "license": "project-original"
   }
 ]

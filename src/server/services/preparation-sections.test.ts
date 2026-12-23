@@ -127,6 +127,7 @@ databaseTest(
     const run = () => runNextJob(db, 'test', registerJobHandlers([[intakeJobType, handler]]));
     await run();
     const old = await snapshot();
+    let update: ReturnType<typeof saveProjectDocument> | undefined;
     await runNextJob(
       db,
       'test',
@@ -134,10 +135,10 @@ databaseTest(
         [
           sectionJobType,
           createSectionHandler(async (input) => {
-            await saveProjectDocument(ctx, id, 'job_description', randomUUID(), {
+            await (update ??= saveProjectDocument(ctx, id, 'job_description', randomUUID(), {
               mode: 'text',
               text: '电商运营。核对活动页。',
-            });
+            }));
             return generate(input);
           }),
         ],
@@ -326,3 +327,141 @@ databaseTest('a slow optional catalog cannot hold back a valid question', async 
     timeout.mockRestore();
   }
 });
+
+databaseTest(
+  'makes a relevant public practice question available before the model runs',
+  async ({ db }) => {
+    const [owner] = await db
+      .insert(users)
+      .values({ email: 'warmup@example.test', displayName: 'Warmup' })
+      .returning();
+    const ctx = { db, ownerId: owner!.id };
+    const id = randomUUID();
+    await beginIntake(ctx, id, { goal: '准备数据分析师岗位。' });
+    const before = await readProject(ctx, id);
+    expect(before?.intakeSnapshot).toBeNull();
+    const { preparationWarmup } = await import('./project-intake');
+    expect(await preparationWarmup(ctx, before!)).toBeUndefined();
+    await saveProjectDocument(ctx, id, 'resume', randomUUID(), {
+      mode: 'text',
+      text: '以前做过 RAG 文档分段。',
+    });
+    expect(await preparationWarmup(ctx, (await readProject(ctx, id))!)).toBeUndefined();
+    await saveProjectDocument(ctx, id, 'job_description', randomUUID(), {
+      mode: 'text',
+      text: '数据分析师。负责 A/B test、随机分组和实验归因。',
+    });
+    const warmup = await preparationWarmup(ctx, (await readProject(ctx, id))!);
+    expect(warmup).toMatchObject({ id: 'data.experiment-assignment', version: 1 });
+    const generate = createModelAdapter(
+      new FakeLLM({
+        'planner.outline': [
+          reply({
+            ...outline,
+            roleName: '数据分析师',
+            starter: null,
+            sections: [
+              { ...outline.sections[0]!, title: '实验归因', duties: ['随机分组和实验归因'] },
+              { ...outline.sections[1]!, title: '数据导出', duties: ['保存实验分析结果'] },
+            ],
+          }),
+        ],
+      }),
+      'offline',
+    ).generateStructured;
+    const workers = registerJobHandlers([
+      [intakeJobType, createProgressiveIntakeHandler(generate)],
+    ]);
+    for (let i = 0; i < 3; i++) await runNextJob(db, 'test', workers);
+    const published = snapshotSchema.parse((await readProject(ctx, id))!.intakeSnapshot);
+    const first = published.plan.areas[0]!.topics[0];
+    expect(first).toMatchObject({
+      exercise: warmup!.foundation,
+      publicCard: { id: warmup!.id, version: warmup!.version },
+      practiceId: published.sections!.firstSkillId,
+    });
+    expect(first?.readyCall).toBeUndefined();
+  },
+);
+
+databaseTest(
+  'publishes a faster chapter while another model call is still running and rejects duplicates',
+  async ({ db }) => {
+    const [owner] = await db
+      .insert(users)
+      .values({ email: 'parallel@example.test', displayName: 'Parallel' })
+      .returning();
+    const ctx = { db, ownerId: owner!.id };
+    const id = randomUUID();
+    await beginIntake(ctx, id, { goal: '产品运营' });
+    const question = '发布新的转化目标前，你会怎样确认团队使用相同的统计定义？';
+    const generate = createModelAdapter(
+      new FakeLLM({
+        'planner.outline': [reply(outline)],
+        // The faster core section arrives first, and the slower one repeats the same question.
+        'planner.expand_section': [
+          ...[duties[0]!, duties[1]!].map((duty) =>
+            reply({ topics: [{ ...exercise(duty), exercise: question }] }),
+          ),
+          reply({ topics: [exercise(duties[1]!)] }),
+        ],
+      }),
+      'offline',
+    ).generateStructured;
+    const handlers = registerJobHandlers([
+      [intakeJobType, createProgressiveIntakeHandler(generate)],
+    ]);
+    await runNextJob(db, 'test', handlers);
+    const slow = Promise.withResolvers<void>();
+    const fast = Promise.withResolvers<void>();
+    let started = 0;
+    let jobSettled = false;
+    const sectionJob = runNextJob(
+      db,
+      'test',
+      registerJobHandlers([
+        [
+          sectionJobType,
+          createSectionHandler(async (input) => {
+            if (input.purpose !== 'planner.expand_section') return generate(input);
+            if (++started === 1) {
+              await slow.promise;
+            } else fast.resolve();
+            return generate(input);
+          }),
+        ],
+      ]),
+    ).finally(() => {
+      jobSettled = true;
+    });
+    try {
+      await Promise.race([
+        fast.promise,
+        new Promise<never>((_, reject) => {
+          setTimeout(() => reject(new Error('Second section started too late')), 1000).unref();
+        }),
+      ]);
+      await vi.waitFor(async () => {
+        const snapshot = snapshotSchema.parse((await readProject(ctx, id))!.intakeSnapshot);
+        expect(snapshot.sections!.items.filter((item) => item.status === 'ready')).toHaveLength(1);
+        expect(snapshot.sections!.items.filter((item) => item.status === 'running')).toHaveLength(
+          1,
+        );
+        expect(jobSettled).toBe(false);
+      });
+    } finally {
+      slow.resolve();
+      await sectionJob;
+    }
+    const final = snapshotSchema.parse((await readProject(ctx, id))!.intakeSnapshot);
+    expect(
+      final.plan.areas
+        .flatMap((area) => area.topics)
+        .filter((topic) => topic.exercise === question),
+    ).toHaveLength(1);
+    expect(final.sections!.items.slice(0, 2).map((item) => item.status)).toEqual([
+      'ready',
+      'ready',
+    ]);
+  },
+);

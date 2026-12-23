@@ -7,6 +7,7 @@ import { loadKnowledgeCards } from '../../content/load-knowledge-cards';
 import { draftSchema, tutorSchema } from '../../agents/tutor/schema';
 import { flowDiagramSchema } from '../../../lib/flow-diagram';
 import { currentDiagram, diagramSchema, lessonSchema, practiceSchema } from '../../../lib/lesson';
+import { tryLocalLessonRevision } from '../../agents/tutor/local-revision';
 import { stageSentences } from '../../../lib/narration-sentences';
 import { LessonQualityError, prepareLesson, runLesson } from './index';
 
@@ -728,4 +729,153 @@ it('withholds an optional question that remaining audit comments dispute', async
   expect(result.content.practice).toEqual([]);
   expect(result.content.reviewNotes).toBeUndefined();
   expect(result.transfer).toBeUndefined();
+});
+
+it('applies a local patch to uniquely located teaching text and independently audits the whole draft', async () => {
+  const role = await loadRoleConfig('backend');
+  const input = prepareLesson(role, [], 'backend.cache.invalidation', null)!;
+  const ctx = { evalRunId: 'unit', recordCall: vi.fn() };
+  const base = await runLesson(
+    input,
+    ctx,
+    undefined,
+    createModelAdapter(new FakeLLM(), 'fake').generateStructured,
+  );
+  const first = base.initial.output.steps[0]!;
+  const quote = '直接拿另一份记录就能判断。';
+  first.body = quote;
+  const edits = [{ quote, instruction: '明确本步骤必须先检查记录对应的版本。' }];
+  const corrected = '先比对记录的版本，再决定原来的检查是否适用。';
+  const recordCall = vi.fn();
+  const updated = await runLesson(
+    input,
+    { ...ctx, recordCall },
+    undefined,
+    createModelAdapter(
+      new FakeLLM({
+        'lesson.patch': [{ content: JSON.stringify({ replacements: [corrected] }) }],
+        'lesson.audit': [
+          { content: JSON.stringify({ ...base.audit.output, edits }) },
+          { content: JSON.stringify(base.audit.output) },
+        ],
+      }),
+      'fake',
+    ).generateStructured,
+    { initial: base.initial },
+    undefined,
+    [],
+    undefined,
+    true,
+  );
+  expect(updated.content.steps[0]?.body).toBe(corrected);
+  expect(updated.content.steps[0]?.diagram).toEqual(first.diagram);
+  expect(updated.content.steps[1]?.body).toBe(base.initial.output.steps[1]?.body);
+  expect(updated.call.promptRef).toMatch(/^tutor\.lesson\.patch@/);
+  expect(recordCall.mock.calls.map(([r]) => r.purpose)).toEqual([
+    'lesson.audit',
+    'lesson.patch',
+    'lesson.audit',
+  ]);
+});
+
+it.each(['ambiguous', 'rejected', 'not-cleared'] as const)(
+  'falls back to the full revision and does not publish an unchecked local patch when %s',
+  async (reason) => {
+    const role = await loadRoleConfig('backend');
+    const input = prepareLesson(role, [], 'backend.cache.invalidation', null)!;
+    const ctx = { evalRunId: 'unit', recordCall: vi.fn() };
+    const base = await runLesson(
+      input,
+      ctx,
+      undefined,
+      createModelAdapter(new FakeLLM(), 'fake').generateStructured,
+    );
+    const original = '两份记录日期一样就可以相互代替。';
+    const local = '比较两份记录的字段及采集顺序。';
+    const next = '先比较对象编号和采集时间，再决定能否互相补充。';
+    base.initial.output.steps[0]!.body = original;
+    if (reason === 'ambiguous') base.initial.output.steps[1]!.body = original;
+    const corrected = {
+      ...base.initial.output,
+      steps: base.initial.output.steps.map((step) => ({ ...step, body: next })),
+    };
+    const response = (output: unknown) => ({ content: JSON.stringify(output) });
+    const edit = (quote: string) => ({
+      ...base.audit.output,
+      edits: [{ quote, instruction: '同时核对编号字段、记录时间和相关的其他步骤。' }],
+    });
+    const recordCall = vi.fn();
+    const result = await runLesson(
+      input,
+      { ...ctx, recordCall },
+      undefined,
+      createModelAdapter(
+        new FakeLLM({
+          'lesson.patch': [response({ replacements: reason === 'rejected' ? [] : [local] })],
+          'lesson.audit': [
+            response(edit(original)),
+            ...(reason === 'not-cleared' ? [response(edit(local))] : []),
+            response(base.audit.output),
+          ],
+          'lesson.revise': [response(corrected)],
+        }),
+        'fake',
+      ).generateStructured,
+      { initial: base.initial },
+      undefined,
+      [],
+      undefined,
+      true,
+    );
+    expect(result.content.steps[0]?.body).toBe(next);
+    expect(result.finalAudit.output.edits).toEqual([]);
+    expect(result.revisions.filter((pass) => pass.local)).toHaveLength(
+      reason === 'not-cleared' ? 1 : 0,
+    );
+    expect(recordCall.mock.calls.map(([r]) => r.purpose)).toEqual([
+      'lesson.audit',
+      ...(reason === 'ambiguous' ? [] : ['lesson.patch']),
+      ...(reason === 'not-cleared' ? ['lesson.audit'] : []),
+      'lesson.revise',
+      'lesson.audit',
+    ]);
+  },
+);
+
+it('gives the patch author explicit narration limits and rejects extra stage cues', async () => {
+  const input = prepareLesson(
+    await loadRoleConfig('backend'),
+    [],
+    'backend.cache.invalidation',
+    null,
+  )!;
+  const ctx = { evalRunId: 'unit', recordCall: vi.fn() };
+  const fake = createModelAdapter(new FakeLLM(), 'fake').generateStructured;
+  const base = await runLesson(input, ctx, undefined, fake);
+  const draft = base.initial.output;
+  const quote = '从另一份记录也能看出问题。';
+  draft.steps[0]!.narration = quote;
+  let constraints;
+  const reply = createModelAdapter(
+    new FakeLLM({
+      'lesson.patch': [
+        { content: JSON.stringify({ replacements: ['先比对版本。然后核对时刻。'] }) },
+      ],
+    }),
+    'fake',
+  ).generateStructured;
+  const attempt = await tryLocalLessonRevision(
+    input.materials,
+    draft,
+    { ...base.audit.output, edits: [{ quote, instruction: '按版本和时刻核验。' }] },
+    ctx,
+    undefined,
+    async (arg) => {
+      constraints = JSON.parse(arg.messages[0]!.content).edits[0].narration;
+      return reply(arg);
+    },
+  );
+  expect(constraints).toEqual({ sentences: 1, maxLength: 95 });
+  expect(attempt).toBeUndefined();
+  expect(draft.steps[0]!.narration).toBe(quote);
 });

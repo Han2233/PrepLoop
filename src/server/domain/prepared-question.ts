@@ -8,12 +8,14 @@ export function nextIndependentTopic(state: InterviewState) {
     state.status !== 'awaiting_answer' ||
     state.followUpIndex ||
     !state.session?.minutes ||
-    state.session.minutes < 30 ||
+    state.session.minutes < 15 ||
     !['combined', 'professional'].includes(state.session.round) ||
     state.retake ||
+    state.materialInterview ||
     state.guidedPractice ||
     !next?.angle ||
     next.practice?.personalSkillId ||
+    next.practice?.format === 'experience' ||
     !['practice', 'scenario', 'diagnosis', 'tradeoff'].includes(next.angle) ||
     remainingTime(state) < 120_000
   )

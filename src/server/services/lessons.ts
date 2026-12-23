@@ -59,7 +59,22 @@ const payload = z.strictObject({
   sourceHash: z.string().length(64).optional(),
 });
 
+const lessonBriefSchema = z.strictObject({
+  title: z.string().trim().min(1),
+  text: z.string().trim().min(1).max(2400),
+  pitfall: z.string().trim().min(1).optional(),
+  reference: z.strictObject({
+    title: z.string().trim().min(1),
+    url: z.url({ protocol: /^https?$/ }),
+    sourceVersion: z.string().trim().min(1),
+  }),
+});
+
 const sequencedPayload = payload.extend({
+  brief: lessonBriefSchema.optional(),
+  warmup: z
+    .strictObject({ exercise: z.string().min(1), criteria: z.array(z.string().min(1)) })
+    .optional(),
   previousLessonId: z.uuid().nullable(),
   materialCandidates: z.array(materialHintSchema).max(12).optional(),
 });
@@ -282,6 +297,38 @@ export async function resolveLesson(
       : undefined;
   let input = prepareLesson(role, cards, origin.skillId, origin.feedback, route);
   if (!input) throw new AppError('not_found');
+  // Show only authored knowledge tied to the exact topic, never text from the new draft.
+  const teaching = input.materials.teachingBasis;
+  const catalogSkill = topic?.catalogSkill ?? origin.skillId;
+  const matchingCards = new Set(
+    cards.filter((card) => card.skills.includes(catalogSkill)).map((card) => card.id),
+  );
+  const excerpt = input.retrieval.hits.find(
+    (hit) => matchingCards.has(hit.cardId) && hit.text.length <= 2400,
+  );
+  const brief =
+    teaching?.knowledge && teaching.reference
+      ? lessonBriefSchema.parse({
+          title: input.materials.skill,
+          text: teaching.knowledge,
+          ...(teaching.pitfall && { pitfall: teaching.pitfall }),
+          reference: {
+            title: teaching.reference.title,
+            url: teaching.reference.url,
+            sourceVersion: teaching.reference.sourceVersion,
+          },
+        })
+      : excerpt
+        ? lessonBriefSchema.parse({
+            title: excerpt.title,
+            text: excerpt.text,
+            reference: {
+              title: excerpt.sourceTitle,
+              url: excerpt.sourceUrl,
+              sourceVersion: excerpt.sourceVersion,
+            },
+          })
+        : undefined;
   let publicCandidates = pinnedSources;
   if (inputVersion === 5 && route && !pinnedSources) {
     publicCandidates = await findPublicLessonSources(
@@ -374,6 +421,11 @@ export async function resolveLesson(
     candidates,
     publicCandidates,
     previousLessonId: sequence?.previous?.lesson?.id ?? null,
+    brief,
+    warmup:
+      !brief && source.kind === 'skill' && topic && !personal
+        ? { exercise: topic.exercise, criteria: topic.criteria }
+        : undefined,
     taskId: origin.taskId,
     roleVersion: role.version,
   };
@@ -393,8 +445,16 @@ export async function requestLesson(ctx: ServiceContext, projectId: string, sour
     throw new AppError('not_found');
   if (source.kind === 'skill' && (await routeRefreshStatus(ctx, projectId)))
     throw new AppError('conflict');
-  const { basis, sourceHash, previousLessonId, candidates, publicCandidates, roleVersion } =
-    await resolveLesson(ctx, projectId, source);
+  const {
+    basis,
+    sourceHash,
+    previousLessonId,
+    candidates,
+    publicCandidates,
+    roleVersion,
+    brief,
+    warmup,
+  } = await resolveLesson(ctx, projectId, source);
   const id = await enqueueJob(ctx, {
     type: lessonJobType,
     idempotencyKey: basis,
@@ -406,6 +466,8 @@ export async function requestLesson(ctx: ServiceContext, projectId: string, sour
       ...(publicCandidates ? { version: 5, publicCandidates } : { version: 4 }),
       sourceHash,
       previousLessonId,
+      ...(brief && { brief }),
+      ...(warmup && { warmup }),
       ...(candidates.length && { materialCandidates: candidates }),
     },
     maxAttempts: 2,

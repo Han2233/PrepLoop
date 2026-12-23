@@ -44,6 +44,7 @@ import { getEnv } from '../env';
 import { LocalFileStorage } from '../storage/local-file-storage';
 import type { ServiceContext } from './context';
 import { goalRemainder, intakeDocumentStatus } from '../domain/intake-documents';
+import { warmupCard } from '../domain/preparation-warmup';
 
 import { intakeJobType, routeRefreshStatus } from './project-refresh';
 export { intakeJobType };
@@ -149,6 +150,13 @@ type IntakeProject = Pick<
   NonNullable<Awaited<ReturnType<typeof readProject>>>,
   'id' | 'intakeGoal' | 'intakeSnapshot' | 'currentResumeId' | 'currentJdId'
 >;
+
+export async function preparationWarmup(ctx: ServiceContext, project: IntakeProject) {
+  if (project.intakeGoal === null || project.intakeSnapshot || !project.currentJdId)
+    return undefined;
+  const jd = await readDocument(ctx, project.id, 'job_description', project.currentJdId);
+  return jd ? warmupCard(project.intakeGoal, jd.text) : undefined;
+}
 
 /** What the planner saved from the goal, so the learner can confirm or add it before practising. */
 export async function intakeDocuments(ctx: ServiceContext, project: IntakeProject) {

@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { lessonSchema } from '../../../lib/lesson';
+import { tryLocalLessonRevision } from '../../agents/tutor/local-revision';
 import { auditLesson, generateLesson, type LessonMaterials } from '../../agents/tutor';
 import {
   checkTransfer,
@@ -143,7 +144,11 @@ const widgetAttempt = z.union([
     invocationId: z.uuid().optional(),
   }),
 ]);
-const revisionPass = z.object({ draft: authored, audit: audited.optional() });
+const revisionPass = z.object({
+  draft: authored,
+  audit: audited.optional(),
+  local: z.literal(true).optional(),
+});
 const maxRevisions = 2;
 
 export class LessonQualityError extends Error {}
@@ -165,7 +170,12 @@ type LessonProgress = z.infer<typeof lessonProgressSchema>;
 
 /** A spent review budget can still publish when one reviewed draft covered every criterion. */
 export function hasPublishableReview(progress: LessonProgress) {
-  const audits = [progress.audit, ...(progress.revisions ?? []).map((pass) => pass.audit)];
+  const audits = [
+    progress.audit,
+    ...(progress.revisions ?? []).map((pass) =>
+      pass.local && pass.audit?.output.edits.length ? undefined : pass.audit,
+    ),
+  ];
   return publishableDraftIndex(audits.map((audit) => audit?.output)) >= 0;
 }
 
@@ -182,6 +192,7 @@ export async function runLesson(
   ) => Promise<void>,
   candidates: MaterialHint[] = [],
   publicCandidates?: PublicLessonSources,
+  localRevision = false,
 ) {
   const previous = progress && 'initial' in progress ? progress : undefined;
   let widget = previous?.widget;
@@ -346,7 +357,10 @@ export async function runLesson(
     if (index >= maxRevisions) {
       const passes = [
         { draft: initial, audit },
-        ...revisions.map((pass) => ({ draft: pass.draft, audit: pass.audit })),
+        ...revisions.map((pass) => ({
+          draft: pass.draft,
+          audit: pass.local && pass.audit?.output.edits.length ? undefined : pass.audit,
+        })),
       ];
       const chosen = passes[publishableDraftIndex(passes.map((pass) => pass.audit?.output))];
       if (!chosen?.audit) {
@@ -362,18 +376,32 @@ export async function runLesson(
     }
     let pass = revisions[index];
     if (!pass) {
-      const { output, ...call } = await generateLesson(
-        authorMaterials,
-        ctx,
-        signal,
-        generate,
-        {
-          draft: final.output,
-          edits: finalEdits,
-        },
-        plan?.output,
-      );
-      pass = { draft: { output, call: callSchema.parse(call) } };
+      const patched =
+        localRevision && index === 0
+          ? await tryLocalLessonRevision(
+              authorMaterials,
+              final.output,
+              { ...finalAudit.output, edits: finalEdits },
+              ctx,
+              signal,
+              generate,
+              plan?.output,
+            )
+          : undefined;
+      const { output, ...call } =
+        patched ??
+        (await generateLesson(
+          authorMaterials,
+          ctx,
+          signal,
+          generate,
+          {
+            draft: final.output,
+            edits: finalEdits,
+          },
+          plan?.output,
+        ));
+      pass = { draft: { output, call: callSchema.parse(call) }, ...(patched && { local: true }) };
       revisions.push(pass);
       await save('auditing', { initial, audit, revisions });
     }

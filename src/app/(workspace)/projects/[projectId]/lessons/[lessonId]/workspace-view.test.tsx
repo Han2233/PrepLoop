@@ -388,3 +388,28 @@ it("shows the running stage, the elapsed time and the learner's usual wait", asy
   expect(queued).toContain('前面还有其他任务');
   expect(queued).toContain('上一节短课用了约 9 分钟');
 });
+
+it('shows public reading first, then displays only the first audited section while practice is checked', async () => {
+  const brief = {
+    title: '题库要点',
+    text: '提醒确认资料的时间范围。',
+    reference: { title: '官方参考', url: 'https://example.test/source', sourceVersion: '1' },
+  };
+  const pending = await renderStatus({
+    status: 'queued',
+    generation: { ...generation, status: 'queued', step: 'generating' },
+    brief,
+  });
+  expect(pending).toContain('先看知识要点');
+  expect(pending).toContain(brief.text);
+  expect(pending).toContain(brief.reference.url);
+  const audited = await renderStatus({
+    status: 'running',
+    generation: { ...generation, status: 'running', step: 'checking_practice' },
+    brief,
+    preview: { title: '第一节', text: '先查看有日期的记录。', references: [] },
+  });
+  expect(audited).toContain('第一节已核验');
+  expect(audited).toContain('先查看有日期的记录。');
+  expect(audited).not.toContain(brief.text);
+});

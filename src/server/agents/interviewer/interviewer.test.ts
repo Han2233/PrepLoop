@@ -779,3 +779,39 @@ it('can assemble a valid hands-on prompt with source code in the task', async ()
   );
   expect(output.material).toContain('team=?');
 });
+
+it('uses the first check for the exact published material instead of auditing it again', async () => {
+  const check = { usable: true, supported: '单据列出了承诺日期。', unconfirmed: '没有签收记录。' };
+  const question = '看这份记录，你能确认送达了吗？';
+  const material = '供应单：预计周三送达。';
+  const input: InterviewMaterials = {
+    ...materials,
+    session: { round: 'professional', angle: 'practice' },
+    history: [],
+    materialOpportunity: true,
+  };
+  const fake = new FakeLLM({
+    'interview.question': [{ content: JSON.stringify({ ...draft, question, material }) }],
+    'interview.check_material': [{ content: JSON.stringify(check) }],
+  });
+  const seen = vi.spyOn(fake, 'complete');
+  const generate = createModelAdapter(fake, 'fake').generateStructured;
+  const ctx = { evalRunId: 'unit', recordCall: vi.fn() };
+  const published = await askMainQuestion(input, ctx, undefined, generate);
+  expect(published.materialCheck).toEqual(check);
+  await decideFollowUp(
+    {
+      ...input,
+      visibleMaterial: material,
+      history: [{ question, mainIndex: 0, followUpIndex: 0, answer: '我目前还不能确认。' }],
+    },
+    ctx,
+    undefined,
+    generate,
+    published.materialCheck,
+  );
+  expect(seen.mock.calls.filter(([r]) => r.purpose === 'interview.check_material')).toHaveLength(1);
+  expect(JSON.parse(seen.mock.calls.at(-1)![0].messages[0]!.content)).toMatchObject({
+    materialCheck: check,
+  });
+});

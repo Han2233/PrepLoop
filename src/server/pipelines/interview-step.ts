@@ -43,44 +43,19 @@ export function interviewMainCriteria(role: RoleConfig, state: InterviewState) {
   return [criteria[rotation % criteria.length]!];
 }
 
-/** One checkpoint per step: a failed main-question call never repeats an accepted decision. */
-export async function runInterviewStep(
+function stepMaterials(
   state: InterviewState,
   role: RoleConfig,
   documents: InterviewMaterials['documents'],
-  ctx: CallContext,
-  signal?: AbortSignal,
-  generate?: typeof generateStructured,
   hints?: MaterialHint[],
-  mode: 'interactive' | 'preview' = 'interactive',
-) {
-  signal?.throwIfAborted();
-  if (state.status !== 'asking' && state.status !== 'deciding')
-    throw new Error('No interviewer step pending.');
-  if (
-    state.roleId !== role.roleId ||
-    state.roleVersion !== role.version ||
-    state.questionsVersion !== role.questionsVersion ||
-    state.rubricVersion !== role.rubricVersion
-  )
-    throw new Error('Interview requires its original role configuration.');
-  if (state.status === 'asking' && state.followUpIndex > 0)
-    return advanceInterview(state, { type: 'present_follow_up' });
-  // Once the limit is reached a provider outage cannot delay switching or finishing.
-  if (state.status === 'deciding' && shouldSkipProbe(state))
-    return advanceInterview(state, { type: 'apply_limit' });
+): InterviewMaterials {
   const topic = state.plan[state.mainIndex]!;
-  if (state.status === 'asking' && state.materialInterview && topic.materialQuestion)
-    return advanceInterview(state, {
-      type: 'present_material',
-      targetCriterionIds: interviewTopicCriteria(role, topic).map((c) => c.criterionId),
-    });
   const hr = state.session?.round === 'hr';
   const targeted = hr || !!(topic.practice?.routeExercise || topic.practice?.personalSkillId);
   const criteria = interviewMainCriteria(role, state);
   const singleJudgment = Boolean(state.session);
   const previousDecision = state.turns.at(-1)?.decision?.proposal;
-  const materials: InterviewMaterials = {
+  return {
     roleName: role.name,
     ...(topic.practice?.format && {
       depth: { format: topic.practice.format, allowHandoff: topic.practice.allowHandoff },
@@ -136,6 +111,41 @@ export async function runInterviewStep(
       hints?.length &&
       state.status === 'asking' && { personalAngles: hints.map((h) => h.focus) }),
   };
+}
+
+/** One checkpoint per step: a failed main-question call never repeats an accepted decision. */
+export async function runInterviewStep(
+  state: InterviewState,
+  role: RoleConfig,
+  documents: InterviewMaterials['documents'],
+  ctx: CallContext,
+  signal?: AbortSignal,
+  generate?: typeof generateStructured,
+  hints?: MaterialHint[],
+  mode: 'interactive' | 'preview' = 'interactive',
+) {
+  signal?.throwIfAborted();
+  if (state.status !== 'asking' && state.status !== 'deciding')
+    throw new Error('No interviewer step pending.');
+  if (
+    state.roleId !== role.roleId ||
+    state.roleVersion !== role.version ||
+    state.questionsVersion !== role.questionsVersion ||
+    state.rubricVersion !== role.rubricVersion
+  )
+    throw new Error('Interview requires its original role configuration.');
+  if (state.status === 'asking' && state.followUpIndex > 0)
+    return advanceInterview(state, { type: 'present_follow_up' });
+  // Once the limit is reached a provider outage cannot delay switching or finishing.
+  if (state.status === 'deciding' && shouldSkipProbe(state))
+    return advanceInterview(state, { type: 'apply_limit' });
+  const topic = state.plan[state.mainIndex]!;
+  if (state.status === 'asking' && state.materialInterview && topic.materialQuestion)
+    return advanceInterview(state, {
+      type: 'present_material',
+      targetCriterionIds: interviewTopicCriteria(role, topic).map((c) => c.criterionId),
+    });
+  const materials = stepMaterials(state, role, documents, hints);
   if (state.status === 'asking') {
     let result;
     try {
@@ -157,6 +167,7 @@ export async function runInterviewStep(
       type: 'present_main',
       draft: result.output,
       call: callRef(result),
+      materialCheck: result.materialCheck,
     });
   }
   // A short spoken question may omit facts and tasks from the private exercise.
@@ -181,7 +192,13 @@ export async function runInterviewStep(
     : materials;
   let result;
   try {
-    result = await decideFollowUp(visible, ctx, signal, generate);
+    result = await decideFollowUp(
+      visible,
+      ctx,
+      signal,
+      generate,
+      state.turns.at(-1)?.materialCheck,
+    );
   } catch (error) {
     if (
       mode === 'preview' ||
@@ -198,6 +215,63 @@ export async function runInterviewStep(
     proposal: result.output,
     call: callRef(result),
   });
+}
+
+/** A timeout may use an independently authored question or a complete visible task. */
+export function recoverTimedOutMain(
+  state: InterviewState,
+  role: RoleConfig,
+  documents: InterviewMaterials['documents'],
+) {
+  if (
+    state.status !== 'asking' ||
+    state.followUpIndex ||
+    !state.session ||
+    state.guidedPractice ||
+    state.retake ||
+    state.materialInterview
+  )
+    return;
+  const topic = state.plan[state.mainIndex];
+  const practice = topic?.practice;
+  if (
+    !practice ||
+    practice.personalSkillId ||
+    practice.newScenario ||
+    !['professional', 'combined'].includes(state.session.round) ||
+    !topic.angle ||
+    !['practice', 'scenario', 'diagnosis', 'tradeoff'].includes(topic.angle)
+  )
+    return;
+  const materials = stepMaterials(state, role, documents);
+  if (materials.continuationQuote) return;
+  let draft;
+  if (practice.format === 'task') {
+    draft = recoveryQuestion(materials, practice.taskBrief);
+  } else if (practice.format === 'foundation' || practice.format === 'scenario') {
+    for (const question of [practice.publicCard?.[practice.format], practice.routeExercise]) {
+      // A saved exercise must be a standalone interview question. It may not assume
+      // experience or refer to evidence that the candidate has not seen.
+      if (
+        !question ||
+        !/[？?]$/u.test(question) ||
+        /你(?:的|在|.{0,4}(?:提到|负责|做过|说过))|结合(?:你的|以往)|上一题|刚才/u.test(question)
+      )
+        continue;
+      const checked = mainQuestionSchema(materials).safeParse({
+        question,
+        basis: null,
+        questionTemplateId: null,
+        targetCriterionIds: [],
+      });
+      if (checked.success) {
+        draft = checked.data;
+        break;
+      }
+    }
+  }
+  if (draft)
+    return advanceInterview(state, { type: 'recover_main', draft, reason: 'wait_timeout' });
 }
 
 function malformed(error: unknown): error is ModelCallError & {

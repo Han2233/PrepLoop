@@ -1,6 +1,9 @@
 import { randomUUID } from 'node:crypto';
+import { setTimeout as delay } from 'node:timers/promises';
+import { eq, sql } from 'drizzle-orm';
 import { expect, vi } from 'vitest';
 import type { SessionOptions } from '../../lib/interview-session';
+import { ModelCallError } from '../ai/types';
 import { FakeLLM } from '../ai/fake';
 import { createModelAdapter } from '../ai/model';
 import type { AppDatabase } from '../db/client';
@@ -8,6 +11,7 @@ import { insertInterview, readInterview } from '../db/repositories/interviews';
 import { jobs, users } from '../db/schema';
 import { databaseTest } from '../db/testing/database-test';
 import { advanceInterview, createInterviewState } from '../domain/interview-state';
+import { publicCards } from '../domain/public-bank';
 import { registerJobHandlers, runNextJob } from '../jobs/worker';
 import { interviewMainCriteria } from '../pipelines/interview-step';
 import { createInterviewHandler } from './interview-job';
@@ -71,12 +75,22 @@ async function fixture(db: AppDatabase) {
   });
   const calls = vi.spyOn(transport, 'complete');
   const { generateStructured } = createModelAdapter(transport, 'fake');
-  async function start(options: SessionOptions = session) {
+  async function start(options: SessionOptions = session, recovery?: 'valid' | 'missing') {
     const interviewId = randomUUID();
+    const state = structuredClone(initial);
+    if (recovery) {
+      state.plan[1]!.practice = {
+        approach: 'apply',
+        recentQuestions: [],
+        format: 'foundation',
+        publicCard: publicCards.find((card) => card.id === 'software.compound-index'),
+      };
+      if (recovery === 'missing') state.plan[1]!.skillIds = [];
+    }
     const row = await insertInterview(ctx, {
       id: interviewId,
       projectId,
-      state: { ...initial, session: options },
+      state: { ...state, session: options },
     });
     await queuePreview(ctx, row!);
     return interviewId;
@@ -87,6 +101,8 @@ async function fixture(db: AppDatabase) {
     start,
     question,
     reply,
+    role,
+    skillId,
     calls,
     row: (id: string) => readInterview(ctx, projectId, id),
     view: (id: string) => interviewView(ctx, projectId, id),
@@ -150,7 +166,7 @@ databaseTest(
 );
 
 databaseTest(
-  'unstarted preview jobs expire after submit, skip or finish and are omitted for HR and short sessions',
+  'unstarted preview jobs expire after submit, skip or finish and are omitted for HR and five-minute sessions',
   async ({ db }) => {
     const f = await fixture(db);
     const submit = await f.start();
@@ -160,7 +176,7 @@ databaseTest(
     const finish = await f.start();
     await finishInterview(f.ctx, f.projectId, finish);
     await f.start({ round: 'hr', minutes: 30 });
-    await f.start({ round: 'combined', minutes: 15 });
+    await f.start({ round: 'combined', minutes: 5 });
     for (let i = 0; i < 3; i++) expect(await f.preview()).toBe(true);
     expect(await f.preview()).toBe(false);
     expect(f.calls).not.toHaveBeenCalled();
@@ -259,5 +275,149 @@ databaseTest(
     });
     expect(JSON.stringify(diagnostic?.state)).not.toContain('敏感内容');
     expect((await f.row(id))?.state.turns).toHaveLength(1);
+  },
+);
+
+databaseTest(
+  'uses an independent preview in a fifteen-minute professional session',
+  async ({ db }) => {
+    const f = await fixture(db);
+    const id = await f.start({ round: 'professional', minutes: 15 });
+    expect(await f.preview()).toBe(true);
+    await submitInterviewAnswer(f.ctx, f.projectId, id, 1, '我是会议纪要的记录人。');
+    await f.foreground();
+    expect((await f.row(id))?.state.turns[1]).toMatchObject({
+      question: f.question,
+      prepared: true,
+    });
+    expect(f.calls).toHaveBeenCalledTimes(1);
+  },
+);
+
+databaseTest(
+  'retries an overdue next question once without replaying the answer or decision',
+  async ({ db }) => {
+    const f = await fixture(db);
+    const id = await f.start();
+    const answer = '我负责会议纪要。';
+    await submitInterviewAnswer(f.ctx, f.projectId, id, 1, answer);
+    await f.foreground();
+    const timeouts = vi.spyOn(AbortSignal, 'timeout').mockReturnValue(AbortSignal.abort());
+    try {
+      await f.foreground(async () => {
+        throw new ModelCallError('cancelled');
+      });
+    } finally {
+      timeouts.mockRestore();
+    }
+    const job = (await db.select().from(jobs)).find(
+      (j) => j.status === 'queued' && j.type === interviewJobType,
+    );
+    expect(job?.state).toMatchObject({ freshBudget: true, timeoutRetry: true });
+    await db
+      .update(jobs)
+      .set({ runAfter: sql`now() - interval '1 second'` })
+      .where(eq(jobs.id, job!.id));
+    await f.foreground();
+    expect((await f.row(id))?.state.turns).toMatchObject([
+      { answer, decision: { applied: 'next_question' } },
+      { question: f.question, answer: null },
+    ]);
+  },
+);
+
+databaseTest('reuses a checked preview finishing just after a direct switch', async ({ db }) => {
+  const f = await fixture(db);
+  const id = await f.start();
+  const entered = Promise.withResolvers<void>();
+  const ready = Promise.withResolvers<void>();
+  const fake = new FakeLLM({
+    'interview.question': [{ content: JSON.stringify(f.reply) }],
+  });
+  const complete = fake.complete.bind(fake);
+  vi.spyOn(fake, 'complete').mockImplementation(async (request, signal) => {
+    entered.resolve();
+    await ready.promise;
+    return complete(request, signal);
+  });
+  const pending = f.preview(createModelAdapter(fake, 'fake').generateStructured);
+  await Promise.race([
+    entered.promise,
+    pending.then(() => {
+      throw new Error('Preview finished before the model call.');
+    }),
+  ]);
+  try {
+    await submitInterviewAnswer(f.ctx, f.projectId, id, 1, '我负责登记会议纪要。');
+    await f.foreground();
+    expect((await f.row(id))?.state.status).toBe('asking');
+    const inFlight = f.foreground();
+    await delay(100);
+    ready.resolve();
+    await Promise.all([pending, inFlight]);
+    expect((await f.row(id))?.state.turns[1]).toMatchObject({
+      question: f.question,
+      prepared: true,
+    });
+    expect(f.calls).not.toHaveBeenCalled();
+  } finally {
+    ready.resolve();
+    await pending;
+  }
+});
+
+databaseTest(
+  'keeps applicable review criteria for a recovered question without binding other skills',
+  async ({ db }) => {
+    const f = await fixture(db);
+    for (const mode of ['valid', 'missing'] as const) {
+      const id = await f.start({ round: 'professional', minutes: 30 }, mode);
+      await submitInterviewAnswer(f.ctx, f.projectId, id, 1, '我负责整理纪要。');
+      await f.foreground();
+      const timeouts = vi.spyOn(AbortSignal, 'timeout').mockReturnValue(AbortSignal.abort());
+      try {
+        await f.foreground(async () => {
+          throw new ModelCallError('cancelled');
+        });
+      } finally {
+        timeouts.mockRestore();
+      }
+      const own = f.role.criteria
+        .filter((c) => c.skillId === f.skillId && !c.deprecated)
+        .map((c) => c.criterionId);
+      expect(own.length).toBeGreaterThan(0);
+      expect((await f.row(id))?.state.turns[1]).toMatchObject({
+        recovery: 'wait_timeout',
+        targetCriterionIds: [],
+        reviewScope: mode === 'valid' ? own : [],
+      });
+    }
+  },
+);
+
+databaseTest(
+  'regenerates an old prepared question whose material has no stored verification',
+  async ({ db }) => {
+    const f = await fixture(db);
+    const id = await f.start();
+    await f.preview();
+    const [job] = await db.select().from(jobs).where(eq(jobs.type, previewJobType));
+    expect(job?.state.materialCheck).toBeUndefined();
+    const unverified = {
+      ...job!.state,
+      draft: {
+        ...f.reply,
+        question: '看这份材料，哪条记录可以证明操作成功？',
+        material: '操作日志 A 显示请求成功。操作日志 B 记录请求失败。',
+      },
+    };
+    await db.update(jobs).set({ state: unverified }).where(eq(jobs.id, job!.id));
+    await submitInterviewAnswer(f.ctx, f.projectId, id, 1, '我负责整理会议纪要。');
+    await f.foreground();
+    expect((await f.row(id))?.state.turns).toHaveLength(1);
+    await f.foreground();
+    expect((await f.row(id))?.state.turns[1]).toMatchObject({ question: f.question });
+    expect((await f.row(id))?.state.turns[1]?.material).toBeUndefined();
+    expect((await f.row(id))?.state.turns[1]?.prepared).toBeUndefined();
   },
 );

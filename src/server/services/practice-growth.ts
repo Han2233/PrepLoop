@@ -8,6 +8,7 @@ import { practicedRouteSkills } from '../db/repositories/interview-practice';
 import { findJobByKey, retryFailedJob } from '../db/repositories/jobs';
 import { projectScope, readProject } from '../db/repositories/projects';
 import { projects } from '../db/schema';
+import { attachPublicEvidence } from '../domain/interview-depth';
 import { growthTargets, missingQuestions, type PracticeSeed } from '../domain/practice-growth';
 import type { InterviewState } from '../domain/interview-state';
 import { AppError } from '../errors';
@@ -229,9 +230,17 @@ export function createPracticeGrowthHandler(generate?: typeof generateStructured
       if (!result?.approved.length) break;
       for (const { target, topic, publicCard, difference } of result.approved) {
         const practiceId = (plan.bank ?? 'open') + '.practice.r' + randomUUID().replaceAll('-', '');
+        const evidence =
+          publicCard ??
+          attachPublicEvidence(
+            plan.roleName,
+            target.duty,
+            topic,
+            current.sections.items.map((s) => s.jdQuote).join(' '),
+          );
         const candidate = {
           ...topic,
-          ...(publicCard && { publicCard }),
+          ...(evidence && { publicCard: evidence }),
           practiceId,
           catalogSkill: null,
           readyCall: callRef(result.generated),

@@ -146,7 +146,7 @@ export function projectCurriculum(
             criterionId: t.skillId + (t.catalogSkill ? '.practice-check' : '.check') + (i + 1),
             skillId: t.skillId,
             description:
-              t.publicCard && i === 0
+              t.publicCard && !t.readyCall && i === 0
                 ? description + '（核对时留意：' + t.publicCard.pitfall + '）'
                 : description,
           })),

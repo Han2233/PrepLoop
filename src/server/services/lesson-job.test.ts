@@ -143,6 +143,10 @@ databaseTest(
       kind: 'skill',
       skillId: 'open.practice1.topic1',
     });
+    expect(await lessonWorkspace(ctx, projectId, id)).toMatchObject({
+      kind: 'job',
+      warmup: { exercise: task.exercise, criteria: task.criteria },
+    });
     const handlers = (transport: FakeLLM) =>
       registerJobHandlers([
         [

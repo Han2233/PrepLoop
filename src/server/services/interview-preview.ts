@@ -1,7 +1,8 @@
+import { setTimeout as delay } from 'node:timers/promises';
 import { and, eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { interviewIds } from '../../lib/interviews';
-import { mainQuestionDraft } from '../agents/interviewer/schema';
+import { mainQuestionDraft, materialAssessment } from '../agents/interviewer/schema';
 import { ModelCallError } from '../ai/types';
 import type { generateStructured } from '../ai';
 import { readInterview, type SavedInterview } from '../db/repositories/interviews';
@@ -28,6 +29,7 @@ const preview = z.strictObject({
   jdId: z.uuid().nullable(),
   mainIndex: z.int().positive(),
   draft: mainQuestionDraft,
+  materialCheck: materialAssessment.optional(),
   call: z.strictObject({
     invocationId: z.uuid(),
     attempt: z.int().positive(),
@@ -112,14 +114,26 @@ export function createPreviewHandler(generate?: typeof generateStructured): JobH
       await checkpoint({ step: 'discarded', state: diagnostic() });
       throw new JobFailure('interview_' + error.code, false);
     }
-    const { call, question, material, basis, questionTemplateId, targetCriterionIds } =
-      next.turns.at(-1)!;
-    if (basis) return unused;
+    const {
+      call,
+      question,
+      material,
+      basis,
+      questionTemplateId,
+      targetCriterionIds,
+      materialCheck,
+    } = next.turns.at(-1)!;
+    if (basis || (material && !materialCheck?.usable)) return unused;
     const latest = await readInterview(ctx, projectId, interviewId);
     if (
       !latest ||
       latest.endedAt ||
-      latest.state.mainIndex !== row.state.mainIndex ||
+      (latest.state.mainIndex !== row.state.mainIndex &&
+        !(
+          latest.state.status === 'asking' &&
+          latest.state.mainIndex === mainIndex &&
+          !latest.state.followUpIndex
+        )) ||
       latest.state.turns[seq - 1]?.publishedAt !== publishedAt ||
       latest.state.turns[seq - 1]?.skipped
     )
@@ -131,6 +145,7 @@ export function createPreviewHandler(generate?: typeof generateStructured): JobH
       jdId,
       mainIndex,
       call,
+      ...(materialCheck && { materialCheck }),
       draft: {
         question,
         ...(material && { material }),
@@ -149,28 +164,49 @@ export async function tryPreparedQuestion(
   state: InterviewState,
   role: RoleConfig,
   observe?: (reason: string) => void,
+  waitForRunning?: AbortSignal,
 ) {
   if (
     state.status !== 'asking' ||
     state.followUpIndex ||
     !state.session?.minutes ||
-    state.session.minutes < 30
+    state.session.minutes < 15
   )
     return;
   const last = state.turns.at(-1);
   if (!last?.answer || last.decision?.applied !== 'next_question') return;
+  if (
+    last.decision.proposal?.decision === 'next_question' &&
+    last.decision.proposal.continuationQuote
+  ) {
+    observe?.('continuation');
+    return;
+  }
   const first = state.turns[(last.parentSeq ?? last.seq) - 1];
   if (!first?.publishedAt) return;
-  const [job] = await ctx.db
-    .select({ state: jobs.state, status: jobs.status })
-    .from(jobs)
-    .where(
-      and(
-        eq(jobs.ownerId, ctx.ownerId),
-        eq(jobs.type, previewJobType),
-        eq(jobs.idempotencyKey, ctx.ownerId + '/' + previewKey(row.id, first.seq)),
-      ),
-    );
+  const readPreview = async () => {
+    const [job] = await ctx.db
+      .select({ state: jobs.state, status: jobs.status })
+      .from(jobs)
+      .where(
+        and(
+          eq(jobs.ownerId, ctx.ownerId),
+          eq(jobs.type, previewJobType),
+          eq(jobs.idempotencyKey, ctx.ownerId + '/' + previewKey(row.id, first.seq)),
+        ),
+      );
+    return job;
+  };
+  let job = await readPreview();
+  let waited = false;
+  if (job?.status === 'running' && waitForRunning) {
+    const deadline = Date.now() + 500;
+    while (job?.status === 'running' && Date.now() < deadline) {
+      await delay(100, undefined, { signal: waitForRunning });
+      waited = true;
+      job = await readPreview();
+    }
+  }
   if (!job) {
     observe?.('not_scheduled');
     return;
@@ -184,7 +220,8 @@ export async function tryPreparedQuestion(
     observe?.('unused');
     return;
   }
-  const { anchor, roleVersion, resumeId, jdId, mainIndex, draft, call } = parsed.data;
+  const { anchor, roleVersion, resumeId, jdId, mainIndex, draft, call, materialCheck } =
+    parsed.data;
   if (
     anchor.projectId !== row.projectId ||
     anchor.interviewId !== row.id ||
@@ -198,17 +235,13 @@ export async function tryPreparedQuestion(
     observe?.('stale');
     return;
   }
-  if (draft.material && !materialOpportunity(state)) {
+  // Older saved previews may predate the persisted evidence check.
+  if (draft.material && (!materialOpportunity(state) || !materialCheck?.usable)) {
     observe?.('material');
     return;
   }
   if (!fitsExchange(state, draft)) {
-    observe?.(
-      last.decision.proposal?.decision === 'next_question' &&
-        last.decision.proposal.continuationQuote
-        ? 'continuation'
-        : 'exchange_changed',
-    );
+    observe?.('exchange_changed');
     return;
   }
   const criteria = interviewMainCriteria(role, state);
@@ -216,8 +249,8 @@ export async function tryPreparedQuestion(
     observe?.('criterion');
     return;
   }
-  const next = advanceInterview(state, { type: 'present_main', draft, call });
-  observe?.('adopted');
+  const next = advanceInterview(state, { type: 'present_main', draft, call, materialCheck });
+  observe?.(waited ? 'adopted_after_wait' : 'adopted');
   next.turns.at(-1)!.prepared = true;
   return next;
 }

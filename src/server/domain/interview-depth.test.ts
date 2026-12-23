@@ -1,7 +1,15 @@
 import { expect, test } from 'vitest';
+import { publicCards } from './public-bank';
+import { publicBankFamilies } from './public-card';
 import { growthTargets } from './practice-growth';
 import { selectInterviewLibraryAngles } from './interview-library';
-import { matchPublicCards, publicExercises, canAskHandoff, inferFormat } from './interview-depth';
+import {
+  attachPublicEvidence,
+  matchPublicCards,
+  publicExercises,
+  canAskHandoff,
+  inferFormat,
+} from './interview-depth';
 
 test('ordinary shifts must not crowd out the subject of a technical interview', () => {
   const duty = '每月参与一次轮值';
@@ -97,4 +105,84 @@ test('a late-expanding section retains the best-matched card for its core duty',
   expect(publicExercises('前端开发', main, [], '', siblings)[0]?.publicCard.id).toBe(
     'frontend.render-metrics',
   );
+});
+
+test('dynamic evidence requires a uniquely supported concept in the question itself', () => {
+  const match = (role: string, duty: string, title: string, exercise: string) =>
+    attachPublicEvidence(role, duty, { title, exercise }, '涉及联合索引、访谈与事件循环')?.id;
+  expect(match('前端开发', '分析事件循环', '事件循环调度', '事件循环会先取哪个队列？')).toBe(
+    'frontend.event-loop',
+  );
+  expect(match('前端开发', '页面性能', '布局', '怎样处理回流？')).toBeUndefined();
+  expect(match('前端开发', '事件循环', '事件循环', '上一份工作做了什么？')).toBeUndefined();
+  expect(match('后端开发', '数据检索', '联合索引排序', '联合索引的顺序怎么确定？')).toBe(
+    'software.compound-index',
+  );
+  expect(match('产品经理', '调研用户需求', '访谈', '访谈时怎么避免引导？')).toBe(
+    'product.user-need',
+  );
+  expect(match('产品经理', '数据库', '联合索引', '联合索引怎么设计？')).toBeUndefined();
+  expect(match('AI 应用开发', '知识库检索召回', '命中后重排', '重排后怎么检查相关性？')).toBe(
+    'ai.reranking',
+  );
+  expect(
+    match('AI 应用开发', '处理工作流', '重排班次', '重排班次时如何确保轮换？'),
+  ).toBeUndefined();
+  expect(
+    match(
+      'AI 应用开发',
+      'RAG 检索',
+      '智能助手工具审批',
+      '系统已有向量检索，用户批准前怎样锁定工具参数？',
+    ),
+  ).toBeUndefined();
+  expect(
+    match(
+      'AI 应用开发',
+      '维护文档版本和权限',
+      '文档版本控制',
+      '仅有文档版本更新日志，怎么判断是数据库慢还是模型慢？',
+    ),
+  ).toBeUndefined();
+  expect(match('后端开发', '优化慢查询', '慢查询', '如何排查慢查询？')).toBeUndefined();
+  expect(
+    match('前端开发', '请求取消和事件循环', '请求取消和事件循环', '事件循环与请求取消有什么联系？'),
+  ).toBeUndefined();
+});
+
+test('every public specialty can reach its own material without crossing a role boundary', () => {
+  const roles: Record<(typeof publicBankFamilies)[number], string> = {
+    software: '后端开发',
+    ai: 'AI 应用开发',
+    frontend: '前端开发',
+    data: '数据分析师',
+    product: '产品经理',
+    operations: '运营',
+    sre: '运维开发',
+    support: '客户成功',
+    design: '交互设计师',
+    mobile: '移动端开发',
+    test: '测试开发',
+    platform: '平台工程师',
+    analytics: '数据工程师',
+    growth: '用户增长',
+    content: '社区运营',
+    ecommerce: '电商运营',
+    ads: '广告投放',
+    payments: '支付研发',
+    cloudsales: '云计算售前',
+    gamedev: '游戏客户端开发',
+  };
+  for (const family of publicBankFamilies) {
+    const cards = publicCards.filter((card) => card.family === family);
+    expect(cards.length, family).toBeGreaterThan(0);
+    for (const card of cards) {
+      const query = card.terms.join(' ');
+      expect(
+        matchPublicCards(roles[family], query).map((c) => c.id),
+        card.id,
+      ).toContain(card.id);
+      expect(matchPublicCards('会计师', query)).toEqual([]);
+    }
+  }
 });

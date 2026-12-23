@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, it, vi } from 'vitest';
 import { projectCurriculum, snapshotSchema } from '@/server/services/project-role';
 import { GeneratedRoute, Planning, TopicDetails } from './intake-route';
+import { publicCards } from '@/server/domain/public-bank';
 
 vi.mock('./practice-growth-action', () => ({ addPracticeQuestions: vi.fn() }));
 vi.mock('./section-actions', () => ({
@@ -10,6 +11,8 @@ vi.mock('./section-actions', () => ({
   reportCard: vi.fn(),
 }));
 vi.mock('../intake-actions', () => ({ retryPreparationIntake: vi.fn() }));
+vi.mock('@/components/common/refresh-while-pending', () => ({ RefreshWhilePending: () => null }));
+vi.mock('@/app/(workspace)/queue-note', () => ({ QueueNote: () => null }));
 
 const topic = {
   title: '选择行动',
@@ -68,6 +71,23 @@ it('keeps the assessment criteria behind a closed disclosure for the selected sk
   expect(html).toContain(topic.criteria[0]);
   expect(html).not.toMatch(/<details[^>]* open/);
   expect(html).toContain('/projects/project/skills?skill=open.practice1.topic1#skill-record');
+});
+
+it('offers a private self-check with the public question and source while the route is queued', () => {
+  const card = publicCards.find((value) => value.id === 'data.experiment-assignment')!;
+  const markup = renderToStaticMarkup(
+    <Planning
+      id="project"
+      goal="准备数据分析师"
+      job={{ id: 'test', status: 'queued', lastError: null }}
+      warmup={card}
+    />,
+  );
+  expect(markup).toContain(card.foundation);
+  expect(markup).toContain('写下你的答案');
+  expect(markup).toContain('核对参考要点');
+  expect(markup).toContain(card.sourceUrl);
+  expect(markup).toMatch(/id="warmup-answer" hidden/);
 });
 
 it('keeps simulation, review and history accessible when the updated route needs a retry', () => {
