@@ -1591,8 +1591,8 @@
   },
   {
     "id": "support.incident-severity",
-    "family": "support",
     "version": 1,
+    "family": "support",
     "title": "客户工单的影响与升级",
     "terms": [
       "客户工单",
@@ -1633,8 +1633,8 @@
   },
   {
     "id": "design.keyboard-focus",
-    "family": "design",
     "version": 1,
+    "family": "design",
     "title": "交互流程与键盘焦点顺序",
     "terms": [
       "键盘焦点",
@@ -1675,8 +1675,8 @@
   },
   {
     "id": "mobile.offline-sync",
-    "family": "mobile",
     "version": 1,
+    "family": "mobile",
     "title": "离线优先应用的数据同步",
     "terms": [
       "离线优先",
@@ -1717,8 +1717,8 @@
   },
   {
     "id": "test.flaky-retries",
-    "family": "test",
     "version": 1,
+    "family": "test",
     "title": "自动化回归中的不稳定测试",
     "terms": [
       "不稳定测试",
@@ -1759,8 +1759,8 @@
   },
   {
     "id": "platform.namespace-quota",
-    "family": "platform",
     "version": 1,
+    "family": "platform",
     "title": "平台命名空间配额与扩容准入",
     "terms": [
       "命名空间配额",
@@ -1801,8 +1801,8 @@
   },
   {
     "id": "analytics.incremental-window",
-    "family": "analytics",
     "version": 1,
+    "family": "analytics",
     "title": "数仓增量同步与迟到数据",
     "terms": [
       "增量同步",
@@ -1844,8 +1844,8 @@
   },
   {
     "id": "growth.sample-ratio",
-    "family": "growth",
     "version": 1,
+    "family": "growth",
     "title": "增长实验的样本比例异常",
     "terms": [
       "增长实验",
@@ -1886,8 +1886,8 @@
   },
   {
     "id": "content.flag-triage",
-    "family": "content",
     "version": 1,
+    "family": "content",
     "title": "社区举报分流与人工复核",
     "terms": [
       "社区审核",
@@ -2101,6 +2101,763 @@
     "sourceTitle": "Amazon GameLift Servers · Allow requirements to relax over time",
     "sourceUrl": "https://docs.aws.amazon.com/gameliftservers/latest/flexmatchguide/match-rulesets-components-expansion.html",
     "sourceVersion": "Web · 2026-12-23 查阅",
+    "license": "project-original"
+  },
+  {
+    "id": "software.shard-routing",
+    "version": 1,
+    "family": "software",
+    "title": "分片路由和跨分片查询",
+    "terms": [
+      "数据库分片",
+      "分库分表",
+      "分片键",
+      "分片路由",
+      "跨分片查询",
+      "sharding key",
+      "scatter query"
+    ],
+    "foundation": "按账户分片的账单库，按账户号和只按发票号查时，路由分别需要哪些信息？",
+    "experience": "选一次拆分大表或服务数据的经历，你怎么用线上查询分布确定拆分键？",
+    "extension": "当主查询之外新增一个高频查询维度时，原来的路由如何补充？",
+    "scenario": "账单按账户分到四个分片，客服只掌握一张发票的编号，怎样避免每次都查遍四个分片？",
+    "task": "分片号＝租户号模 4。查询甲只带租户号 7，查询乙只带发票号且没有映射表。分别列出需要访问的分片。",
+    "knowledge": "主分片键让路由器定位目标分片。缺少可推导分片的信息时可能扇出。可维护额外的编号到分片映射，但要处理写入同步、回填和迁移。",
+    "criteria": [
+      "说明缺分片键时的扇出以及额外映射的代价",
+      "题设中查询甲只访问 3，查询乙要查 0 至 3，除非有其他路由信息"
+    ],
+    "branches": [
+      {
+        "when": "建议加普通索引",
+        "ask": "路由器能从这条索引知道发票在哪个分片吗？"
+      },
+      {
+        "when": "用预先维护的映射定位",
+        "ask": "迁移过程中如果映射还指向旧分片，如何维持可用查询？"
+      }
+    ],
+    "pitfall": "分片内有查询索引，只会加快本分片查询，不能单凭它确定应该访问哪个分片。",
+    "sourceTitle": "The Vitess Docs · Vindexes",
+    "sourceUrl": "https://vitess.io/docs/23.0/reference/features/vindexes/",
+    "sourceVersion": "23.0 · 2026-12-23",
+    "license": "project-original"
+  },
+  {
+    "id": "software.cache-negative",
+    "version": 1,
+    "family": "software",
+    "title": "缓存未命中与缓存空结果",
+    "terms": ["缓存穿透", "负缓存", "空值缓存", "缓存空结果", "negative caching", "不存在的键"],
+    "foundation": "同一个不存在的商品被重复读取，为什么所有请求都可能落到数据库？",
+    "experience": "举一个你处理过的查不到结果的接口，如何区分真实不存在和读库失败？",
+    "extension": "如果商品随后创建成功，怎样避免继续读到之前缓存的不存在结论？",
+    "scenario": "同一个已经下线的文章编号反复被读。缩短不存在标记的生存时间和在创建时主动清除，各有什么成本？",
+    "task": "缓存空标记生存 20 秒，数据不存在。请求分别在第 0、3、19、21 秒到达，且无并发或其他写入，哪些请求需要查库？",
+    "knowledge": "负缓存用独立标记短时记录可靠的不存在结论，重复请求可直接使用。创建时可失效标记。超时是未知状态，不能按不存在处理。",
+    "criteria": [
+      "区分缓存无条目、已缓存不存在和依赖调用失败",
+      "题设中第 0、21 秒查库，短生存时间减少误判新写入的窗口"
+    ],
+    "branches": [
+      {
+        "when": "提出缓存不存在",
+        "ask": "数据这时创建成功，旧空结果最久保留多久？"
+      },
+      {
+        "when": "计划缓存所有异常",
+        "ask": "数据库超时能当作对象不存在吗，接口应当如何区分？"
+      }
+    ],
+    "pitfall": "把数据库超时缓存成不存在，会把临时故障伪装成持久性业务结论。",
+    "sourceTitle": "AWS Prescriptive Guidance · Design considerations",
+    "sourceUrl": "https://docs.aws.amazon.com/prescriptive-guidance/latest/dynamodb-elasticache-integration/design.html",
+    "sourceVersion": "Web · 2026-12-23",
+    "license": "project-original"
+  },
+  {
+    "id": "software.redis-value-types",
+    "version": 1,
+    "family": "software",
+    "title": "Redis 数据类型和访问方式",
+    "terms": [
+      "Redis数据类型",
+      "Redis 数据结构",
+      "Redis 有序集合",
+      "Redis ZSET",
+      "Redis Hash",
+      "Redis Sorted Set"
+    ],
+    "foundation": "什么时候用 Redis Hash 保存一组字段，什么时候用有序集合保存带分数的成员？",
+    "experience": "说一个你选过 Redis 数据类型的例子，最常见的读取和更新分别是什么？",
+    "extension": "如果查询从查看单个对象改成找分数最高的十个对象，你的存储方式怎么变？",
+    "scenario": "榜单既要随时加减积分，也要取前十；用户展示名可以独立更新。你会怎么存积分和展示资料？",
+    "task": "榜单为空。用户 A 加 6 分，B 加 4 分，A 再加 2 分。写出可原子递增成员分数的命令并给出前两名。",
+    "knowledge": "Hash 适合按对象及字段读写；有序集合按分数排序，成员唯一，可用 ZINCRBY 更新分数。榜单与展示资料具有不同访问路径。",
+    "criteria": [
+      "以读取模式说明结构选择，避免把所有对象压进一个键",
+      "正确使用 ZINCRBY 或等价原子操作，排名 A 8 分后 B 4 分"
+    ],
+    "branches": [
+      {
+        "when": "用 Hash 存全部积分",
+        "ask": "怎样不扫全体成员就取分数最高的十项？"
+      },
+      {
+        "when": "想给同一成员保留多次记录",
+        "ask": "有序集合成员唯一，怎么设计分数记录与成员标识？"
+      }
+    ],
+    "pitfall": "分数相同不表示成员相同。若并列必须按报分时间排序，需要显式定义规则。",
+    "sourceTitle": "Redis Docs · Redis data types",
+    "sourceUrl": "https://redis.io/docs/latest/develop/data-types/",
+    "sourceVersion": "Web · 2026-12-23",
+    "license": "project-original"
+  },
+  {
+    "id": "software.io-readiness",
+    "version": 1,
+    "family": "software",
+    "title": "I/O 就绪通知与事件驱动",
+    "terms": [
+      "I/O 多路复用",
+      "IO 多路复用",
+      "epoll",
+      "Reactor",
+      "边缘触发",
+      "水平触发",
+      "就绪通知"
+    ],
+    "foundation": "I/O 多路复用告诉应用的是读操作已完成，还是某个连接现在可能读到数据？",
+    "experience": "在你做过的长连接或代理里，事件循环负责什么，耗时业务计算怎么交出去？",
+    "extension": "如果从水平触发换成边缘触发，每次收到通知后读取到什么状态才通常安全？",
+    "scenario": "事件循环用边缘触发。客户端发送一条长消息，处理函数只读了前半段，连接没关闭。为什么余下的数据可能长时间没处理？",
+    "task": "一个非阻塞套接字连续两次读到片段，第三次返回 EAGAIN。写出本次就绪处理的停止条件和数据拼接方式。",
+    "knowledge": "epoll 通知文件描述符可进行 I/O。边缘触发配合非阻塞读取，通常读到 EAGAIN 才交回事件循环；应用协议还需自己处理分帧。",
+    "criteria": [
+      "区分就绪信号和 I/O 完成结果",
+      "正确处理部分读取与 EAGAIN，指出返回 0 的 EOF 应单独处理"
+    ],
+    "branches": [
+      {
+        "when": "说每次事件只读一次",
+        "ask": "缓冲区仍有数据时，边缘触发保证再来一个通知吗？"
+      },
+      {
+        "when": "说循环读到断开",
+        "ask": "数据已读尽、连接仍然打开时，哪种返回值应让本次循环退出？"
+      }
+    ],
+    "pitfall": "在事件循环里执行长时间阻塞操作会拖住其他连接；就绪不等于已经拿到完整应用消息。",
+    "sourceTitle": "Linux man-pages · epoll(7)",
+    "sourceUrl": "https://man7.org/linux/man-pages/man7/epoll.7.html",
+    "sourceVersion": "Web · 2026-12-23",
+    "license": "project-original"
+  },
+  {
+    "id": "ai.multi-agent-workflow",
+    "version": 1,
+    "family": "ai",
+    "title": "单智能体、子代理和共享状态",
+    "terms": [
+      "多智能体",
+      "多 Agent",
+      "子代理",
+      "多代理编排",
+      "multi-agent",
+      "subagents",
+      "智能体协作"
+    ],
+    "foundation": "给同一个智能体加工具，与用多个分工的子代理，分别会带来什么协调成本？",
+    "experience": "选一次做过的代理编排，哪段必须分开运行，你用什么结果证明分开后更合适？",
+    "extension": "如果两个子代理同时得到相冲突的结果，谁拥有最后写入业务状态的权限？",
+    "scenario": "办事助手要读取两份政策并发查询，还要核对证据是否互相矛盾，你会拆成两个代理还是用确定流程并行工具，依据是什么？",
+    "task": "两个检索分支各返回来源与结论，其中一条失败。写一个状态结构，说明最终节点如何区分成功、部分成功和失败。",
+    "knowledge": "单智能体可带多工具。拆分适合上下文和任务可独立时，但会增加延迟、合并和排错成本。共享结构化结果，指定最终判断者和冲突处理。",
+    "criteria": [
+      "用任务边界、上下文大小或并行收益说明拆分理由",
+      "终态能显式保存分支错误和出处，冲突时核查证据或请求澄清"
+    ],
+    "branches": [
+      {
+        "when": "把所有中间文本都互相广播",
+        "ask": "要减少上下文消耗，哪些字段留在分支，哪些需要传给汇总节点？"
+      },
+      {
+        "when": "选择单代理贯穿全程",
+        "ask": "两条互不依赖的查询能否同时做，如何保留独立结果与失败信息？"
+      }
+    ],
+    "pitfall": "仅凭使用了多个角色提示词无法证明多代理收益。易验证的步骤也可交给确定的程序。",
+    "sourceTitle": "LangChain Docs · Multi-agent",
+    "sourceUrl": "https://docs.langchain.com/oss/python/langchain/multi-agent",
+    "sourceVersion": "Web · 2026-12-23",
+    "license": "project-original"
+  },
+  {
+    "id": "software.hashmap-resize",
+    "version": 1,
+    "family": "software",
+    "title": "哈希表定位和扩容",
+    "terms": ["HashMap扩容", "哈希表扩容", "负载因子", "哈希桶", "hashmap resize", "rehash"],
+    "foundation": "哈希表为什么要在元素数量达到阈值后扩容，扩容时为什么不能只在尾部追加空桶？",
+    "experience": "你给大量数据建立内存索引时，如何估计初始容量和内存开销？",
+    "extension": "如果读操作主要是遍历整张表，提高初始容量还总是有利吗？",
+    "scenario": "一个服务短时间装入大量映射时出现延迟波动，已确认由反复扩容引起。如何减轻，并检查空间开销？",
+    "task": "简化哈希表用 hash 模容量定位，容量从 4 扩到 8，给定哈希值 1、5、9，列出它们扩前后的桶编号。",
+    "knowledge": "容量和负载因子共同决定扩容阈值。桶位置依赖容量，扩容可能重分配已有键。合理预估容量可减少重建，过度预留会增加空间和遍历代价。",
+    "criteria": [
+      "区分哈希值本身和映射成的桶编号",
+      "扩前全在 1，扩后依次为 1、5、1。说明扩容不能消除所有冲突"
+    ],
+    "branches": [
+      {
+        "when": "说只在后面添桶",
+        "ask": "哈希值 5 原先在桶 1，扩容后仍在桶 1 吗？"
+      },
+      {
+        "when": "提出把初始容量调得很大",
+        "ask": "表大多为空时，遍历和内存开销会如何变化？"
+      }
+    ],
+    "pitfall": "高负载或大量相同哈希值可能恶化性能。不要把 Java HashMap 的具体策略套给所有实现。",
+    "sourceTitle": "Oracle Java SE 21 · HashMap",
+    "sourceUrl": "https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/HashMap.html",
+    "sourceVersion": "Java SE 21 · 2026-12-23",
+    "license": "project-original"
+  },
+  {
+    "id": "ai.ann-index-tradeoffs",
+    "version": 1,
+    "family": "ai",
+    "title": "近似向量索引的结构和检索取舍",
+    "terms": ["hnsw", "ivf", "ann", "近似近邻", "向量索引", "efsearch", "efconstruction", "nprobe"],
+    "foundation": "HNSW 的多层邻接图怎样帮助查询缩小搜索范围？与按聚类缩小扫描范围的 IVF 有什么不同？",
+    "experience": "你用过哪种向量索引？当时怎样用同一批查询比较精确近邻结果与线上查询耗时？",
+    "extension": "如果只提高查询阶段的候选宽度，哪项指标可能变好，哪项延迟或资源指标值得重测？",
+    "scenario": "知识库扩容后，向量搜索的尾延迟仍满足要求，但部分精确近邻没进候选。你会怎样验证内存有余量的索引配置？",
+    "task": "精确近邻前10条作基准。A配置平均命中7条、P95为25ms，B配置命中9条、P95为42ms。延迟上限35ms时先选哪档，还缺哪项证据？",
+    "knowledge": "HNSW 上层快速找邻域，底层扩展细查，查询候选宽度影响延迟和召回。IVF 查询时扫描部分近簇。以同数据同距离的精确结果计算 Recall@K，再按延迟、内存和更新约束选型。",
+    "criteria": [
+      "说明图上搜索和簇内搜索缩小候选的机制，区分构建参数与查询参数",
+      "用同一语料、查询、距离度量、过滤条件对齐精确搜索基准和延迟统计",
+      "任务中算出 70% 与 90%，按 35ms 约束选择 A，同时指出是否达到业务召回目标仍待判断"
+    ],
+    "branches": [
+      {
+        "when": "把提高查询候选宽度说成修改图结构",
+        "ask": "如果索引不重建，查询候选变多会改动已存的图连接吗？"
+      },
+      {
+        "when": "只报索引耗时或用输出结果数代替召回",
+        "ask": "如何知道这十个结果漏了几个精确近邻？"
+      }
+    ],
+    "pitfall": "向量近邻 Recall@K 衡量近似索引和精确近邻的重叠。文档相关性和回答正确率还需要另外评估。",
+    "sourceTitle": "Milvus Documentation · HNSW",
+    "sourceUrl": "https://milvus.io/docs/hnsw.md",
+    "sourceVersion": "Milvus Documentation，2026-12-23 查阅",
+    "license": "project-original"
+  },
+  {
+    "id": "frontend.css-specificity",
+    "version": 1,
+    "family": "frontend",
+    "title": "CSS 层叠与选择器优先级",
+    "terms": ["css层叠", "选择器优先级", "css specificity", "选择器权重", "选择器竞争"],
+    "foundation": "给同一个元素写两条都能匹配的 CSS 声明时，要在什么前提下才开始比较选择器优先级？",
+    "experience": "你调过哪一次覆盖失效的样式，怎么查出是哪个声明生效的？",
+    "extension": "假设你刚才修过的样式被移到另一个层叠层，你会怎么重新判断结果？",
+    "scenario": "两个组件都声明了按钮颜色，选择器明明更具体却输掉了，你会先去哪里看覆盖原因？",
+    "task": "同源、同重要性、同层、无作用域差异，.panel .tag {color:red} 在 #summary .tag {color:blue} 之后；两个都匹配，算最终颜色。",
+    "knowledge": "层叠先看来源、重要性和层顺序等，再比较可竞争声明的选择器优先级。选中规则优先级相同，还可能比较作用域距离和源码顺序。",
+    "criteria": [
+      "先说明两个声明符合哪些可比较条件",
+      "按 ID、类等类别比较优先级，题设中蓝色生效",
+      "能区分层叠层或重要性改变对结果的影响"
+    ],
+    "branches": [
+      {
+        "when": "用源码顺序直接决定",
+        "ask": "把前后顺序交换一下，为什么结果可能完全没变？"
+      },
+      {
+        "when": "以为优先级最高永远获胜",
+        "ask": "如果较高优先级的声明在另一个优先级更低的层里，你先比较什么？"
+      }
+    ],
+    "pitfall": "优先级按各类选择器分列比较，不把 ID 和类随意相加，也不忽略来源及重要性。",
+    "sourceTitle": "MDN · Specificity",
+    "sourceUrl": "https://developer.mozilla.org/en-US/docs/Web/CSS/CSS_cascade/Specificity",
+    "sourceVersion": "Web · 2026-12-23 查阅",
+    "license": "project-original"
+  },
+  {
+    "id": "frontend.vue-reactivity",
+    "version": 1,
+    "family": "frontend",
+    "title": "Vue 响应式依赖与解构边界",
+    "terms": [
+      "vue响应式",
+      "vue 响应式",
+      "vue reactive",
+      "响应式依赖",
+      "vue watchEffect",
+      "依赖追踪"
+    ],
+    "foundation": "Vue 3 中，读取 reactive 对象的属性与更新该属性怎么配合，让用到它的界面重新渲染？",
+    "experience": "说一个你遇到过的 Vue 状态失去响应的例子，哪次读取没有产生预期依赖？",
+    "extension": "假设你刚才更新的字段改为从 reactive 对象直接解构得到一个数字，为什么后续更新可能不再反映在界面？",
+    "scenario": "列表上每次增加数量会更新数据，但顶部汇总始终停在起始值。你会怎样确认汇总有没有读取原响应式属性？",
+    "task": "令 qty=state.qty，state 是 reactive 对象且初始 qty=1。两个 watchEffect 分别读取 state.qty 和 qty。首次运行后将 state.qty 改成2，哪个会再次执行？",
+    "knowledge": "Vue 3 用 Proxy 拦截 reactive 属性访问，使用 effect 期间读取可登记依赖，修改被跟踪属性会触发相关 effect。原始值解构只是取值，后续读取局部变量不会再经过同一代理。",
+    "criteria": [
+      "指出依赖跟踪在哪一次属性读取发生",
+      "区分代理属性与脱离代理的原始值，正确推演两个 effect",
+      "说明如何保持对原属性的读取，例如使用 toRef"
+    ],
+    "branches": [
+      {
+        "when": "认为所有解构都会丢失所有响应性",
+        "ask": "如果属性值本身仍是一个代理对象，解构后修改其内部属性会怎样？"
+      },
+      {
+        "when": "只说使用 Proxy",
+        "ask": "如果界面求值没有读取这个字段，字段变动会触发这个界面更新吗？"
+      }
+    ],
+    "pitfall": "ref 内部值、代理对象属性和普通原始值走不同的访问路径。只看变量名称无法判断依赖是否建立。",
+    "sourceTitle": "Vue.js · Reactivity in Depth",
+    "sourceUrl": "https://vuejs.org/guide/extras/reactivity-in-depth.html",
+    "sourceVersion": "Web · 2026-12-23 查阅",
+    "license": "project-original"
+  },
+  {
+    "id": "frontend.navigation-cache",
+    "version": 1,
+    "family": "frontend",
+    "title": "网页入口的缓存与版本切换",
+    "terms": [
+      "入口文档缓存",
+      "入口html缓存",
+      "浏览器缓存",
+      "service worker缓存",
+      "导航缓存",
+      "静态资源版本",
+      "页面版本更新"
+    ],
+    "foundation": "为什么定期发布的网页入口文档和带内容指纹的静态文件适合不同的缓存策略？",
+    "experience": "挑一次网页发布后有人停在旧版本的经历，怎么辨认是哪个缓存层给了旧入口？",
+    "extension": "假设沿用你刚才的更新策略，用户还开着旧页面或者临时断网，会怎么影响新旧资源切换？",
+    "scenario": "新版本已经发出，老用户重开后仍看到旧页面。站点用了 Service Worker，你怎样解释该请求可能没有走到普通 HTTP 缓存？",
+    "task": "模拟入口策略：联网优先取回v2并保存，网络失败读缓存。旧缓存仅有v1。写出首次离线、随后联网、最后再次离线三个阶段得到的版本。",
+    "knowledge": "带内容指纹的资源更换内容即更换 URL，可长期复用。入口文档需要及时查询或重验证。Service Worker 可拦截导航并直接用 Cache Storage，应为其制定更新与版本兼容规则。",
+    "criteria": [
+      "区分 HTTP 缓存和 Service Worker 主动取缓存",
+      "考虑旧文档对旧资源的引用，推演题设 v1、v2、v2",
+      "能描述如何验证真实导航走的是哪个路径"
+    ],
+    "branches": [
+      {
+        "when": "打算一次清掉所有缓存",
+        "ask": "仍打开的旧页面请求旧脚本分片时会发生什么？"
+      },
+      {
+        "when": "只打算修改服务器响应头",
+        "ask": "Worker 没有请求网络而是直接返回时，这次响应头变更如何送达？"
+      }
+    ],
+    "pitfall": "HTTP 的缓存响应头不会自动改变 Service Worker 在 Cache Storage 上编写的命中和替换策略。",
+    "sourceTitle": "MDN · Using Service Workers",
+    "sourceUrl": "https://developer.mozilla.org/en-US/docs/Web/API/Service_Worker_API/Using_Service_Workers",
+    "sourceVersion": "Web · 2026-12-23 查阅",
+    "license": "project-original"
+  },
+  {
+    "id": "data.sql-streak",
+    "version": 1,
+    "family": "data",
+    "title": "SQL 连续区间与断点分组",
+    "terms": ["连续区间", "连续签到", "连续记录", "连续日期", "gaps and islands", "sql 连续"],
+    "foundation": "用 SQL 识别连续日期时，为什么普通的按用户分组计数会把断开后的两段也算到一起？",
+    "experience": "说一次你处理连续天数或连续事件的分析，哪些记录算断点，怎么验证？",
+    "extension": "如果刚才定义的一次行为在同一天能记录多条，哪一步要调整，才不会把重复日志当成更长连续天数？",
+    "scenario": "会员系统按业务日统计连续学习。跨天事件和补写事件混在原始日志里，连续区间应该以什么为准？",
+    "task": "构思 PostgreSQL 查询，从 visits(user_id,day date) 找每人的最长连续自然日数。同日多条先去重，断一天另起一段。",
+    "knowledge": "每人按自然日去重后排序。PostgreSQL中日期减去转为整数的组内行号，在相邻日期间保持不变。可用它分段，也可比较 LAG 取到的上次日期，再累计断点。",
+    "criteria": [
+      "按用户隔离、同日去重，并给出正确排序",
+      "处理空缺日期导致的分段",
+      "按每段长度找每人最大值，接受等价窗口方法"
+    ],
+    "branches": [
+      {
+        "when": "直接用 ROW_NUMBER 的最大值",
+        "ask": "两组日期被中间一个没有事件的日期隔开时，你的结果怎样？"
+      },
+      {
+        "when": "已按日期分段",
+        "ask": "如何区分按设备登录和按账号登录，这会改变哪一步？"
+      }
+    ],
+    "pitfall": "行号本身连续。先约定什么叫相邻，然后才可用日期差或顺序差来分段。",
+    "sourceTitle": "PostgreSQL 17 · 3.5 Window Functions",
+    "sourceUrl": "https://www.postgresql.org/docs/17/tutorial-window.html",
+    "sourceVersion": "Web · 2026-12-23 查阅",
+    "license": "project-original"
+  },
+  {
+    "id": "sre.kubernetes-control-flow",
+    "version": 1,
+    "family": "sre",
+    "title": "Kubernetes 控制面与 Pod 调度",
+    "terms": [
+      "kubernetes架构",
+      "k8s架构",
+      "k8s组件",
+      "kubernetes组件",
+      "控制面组件",
+      "kube-scheduler",
+      "pod调度"
+    ],
+    "foundation": "创建一个 Deployment 之后，哪些 Kubernetes 组件决定要创建 Pod、给 Pod 选节点、在节点上启动它？",
+    "experience": "讲一次你排查集群中 Pod 没起来的经历。你怎样分辨问题卡在调度前还是节点启动后？",
+    "extension": "假设你提到的 Pod 已经被分配节点，但始终拉不到镜像，你会把排查方向转到哪个组件或事件？",
+    "scenario": "一个 Deployment 扩容后，新 Pod 的 nodeName 仍为空。集群里有几个就绪节点，你先看哪一组事件来区分调度限制？",
+    "task": "Pod A 暂无节点且有 FailedScheduling 事件，Pod B 已分配节点且有 FailedCreatePodSandBox 事件。分别指出先查看哪类组件或依赖。",
+    "knowledge": "API Server 提供集群 API。控制器协调预期状态，调度器为未分配的 Pod 选节点。节点上的 kubelet 与容器运行时等协作启动 Pod。可结合绑定和事件辨别故障阶段。",
+    "criteria": [
+      "分开控制器、调度器和 kubelet 的职责",
+      "先查看调度/节点条件或节点运行时等相应依赖，能用事件说明依据",
+      "区分给 Pod 指派节点与容器实际运行成功"
+    ],
+    "branches": [
+      {
+        "when": "把调度和容器启动都归给控制器",
+        "ask": "如果已经存在有效的节点绑定，哪个组件会在那个节点上落实这次运行？"
+      },
+      {
+        "when": "认为就绪节点一定能接收任务",
+        "ask": "哪些调度约束会阻止这个特定 Pod 选择这些节点？"
+      }
+    ],
+    "pitfall": "Pod 处于 Pending 可以对应多种阶段。要结合 nodeName、调度条件和事件，不能只凭一个状态猜根因。",
+    "sourceTitle": "Kubernetes · Cluster Architecture",
+    "sourceUrl": "https://kubernetes.io/docs/concepts/architecture/",
+    "sourceVersion": "Web · 2026-12-23 查阅",
+    "license": "project-original"
+  },
+  {
+    "id": "gamedev.draw-batching",
+    "version": 1,
+    "family": "gamedev",
+    "title": "合批能省下多少渲染时间",
+    "terms": [
+      "drawcall",
+      "draw call",
+      "合批",
+      "渲染优化",
+      "渲染性能",
+      "渲染开销",
+      "渲染批次",
+      "批处理渲染",
+      "渲染"
+    ],
+    "foundation": "场景里有一百个相同的箱子，为什么有机会减少绘制调用？",
+    "experience": "你做过的场景优化里，怎么确认帧耗主要花在提交绘制上？",
+    "extension": "如果每个箱子都有不同的材质，你还会沿用刚才的做法吗？",
+    "scenario": "合批后绘制调用少了一半，低端机却更卡了。你会先测哪一段耗时？",
+    "task": "同一相机路径下，优化前后主线程耗时从 9 到 14 毫秒，GPU 都是 7 毫秒。设计一个对照实验来验证原因。",
+    "knowledge": "合批可能减少 CPU 提交和状态切换成本。材质相容性、渲染管线与批处理方式都有影响，动态合批的顶点处理也可能增加 CPU 工作量。",
+    "criteria": [
+      "能说明节省了哪一项开销",
+      "结合实际管线说明一种限制",
+      "能把 CPU 与 GPU 瓶颈区分开并设计可比测量"
+    ],
+    "branches": [
+      {
+        "when": "只报绘制次数",
+        "ask": "如果耗时没变，你还会保留这次改动吗？"
+      },
+      {
+        "when": "提到动态合批",
+        "ask": "你怎么把顶点处理的成本单独测出来？"
+      }
+    ],
+    "pitfall": "绘制次数下降不能直接推出帧率变高。",
+    "sourceTitle": "Unity Manual · Draw call batching",
+    "sourceUrl": "https://docs.unity3d.com/6000.0/Documentation/Manual/DrawCallBatching.html",
+    "sourceVersion": "Unity 6.0",
+    "license": "project-original"
+  },
+  {
+    "id": "gamedev.bundle-dependencies",
+    "version": 1,
+    "family": "gamedev",
+    "title": "资源包的依赖何时必须就绪",
+    "terms": [
+      "assetbundle",
+      "资源加载",
+      "资源的异步加载",
+      "资源异步加载",
+      "ab包",
+      "资源包依赖",
+      "资源依赖",
+      "加载资源",
+      "异步加载资源"
+    ],
+    "foundation": "预制件和它引用的贴图在两个资源包里。什么时候必须确保贴图包已经就绪？",
+    "experience": "你项目里怎么安排一个资源和它依赖的多个资源包的加载？",
+    "extension": "如果两个场景共用同一张贴图，退出一个场景时怎么决定能否释放它？",
+    "scenario": "首次进入场景偶尔丢贴图，再进一次就正常。你会怎么验证问题出在依赖加载顺序上？",
+    "task": "角色包 A 和武器包 B 都依赖贴图包 C。写出允许并发的加载时序，标出可以读取两个预制件的最早时点。",
+    "knowledge": "在手动管理 Unity AssetBundle 时，可以并行装载包，但读取具体资产之前要确保它依赖的包已经加载。共享依赖还需要单独管理存活期。",
+    "criteria": [
+      "区分加载包与读取资产",
+      "说清用到依赖前的同步条件",
+      "考虑失败或共享使用者尚未退出时的处理"
+    ],
+    "branches": [
+      {
+        "when": "所有步骤都串行",
+        "ask": "哪两个步骤可以并行？"
+      },
+      {
+        "when": "只考虑成功路径",
+        "ask": "贴图包下载失败了，怎么避免把半成品交给场景？"
+      }
+    ],
+    "pitfall": "场景加载完成不代表所有共享资源都可以释放。",
+    "sourceTitle": "Unity Manual · AssetBundle dependencies",
+    "sourceUrl": "https://docs.unity3d.com/6000.0/Documentation/Manual/AssetBundles-Dependencies.html",
+    "sourceVersion": "Unity 6.0",
+    "license": "project-original"
+  },
+  {
+    "id": "mobile.android-handler",
+    "version": 1,
+    "family": "mobile",
+    "title": "Handler 回调在哪里执行",
+    "terms": [
+      "handler",
+      "looper",
+      "messagequeue",
+      "主线程消息",
+      "消息循环",
+      "消息队列机制",
+      "线程通信"
+    ],
+    "foundation": "在后台线程调用绑定主线程 Looper 的 Handler.post，回调最终在哪个线程执行？",
+    "experience": "你做过的页面里，后台任务完成后通过什么路径更新界面？",
+    "extension": "如果页面已经关闭，你怎么避免延迟回调又操作旧页面？",
+    "scenario": "定时提示设置了两秒延迟，用户四秒后才看到。先怎么判断延迟出在哪里？",
+    "task": "主线程从第 0 秒忙到第 3 秒，后台线程在第 1 秒向主线程 postDelayed 500 毫秒。画出最早可执行的时间点并说明前提。",
+    "knowledge": "回调进入目标 Looper 的消息队列，由对应线程在到期并可调度后执行。延迟只约束最早可运行时间，主线程阻塞等因素会推迟执行。",
+    "criteria": [
+      "能根据绑定的 Looper 推出执行线程",
+      "区分到期、排队和实际执行",
+      "能验证阻塞或取消的影响"
+    ],
+    "branches": [
+      {
+        "when": "认为取决于发消息的线程",
+        "ask": "同一个 Handler 在两个线程分别 post，回调会分到两个线程吗？"
+      },
+      {
+        "when": "认为按时必执行",
+        "ask": "到期时主线程还在执行上一个回调会发生什么？"
+      }
+    ],
+    "pitfall": "成功入队不保证到点执行或一定执行。",
+    "sourceTitle": "Android Open Source Project · Handler.java",
+    "sourceUrl": "https://android.googlesource.com/platform/frameworks/base/+/refs/heads/main/core/java/android/os/Handler.java",
+    "sourceVersion": "frameworks/base main · 2026-12-23",
+    "license": "project-original"
+  },
+  {
+    "id": "test.post-lifecycle",
+    "version": 1,
+    "family": "test",
+    "title": "发图重试与取消的测试设计",
+    "terms": [
+      "发帖",
+      "发图",
+      "图文发布",
+      "图文上传",
+      "上传图片",
+      "图片上传",
+      "动态发布",
+      "发布动态",
+      "社交发布"
+    ],
+    "foundation": "给定上传中、失败、成功和已取消四个状态，怎么设计状态转换测试？",
+    "experience": "你测过的发布流程里，怎么确认界面的成功提示和服务端的结果一致？",
+    "extension": "如果用户换一台设备看同一条动态，你会增加什么检查？",
+    "scenario": "产品要求同一草稿重试最多生成一条动态。请求超时后再次点击发布，你怎么查有没有重复？",
+    "task": "假设取消在发布确认前生效，已取消的草稿不能发布。列出两个取消与上传回调先后到达的用例，写清预期。",
+    "knowledge": "先规定状态、触发事件与允许的转换，再覆盖有效和无效路径。对并发回调要说明先后关系，核对最终可见内容和记录数。",
+    "criteria": ["写明业务约束和转换顺序", "覆盖至少一条禁止的转换", "给出可以观察和验证的结果"],
+    "branches": [
+      {
+        "when": "只覆盖界面操作",
+        "ask": "如果界面只有一条，你还能在哪里发现多发了一条？"
+      },
+      {
+        "when": "提到取消",
+        "ask": "取消确认以后旧回调才到，这时预期显示什么？"
+      }
+    ],
+    "pitfall": "超时只说明客户端没按时拿到结果，服务端可能已经处理。",
+    "sourceTitle": "ISTQB CTFL · State Transition Testing §4.2.4",
+    "sourceUrl": "https://www.istqb.org/wp-content/uploads/2024/11/ISTQB_CTFL_Syllabus_v4.0.1.pdf",
+    "sourceVersion": "v4.0.1",
+    "license": "project-original"
+  },
+  {
+    "id": "product.alternative-analysis",
+    "version": 1,
+    "family": "product",
+    "title": "用同一任务做竞品对比",
+    "terms": [
+      "竞品分析",
+      "竞品对比",
+      "产品对比",
+      "差异化定位",
+      "替代方案分析",
+      "competitive analysis"
+    ],
+    "foundation": "比较两个产品时，为什么最好让同一类用户完成同一个任务？",
+    "experience": "讲一次你做过的竞品分析。哪一个实际发现改变了你原来的判断？",
+    "extension": "如果你原来比较的是熟练用户，新用户的完成情况会怎样影响你的结论？",
+    "scenario": "两款费用报销工具，一款手机端录入快，另一款能避免财务补录。面向初创团队选产品时，你会怎样做同任务对比？",
+    "task": "给一家有移动报销需求的小团队设计一个横向对比。写出目标用户、一个关键任务、两项可观察结果和一条待验假设。",
+    "knowledge": "先限定用户和使用情境，拿同一任务对比产品或替代做法。观察是否完成、时间、错误和后续成本，再用目标用户需求解释有意义的差异。",
+    "criteria": [
+      "限定目标用户、场景和可重现任务，产品之间使用相近条件",
+      "列出可观察差异而非功能清单，并说明差异怎样影响目标用户",
+      "把尚未验证的观察和结论中的假设分开"
+    ],
+    "branches": [
+      {
+        "when": "只看功能有无",
+        "ask": "凭哪个用户动作能判断功能差异确实能帮到这个用户？"
+      },
+      {
+        "when": "说某个产品快就应该跟",
+        "ask": "如果这个场景更在意减少事后返工，你怎么调整结论？"
+      }
+    ],
+    "pitfall": "功能列表能解释支持范围，容易漏掉完成任务的实际成本和使用人群。",
+    "sourceTitle": "GOV.UK Service Manual · How the discovery phase works",
+    "sourceUrl": "https://www.gov.uk/service-manual/agile-delivery/how-the-discovery-phase-works",
+    "sourceVersion": "Service Manual，2026-12-23 查阅",
+    "license": "project-original"
+  },
+  {
+    "id": "product.funnel-diagnosis",
+    "version": 1,
+    "family": "product",
+    "title": "用漏斗判断产品改版卡在哪",
+    "terms": ["产品漏斗", "功能漏斗", "转化漏斗", "步骤流失", "改版归因", "funnel exploration"],
+    "foundation": "评估一个产品流程时，为什么总体完成率相同，用户仍可能卡在不同步骤？",
+    "experience": "讲一次你通过拆分操作步骤发现改版问题的经历。哪一步的变化让你决定继续调查？",
+    "extension": "如果主要入口突然换成了另一类用户，你会怎么确认原来的卡点仍适用？",
+    "scenario": "资产管理工具的新手流程缩短后，提交人数下降。团队想撤回最后一步的改版，你会先核对哪组漏斗数据？",
+    "task": "原版100人到达、80人配置、40人提交，新版100人到达、50人配置、40人提交。判断哪个段的转化恶化，并写出一项能验证原因的对照。",
+    "knowledge": "先定义路径、用户范围和观察期。既看整体完成，也看相邻步骤的转化率，用同来源或同队列进行比较。数据能提示问题位置，原因需另行验证。",
+    "criteria": [
+      "区分总转化和相邻步骤转化，指出配置到达率由80%降为50%，提交率由50%升到80%",
+      "核对入口、用户来源、事件口径和时间是否可比",
+      "选一个具体候选原因，给出能支持或推翻判断的观察或实验"
+    ],
+    "branches": [
+      {
+        "when": "只看最后提交人数",
+        "ask": "把相邻两步分开，哪一段的数据足以改变你的判断？"
+      },
+      {
+        "when": "看到第一步下降便断言改版失败",
+        "ask": "怎样排除来源变化或改版后埋点变化的影响？"
+      }
+    ],
+    "pitfall": "漏斗定位的是可疑步骤。整体走势与某一步的关联，无法直接证明某个设计改动导致变化。",
+    "sourceTitle": "Google Analytics Help · GA4 Funnel exploration",
+    "sourceUrl": "https://support.google.com/analytics/answer/9327974",
+    "sourceVersion": "GA4，2026-12-23 查阅",
+    "license": "project-original"
+  },
+  {
+    "id": "ads.campaign-objective",
+    "version": 1,
+    "family": "ads",
+    "title": "广告主目标与投放链路",
+    "terms": ["投放链路", "投放目标", "广告目标", "品牌广告", "广告主", "campaign objective"],
+    "foundation": "广告主想做品牌认知时，为什么可能用和获客广告不同的投放目标？",
+    "experience": "选一个你了解的推广项目，说明广告主想取得什么结果，以及平台设置和指标如何服务这个目标。",
+    "extension": "如果广告主在活动中途把目标改为预约，原来监控的指标哪些还能继续看？",
+    "scenario": "巡展品牌希望当地消费者认得新产品，代理把大量预算投向低价点击。你会怎么调整投放设置和衡量方式？",
+    "task": "一笔预算需要支持新品认知和预约报名。写两个目标分别对应的优化环节和一项主指标，说明在预约数据不全时怎样判断。",
+    "knowledge": "从广告主的业务结果选择活动目标和优化事件，再配创意、受众和评估指标。品牌认知与潜在客户获取处于不同阶段，指标应与要验证的结果对齐。",
+    "criteria": [
+      "区分广告主的业务目的与代理、平台的投放动作",
+      "目标、优化事件和指标一致，并区分触达代理指标与认知或获客业务结果",
+      "指出追踪缺失时能较可靠观测到什么"
+    ],
+    "branches": [
+      {
+        "when": "按点击便宜就说投得好",
+        "ask": "如果点击的人记不住品牌，哪个额外结果能检验目标是否达成？"
+      },
+      {
+        "when": "两种目标都只用预约量",
+        "ask": "没有预约行为的人可能已经了解新品，你会怎么观察？"
+      }
+    ],
+    "pitfall": "点击、触达、线索各衡量投放链上的不同结果。预算分配应照顾本次任务优先级和数据限制。",
+    "sourceTitle": "Google Ads Help · About campaign objectives in Google Ads",
+    "sourceUrl": "https://support.google.com/google-ads/answer/7450050",
+    "sourceVersion": "Google Ads Help，2026-12-23 查阅",
+    "license": "project-original"
+  },
+  {
+    "id": "ecommerce.merchant-pilot",
+    "version": 1,
+    "family": "ecommerce",
+    "title": "商家试点的价值、成本与承诺",
+    "terms": [
+      "商家试点",
+      "商家谈判",
+      "入驻试点",
+      "商户试运营",
+      "商户拓展",
+      "供应商协商",
+      "merchant pilot"
+    ],
+    "foundation": "平台邀请商家尝试新方案时，为什么要先约定一次小范围试点的退出条件？",
+    "experience": "说一次你推动外部商家或合作方试用新方案的经历。你怎样知道对方愿意承担哪一部分成本？",
+    "extension": "如果运营结果符合你的预期，但商家的额外履约成本比预计高，怎样判断要不要扩大？",
+    "scenario": "一家提供城市配送的烘焙商家担心接入后影响高峰履约。你只拿到三天试点资源，会和商家先约定什么？",
+    "task": "把新渠道合作拆成一个可复盘的小试点。写明范围、双方任务、成功口径和一个触发停止的条件。",
+    "knowledge": "先了解合作方实际目标、投入和限制。用边界清楚的试点验证一个关键假设，事先约定收益、成本、实际交付指标和停手条件。",
+    "criteria": [
+      "能识别商家的机会和成本，包括现有渠道或人员产能",
+      "指定可执行的试点对象、范围和双方责任",
+      "用验证指标和停止条件支撑后续扩大或撤回"
+    ],
+    "branches": [
+      {
+        "when": "只谈平台会给流量",
+        "ask": "流量来了却增加取消订单，试点结果该怎样判？"
+      },
+      {
+        "when": "只承诺商家营收会增加",
+        "ask": "你建议记录哪项真实成本，才能知道商家从新增订单里获益？"
+      }
+    ],
+    "pitfall": "签约和曝光能反映推进程度。是否值得扩大还要看实际运营结果和商家付出的成本。",
+    "sourceTitle": "HM Treasury · Magenta Book, Test and Learn",
+    "sourceUrl": "https://www.gov.uk/government/publications/the-magenta-book/test-and-learn-html",
+    "sourceVersion": "2026-05-15 更新，2026-12-23 查阅",
     "license": "project-original"
   }
 ]

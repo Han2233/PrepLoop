@@ -29,8 +29,8 @@ const normalize = (text: string) =>
     .toLowerCase()
     .replace(/[\p{P}\s]/gu, '');
 
-/** A draft can only follow an accepted switch. In doubt, ask again with the full history. */
-export function fitsExchange(state: InterviewState, draft: MainQuestion) {
+/** Disqualify an outdated preview before waiting for generation or verification. */
+export function canUseIndependentDraft(state: InterviewState) {
   const last = state.turns.at(-1);
   if (
     state.status !== 'asking' ||
@@ -39,17 +39,11 @@ export function fitsExchange(state: InterviewState, draft: MainQuestion) {
     last.decision?.applied !== 'next_question' ||
     state.mainIndex !== last.mainIndex + 1 ||
     (last.decision.proposal?.decision === 'next_question' &&
-      last.decision.proposal.continuationQuote) ||
-    draft.basis ||
-    /你(?:刚|之前|前面|提到|说过)|刚才你|照你|按照你/u.test(draft.question)
+      last.decision.proposal.continuationQuote)
   )
     return false;
-  const question = normalize(draft.question);
   const focus = normalize(state.plan[state.mainIndex]!.focus);
-  const phrases = new Set<string>();
-  for (let i = 0; i + 4 <= question.length; i++) phrases.add(question.slice(i, i + 4));
   for (const turn of state.turns) {
-    if (normalize(turn.question) === question) return false;
     if (turn.mainIndex !== last.mainIndex) continue;
     if (
       !turn.answer ||
@@ -60,6 +54,25 @@ export function fitsExchange(state: InterviewState, draft: MainQuestion) {
       return false;
     const answer = normalize(turn.answer);
     if (focus.length >= 4 && answer.includes(focus)) return false;
+  }
+  return true;
+}
+
+export function fitsExchange(state: InterviewState, draft: MainQuestion) {
+  if (
+    !canUseIndependentDraft(state) ||
+    draft.basis ||
+    /你(?:刚|之前|前面|提到|说过)|刚才你|照你|按照你/u.test(draft.question)
+  )
+    return false;
+  const last = state.turns.at(-1)!;
+  const question = normalize(draft.question);
+  const phrases = new Set<string>();
+  for (let i = 0; i + 4 <= question.length; i++) phrases.add(question.slice(i, i + 4));
+  for (const turn of state.turns) {
+    if (normalize(turn.question) === question) return false;
+    if (turn.mainIndex !== last.mainIndex) continue;
+    const answer = normalize(turn.answer!);
     // Repeated substantive wording may mean they answered the next question already.
     let common = 0;
     for (const phrase of phrases) if (answer.includes(phrase) && ++common >= 3) return false;

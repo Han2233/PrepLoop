@@ -4,14 +4,15 @@ import { and, desc, eq } from 'drizzle-orm';
 import { lessonResponse, type LessonStepTarget } from '../../lib/lesson';
 import { typicalDuration, type LessonGenerationSnapshot } from '../../lib/lesson-generation';
 import { criteriaCovered } from '../domain/lesson-review';
-import { lessonProgressSchema } from '../pipelines/lesson';
+import { openingReady } from '../agents/tutor/opening';
+import { lessonProgressSchema, planCheckpointSchema } from '../pipelines/lesson';
 import { readProject } from '../db/repositories/projects';
 import { jobs, lessonStepAnswers } from '../db/schema';
 import { AppError } from '../errors';
 import { personalSkillUnavailable } from './project-role';
 import { classroomRecords, saveCourseAttempt } from './classroom';
 import type { ServiceContext } from './context';
-import { lessonJobPayload, lessonJobType, readLesson } from './lessons';
+import { lessonBriefSchema, lessonJobPayload, lessonJobType, readLesson } from './lessons';
 
 export async function lessonWorkspace(ctx: ServiceContext, projectId: string, lessonId: string) {
   const course = await readLesson(ctx, projectId, lessonId);
@@ -49,10 +50,22 @@ export async function lessonWorkspace(ctx: ServiceContext, projectId: string, le
   const input = lessonJobPayload.safeParse(job?.payload);
   if (!job || !input.success || input.data.projectId !== projectId) return null;
   const state = job.state;
-  // Until the independent audit clears the full draft, only pinned public reading is visible.
+  const active = job.status === 'running' || job.status === 'queued';
+  const introductory =
+    active && 'staged' in input.data && input.data.staged
+      ? job.step === 'generating'
+        ? planCheckpointSchema.safeParse(state)
+        : job.step === 'auditing' && !state.audit
+          ? lessonProgressSchema.safeParse(state)
+          : undefined
+      : undefined;
+  const early = introductory?.success ? introductory.data : undefined;
+  const earlyAudit = early?.openingAudit?.output;
+  const verifiedOpening =
+    earlyAudit && openingReady(earlyAudit) ? early?.opening?.output.steps[0] : undefined;
+  // The existing full-draft gate remains as a fallback and for jobs queued before staged writing.
   const checked =
-    (job.status === 'running' || job.status === 'queued') &&
-    (job.step === 'checking_practice' || job.step === 'publishing')
+    active && (job.step === 'checking_practice' || job.step === 'publishing')
       ? lessonProgressSchema.safeParse(state)
       : undefined;
   const latest =
@@ -65,9 +78,33 @@ export async function lessonWorkspace(ctx: ServiceContext, projectId: string, le
   const first =
     latest?.audit && criteriaCovered(latest.audit.output) && latest.audit.output.edits.length === 0
       ? latest.draft.output.steps[0]
-      : undefined;
+      : verifiedOpening;
   const publicHits = input.data.version === 5 ? input.data.publicCandidates.hits : [];
-  const selected = checked?.success ? checked.data.sourceSelection?.passages : undefined;
+  const selected = (checked?.success ? checked.data : early)?.sourceSelection?.passages;
+  // A source choice is only an index into the immutable public snapshot, never model-authored text.
+  let brief = 'brief' in input.data ? input.data.brief : undefined;
+  if (!brief && active && input.data.version === 5) {
+    const selection = planCheckpointSchema.shape.sourceSelection.safeParse(state.sourceSelection);
+    const choice = selection.success ? selection.data : undefined;
+    if (choice?.call && choice.passages.every((n) => n <= publicHits.length)) {
+      for (const n of choice.passages) {
+        const hit = publicHits[n - 1]!;
+        const excerpt = lessonBriefSchema.safeParse({
+          title: hit.title,
+          text: hit.text,
+          reference: {
+            title: hit.sourceTitle,
+            url: hit.sourceUrl,
+            sourceVersion: hit.sourceVersion,
+          },
+        });
+        if (excerpt.success) {
+          brief = excerpt.data;
+          break;
+        }
+      }
+    }
+  }
   const references = new Map<string, { title: string; url: string; sourceVersion: string }>();
   for (const n of first?.sourceNumbers ?? []) {
     const hitIndex = selected?.[n - 1];
@@ -93,7 +130,7 @@ export async function lessonWorkspace(ctx: ServiceContext, projectId: string, le
     status: job.status,
     error: job.error,
     source: input.data.source,
-    ...('brief' in input.data && input.data.brief && { brief: input.data.brief }),
+    ...(brief && { brief }),
     ...('warmup' in input.data && input.data.warmup && { warmup: input.data.warmup }),
     ...(first && {
       preview: {

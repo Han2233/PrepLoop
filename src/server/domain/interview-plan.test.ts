@@ -461,6 +461,14 @@ it('balances professional questions by available evidence and protects time for 
   expect(kinds[0]).toBe('experience');
   expect(kinds.filter((k) => k === 'foundation')).toHaveLength(2);
   expect(kinds.slice(3)).toContain('task');
+  const extra = planInterviewTopics(role, route, 6, 0, {
+    routeOnly: true,
+    session: { round: 'professional', minutes: 30 },
+    reserveTopics: 2,
+  });
+  expect(extra.slice(0, 6)).toEqual(plan);
+  expect(extra).toHaveLength(8);
+  expect(new Set(extra.flatMap((t) => t.skillIds)).size).toBe(8);
   const hr = planInterviewTopics(role, route, 3, 0, {
     routeOnly: true,
     session: { round: 'hr', minutes: 30 },

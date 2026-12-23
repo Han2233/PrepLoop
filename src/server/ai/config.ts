@@ -35,6 +35,8 @@ export const generationConfig = {
   'lesson.solve_choice': { reasoningEffort: 'high', maxTokens: 8192 },
   'lesson.transfer': { reasoningEffort: 'high', maxTokens: 8192 },
   'lesson.generate': { reasoningEffort: 'high', maxTokens: 24576 },
+  'lesson.opening': { reasoningEffort: 'low', maxTokens: 8192 },
+  'lesson.audit_opening': { reasoningEffort: 'high', maxTokens: 12288 },
   'lesson.audit': { reasoningEffort: 'high', maxTokens: 49152 },
   'lesson.patch': { reasoningEffort: 'low', maxTokens: 4096 },
   'lesson.revise': { reasoningEffort: 'high', maxTokens: 24576 },

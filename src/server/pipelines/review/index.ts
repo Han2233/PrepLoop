@@ -1,11 +1,13 @@
 import {
   generateReviewDraft,
   reviewMaterialBoundary,
+  locateMaterialCitations,
   verifyReviewDraft,
 } from '../../agents/reviewer';
 import { materialEvidenceCheck, type ComparisonFinding } from '../../agents/reviewer/schema';
 import type { generateStructured } from '../../ai';
 import type { CallContext } from '../../ai/call-record';
+import { ModelCallError } from '../../ai/types';
 import { generationParams } from '../../ai/config';
 import type { KnowledgeCard } from '../../content/knowledge-card';
 import type { RoleConfig } from '../../content/role-config';
@@ -89,6 +91,45 @@ export async function runReview(
   );
   signal?.throwIfAborted();
   const decisions = new Map(verification.decisions.map((d) => [d.draftId, d]));
+  // Recheck only a failed literal citation, never retry a substantive rejection.
+  // Do not send documents, candidate answers or the earlier (possibly false) quote.
+  const claims = material
+    ? draft.flatMap((original) => {
+        const decision = decisions.get(original.draftId)!;
+        const check =
+          'evidenceCheck' in decision
+            ? materialEvidenceCheck.safeParse(decision.evidenceCheck).data
+            : undefined;
+        if (check?.relation !== 'supported' || material.includes(check.materialQuote)) return [];
+        const checked =
+          decision.verdict === 'revise' ? validateFinding(context, decision.replacement) : original;
+        return checked.finding && !checked.validationErrors.length
+          ? [{ draftId: original.draftId, claim: checked.finding.claim }]
+          : [];
+      })
+    : [];
+  let located: Awaited<ReturnType<typeof locateMaterialCitations>> | undefined;
+  if (material && claims.length) {
+    const deadline = AbortSignal.timeout(12000);
+    try {
+      located = await locateMaterialCitations(
+        material,
+        claims,
+        ctx,
+        signal ? AbortSignal.any([signal, deadline]) : deadline,
+        generate,
+      );
+    } catch (error) {
+      signal?.throwIfAborted();
+      if (!(error instanceof ModelCallError) && !deadline.aborted) throw error;
+    }
+    signal?.throwIfAborted();
+  }
+  const { output: corrections, ...locateCall } = located ?? {};
+  const citations = corrections?.citations ?? [];
+  const exactSet =
+    citations.length === claims.length &&
+    claims.every((c) => citations.filter((q) => q.draftId === c.draftId).length === 1);
   const verified = draft.map((original) => {
     const decision = decisions.get(original.draftId)!;
     const checked =
@@ -100,7 +141,17 @@ export async function runReview(
         ? quantityError(context, checked.finding, decision.quantityCheck)
         : undefined;
     const check = 'evidenceCheck' in decision ? decision.evidenceCheck : undefined;
-    const evidenceCheck = materialEvidenceCheck.safeParse(check).data;
+    const before = materialEvidenceCheck.safeParse(check).data;
+    const replacement =
+      exactSet && citations.find((c) => c.draftId === original.draftId)?.materialQuote;
+    const restored =
+      before?.relation === 'supported' && replacement && material?.includes(replacement)
+        ? {
+            originalMaterialQuote: before.materialQuote,
+            evidenceCheck: { relation: 'supported' as const, materialQuote: replacement },
+          }
+        : undefined;
+    const evidenceCheck = restored?.evidenceCheck ?? before;
     const materialProblem =
       accepted &&
       material &&
@@ -117,10 +168,12 @@ export async function runReview(
     const type = reviewAction(verdict, finding?.issueType ?? null);
     return {
       draftId: original.draftId,
-      decision,
+      decision: restored ? { ...decision, ...restored } : decision,
       verdict,
       reason: materialProblem
-        ? '现有材料无法支持这条评价，请对照本题记录核实。'
+        ? evidenceCheck?.relation === 'undetermined'
+          ? '题面材料不足以判断这一点，本条不计入练习结果。'
+          : '系统未能核对这条评价引用的材料，本条不计入练习结果。'
         : quantityProblem
           ? '这条反馈的数量关系没有通过复算，请对照本题条件和回答核实。'
           : missingReplay
@@ -153,6 +206,15 @@ export async function runReview(
       params: generationParams('review.verify', 'json_object'),
       ...verifyCall,
     },
+    ...(located
+      ? [
+          {
+            purpose: 'review.verify' as const,
+            params: generationParams('review.verify', 'json_object', 'review.locate_material'),
+            ...(locateCall as Omit<NonNullable<typeof located>, 'output'>),
+          },
+        ]
+      : []),
   ];
   return {
     status: 'reviewed' as const,

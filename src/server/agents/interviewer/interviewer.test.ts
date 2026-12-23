@@ -687,14 +687,53 @@ it('only extends a concrete first answer within its professional scope', () => {
     depth: { format: 'experience' },
     session: { round: 'professional', angle: 'practice' },
   };
-  const output = { ...follow, probeReason: { kind: 'extension', anchorQuote: '分开读写' } };
+  const output = {
+    ...follow,
+    question: '如果读写分开后无法保证数据新鲜度，你会怎么检查？',
+    probeReason: { kind: 'extension', anchorQuote: '分开读写' },
+  };
   const valid = (m: InterviewMaterials) => followUpSchema(m, true).safeParse(output).success;
   expect(valid(context)).toBe(true);
-  expect(valid({ ...context, depth: { format: 'scenario' } })).toBe(false);
+  expect(valid({ ...context, depth: { format: 'scenario' } })).toBe(true);
+  expect(valid({ ...context, depth: { format: 'task' } })).toBe(true);
   expect(valid({ ...context, session: { round: 'manager', angle: 'practice' } })).toBe(false);
   expect(valid({ ...context, history: [{ ...materials.history[0]!, followUpIndex: 1 }] })).toBe(
     false,
   );
+  const answer = (text: string) => ({
+    ...context,
+    history: [{ ...materials.history[0]!, answer: text }],
+  });
+  expect(valid(answer('后面的测试数据记不清。我确定当时是分开读写。'))).toBe(true);
+  expect(valid(answer('我确定当时是分开读写，但测试数据记不清。'))).toBe(true);
+  expect(valid(answer('分开读写我没测过，但我确定维护过报表。'))).toBe(false);
+  for (const refusal of [
+    '我想跳过这道题。',
+    '这题我不方便回答。',
+    '我不想答这个问题。',
+    '我确定分开读写，还是下一题吧。',
+  ]) {
+    const check = followUpSchema(answer(refusal + '我确定是分开读写。'), true);
+    expect(check.safeParse(output).success).toBe(false);
+    expect(
+      check.safeParse({
+        ...output,
+        probeReason: { kind: 'missing_answer', requestedQuote: '怎样取数' },
+      }).success,
+    ).toBe(false);
+  }
+  expect(
+    followUpSchema(answer('我确定当时是分开读写。具体同步方式记不清。'), true).safeParse({
+      ...output,
+      question: '你当时的同步方式具体是什么？',
+    }).success,
+  ).toBe(false);
+  expect(
+    followUpSchema(answer('我确定是分开读写。具体同步方式记不清。'), true).safeParse({
+      ...output,
+      answerQuote: '具体同步方式记不清',
+    }).success,
+  ).toBe(false);
   expect(
     valid({ ...context, history: [{ ...materials.history[0]!, answer: '分开读写我没测过。' }] }),
   ).toBe(false);

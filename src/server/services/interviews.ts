@@ -1,6 +1,7 @@
 import {
   sessionCount,
   sessionOptionsSchema,
+  sessionReserveCount,
   type SessionOptions,
 } from '../../lib/interview-session';
 import { findClip } from '../db/repositories/answer-clips';
@@ -124,26 +125,28 @@ export async function startInterview(
   const { role, checklist, record, routeAreas } = selection;
   if (session?.areaId && !role.skills.some((area) => area.areaId === session.areaId))
     throw new AppError('not_found');
+  const plannedMainCount = single
+    ? 1
+    : session
+      ? sessionCount(session, settings)
+      : settings.mainQuestionCount;
+  const reserveTopics = session ? sessionReserveCount(session) : 0;
   const topics =
     options.skillId !== undefined
       ? [chooseInterviewPracticeTopic(selection, options.skillId)]
-      : planInterviewTopics(
-          role,
-          checklist,
-          single ? 1 : session ? sessionCount(session, settings) : settings.mainQuestionCount,
-          parseInt(id.slice(0, 8), 16),
-          {
-            session,
-            memory: record,
-            routeAreas,
-            routeOnly: single && checklist.length > 0,
-          },
-        );
+      : planInterviewTopics(role, checklist, plannedMainCount, parseInt(id.slice(0, 8), 16), {
+          session,
+          reserveTopics,
+          memory: record,
+          routeAreas,
+          routeOnly: single && checklist.length > 0,
+        });
   if (!topics.length) throw new AppError('conflict');
   const state = advanceInterview(
     {
       ...createInterviewState(role, topics, single ? 0 : settings.maxFollowUps),
       ...(session && { session }),
+      ...(topics.length > plannedMainCount && { plannedMainCount }),
       ...(single ? { guidedPractice: true as const } : {}),
     },
     {

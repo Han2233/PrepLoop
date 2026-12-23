@@ -9,7 +9,11 @@ import { readInterview, type SavedInterview } from '../db/repositories/interview
 import { readDocument } from '../db/repositories/project-documents';
 import { jobs } from '../db/schema';
 import { advanceInterview, type InterviewState } from '../domain/interview-state';
-import { fitsExchange, nextIndependentTopic } from '../domain/prepared-question';
+import {
+  canUseIndependentDraft,
+  fitsExchange,
+  nextIndependentTopic,
+} from '../domain/prepared-question';
 import { materialOpportunity } from '../domain/interview-material';
 import { JobFailure } from '../jobs/types';
 import type { JobHandler } from '../jobs/worker';
@@ -98,6 +102,10 @@ export function createPreviewHandler(generate?: typeof generateStructured): JobH
         { resume: resume?.text ?? '', job_description: jd?.text ?? '' },
         {
           ...ctx,
+          beforeCall: async (purpose) => {
+            if (purpose === 'interview.check_material')
+              await checkpoint({ step: 'checking', state: diagnostic() });
+          },
           onInterviewIssue: (kind) => {
             issues.add(kind);
           },
@@ -184,9 +192,13 @@ export async function tryPreparedQuestion(
   }
   const first = state.turns[(last.parentSeq ?? last.seq) - 1];
   if (!first?.publishedAt) return;
+  if (!canUseIndependentDraft(state)) {
+    observe?.('exchange_changed');
+    return;
+  }
   const readPreview = async () => {
     const [job] = await ctx.db
-      .select({ state: jobs.state, status: jobs.status })
+      .select({ state: jobs.state, status: jobs.status, step: jobs.step })
       .from(jobs)
       .where(
         and(
@@ -200,9 +212,14 @@ export async function tryPreparedQuestion(
   let job = await readPreview();
   let waited = false;
   if (job?.status === 'running' && waitForRunning) {
-    const deadline = Date.now() + 500;
-    while (job?.status === 'running' && Date.now() < deadline) {
-      await delay(100, undefined, { signal: waitForRunning });
+    // Queued work may need this very worker. Only wait on a running job.
+    // An active audit already has a complete draft. Reuse it within the shared turn budget.
+    const start = Date.now();
+    const generationWindow = materialOpportunity(state) ? 4000 : 1600;
+    while (job?.status === 'running') {
+      const remaining = (job.step === 'checking' ? 7000 : generationWindow) - (Date.now() - start);
+      if (remaining <= 0) break;
+      await delay(Math.min(remaining, waited ? 200 : 100), undefined, { signal: waitForRunning });
       waited = true;
       job = await readPreview();
     }

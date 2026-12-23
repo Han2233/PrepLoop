@@ -4,7 +4,7 @@ import type { generateStructured } from '../ai';
 import type { ClosingExchange } from '../../lib/interview-closing';
 import { z } from 'zod';
 import { interviewIds } from '../../lib/interviews';
-import { remainingTime } from '../domain/interview-state';
+import { canAskNextMain, remainingTime } from '../domain/interview-state';
 import { readInterview, updateState, type SavedInterview } from '../db/repositories/interviews';
 import { readDocument } from '../db/repositories/project-documents';
 import type { ServiceContext } from './context';
@@ -31,7 +31,7 @@ export function closingEligible(row: Pick<SavedInterview, 'source' | 'endedAt' |
     !state.guidedPractice &&
     !state.retake &&
     remainingTime(state) > 0 &&
-    state.mainIndex + 1 === state.plan.length &&
+    !canAskNextMain(state) &&
     state.turns.some(
       (turn) => turn.mainIndex === state.mainIndex && !turn.followUpIndex && turn.answer != null,
     )

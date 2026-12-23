@@ -101,6 +101,8 @@ export interface InterviewState {
   guidedPractice?: true;
   materialInterview?: { materialId: string };
   session?: SessionOptions;
+  /** Number of scheduled questions before the optional topics in the plan. */
+  plannedMainCount?: number;
   retake?: {
     supplements?: SupplementSource[];
     reviewId: string;
@@ -171,18 +173,25 @@ export function remainingTime(state: InterviewState) {
   return state.session.minutes * minuteMs - used;
 }
 
+function mainAnswerBudget(topic: InterviewTopic | undefined) {
+  return topic?.practice?.format === 'task' ? 8 * minuteMs : 3 * minuteMs;
+}
+
+export function canAskNextMain(state: InterviewState) {
+  const index = state.mainIndex + 1;
+  const next = state.plan[index];
+  if (!next) return false;
+  const remaining = remainingTime(state);
+  if (state.plannedMainCount === undefined || index < state.plannedMainCount) return remaining > 0;
+  return remaining >= mainAnswerBudget(next);
+}
+
 /** Reserve time for the scheduled main questions before allowing an optional probe. */
 export function shouldSkipProbe(state: InterviewState) {
-  const remainingMain = state.plan.length - state.mainIndex - 1;
-  return (
-    state.followUpIndex >= state.maxFollowUps ||
-    remainingTime(state) <
-      (1 +
-        remainingMain * 3 +
-        state.plan.slice(state.mainIndex + 1).filter((t) => t.practice?.format === 'task').length *
-          5) *
-        minuteMs
-  );
+  const reserve = state.plan
+    .slice(state.mainIndex + 1, state.plannedMainCount ?? state.plan.length)
+    .reduce((sum, topic) => sum + mainAnswerBudget(topic), minuteMs);
+  return state.followUpIndex >= state.maxFollowUps || remainingTime(state) < reserve;
 }
 
 /** Pure transitions. Only the program assigns question order, parentage and final actions. */
@@ -281,7 +290,7 @@ export function advanceInterview(state: InterviewState, event: InterviewEvent): 
       return {
         ...state,
         turns,
-        ...(state.mainIndex + 1 === state.plan.length || remainingTime({ ...state, turns }) <= 0
+        ...(!canAskNextMain({ ...state, turns })
           ? { status: 'completed' as const }
           : { status: 'asking' as const, mainIndex: state.mainIndex + 1, followUpIndex: 0 }),
       };
@@ -315,8 +324,7 @@ export function advanceInterview(state: InterviewState, event: InterviewEvent): 
       const timedOut = remainingTime(state) <= 0;
       const proposal = event.type === 'decision' ? event.proposal : null;
       const followUp = proposal?.decision === 'follow_up' && !skipProbe;
-      const lastTopic = state.mainIndex + 1 === state.plan.length;
-      const whenMovingOn = lastTopic || timedOut ? 'completed' : 'next_question';
+      const whenMovingOn = canAskNextMain(state) ? 'next_question' : 'completed';
       const applied = followUp ? 'follow_up' : whenMovingOn;
       const decision: DecisionRecord = {
         proposal,

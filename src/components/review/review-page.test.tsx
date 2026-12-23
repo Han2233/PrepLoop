@@ -252,6 +252,26 @@ describe('FindingCard', () => {
     expect(html).toContain('原话已定位');
     expect(html).toContain('aria-pressed="true"');
   });
+  it('separates a failed material audit from candidate clarification', () => {
+    const entry = finding('bad-citation', {
+      verdict: 'insufficient_evidence',
+      claim: '',
+      materialUnverified: true,
+      reason: '题面材料不足以判断这一点，本条不计入练习结果。',
+    });
+    const html = render(
+      <FindingCard
+        entry={entry}
+        selected={false}
+        index={0}
+        onLocate={() => {}}
+        supplementEntry={<button>补充</button>}
+      />,
+    );
+    expect(html).toContain('材料未核实');
+    expect(html).not.toContain('补充');
+    expect(questionStatusText(question('qa', 1, 0, [entry]))).toBe('材料未核实');
+  });
   it('keeps inconclusive feedback neutral and without a claim', () => {
     const html = render(
       <FindingCard

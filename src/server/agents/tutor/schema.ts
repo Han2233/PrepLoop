@@ -34,8 +34,34 @@ export type AuthoredLessonDraft = z.infer<typeof authoredDraftSchema>;
 
 export const openingNarrationMaxLength = 95;
 
-export function tutorSchema(sourceCount: number, experiment?: JudgmentPlan['visualExperiment']) {
-  return authoredDraftSchema.superRefine((draft, ctx) => {
+const authoredSteps = authoredDraftSchema.shape.steps;
+export const openingDraftSchema = authoredDraftSchema.extend({
+  steps: z.tuple([authoredSteps.element]),
+  practice: z.tuple([]),
+});
+const continuationDraftSchema = authoredDraftSchema.extend({
+  steps: z.array(authoredSteps.element).min(1).max(5),
+});
+
+export function tutorSchema(
+  sourceCount: number,
+  experiment?: JudgmentPlan['visualExperiment'],
+  segment?: { opening: AuthoredLessonDraft['steps'][number] } | 'opening',
+) {
+  const schema =
+    segment === 'opening'
+      ? openingDraftSchema
+      : segment
+        ? continuationDraftSchema
+        : authoredDraftSchema;
+  return schema.superRefine((part, ctx) => {
+    const draft =
+      segment && segment !== 'opening'
+        ? { ...part, steps: [segment.opening, ...part.steps] }
+        : part;
+    if (segment === 'opening' && draft.steps[0]?.check) {
+      ctx.addIssue({ code: 'custom', path: ['steps'], message: 'The opening has no question.' });
+    }
     const planned = draft.steps.filter((s) => s.widgetPlan).length;
     if (
       experiment &&

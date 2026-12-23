@@ -7,6 +7,7 @@ import {
   attachPublicEvidence,
   matchPublicCards,
   publicExercises,
+  roleFoundationExercises,
   canAskHandoff,
   inferFormat,
 } from './interview-depth';
@@ -185,4 +186,71 @@ test('every public specialty can reach its own material without crossing a role 
       expect(matchPublicCards('会计师', query)).toEqual([]);
     }
   }
+});
+
+test('adds independent role foundations without using unrelated tools from the résumé', () => {
+  const jd = '维护企业内部服务，优化响应时间。';
+  const basics = roleFoundationExercises('后端开发', jd, []);
+  expect(basics).toHaveLength(2);
+  expect(basics[0]).toMatchObject({ format: 'foundation', duty: basics[0]!.publicCard.title });
+  expect(basics[0]!.publicCard.family).toBe('software');
+  expect(basics[0]!.publicCard.id).not.toMatch(/redis|java|jvm|hashmap/u);
+  expect(basics[0]!.exercise).toBe(basics[0]!.publicCard.foundation);
+  expect(roleFoundationExercises('后端开发', jd, basics)).toEqual([]);
+  expect(roleFoundationExercises('会计师', jd, [])).toEqual([]);
+  expect(roleFoundationExercises('工具优化岗', '处理报表和接口', [])).toEqual([]);
+  expect(roleFoundationExercises('前端开发', '', [])).toEqual([]);
+});
+
+test('a role default supplements several specialties and does not assume a specific stack', () => {
+  for (const [role, family] of [
+    ['前端开发', 'frontend'],
+    ['AI 应用开发', 'ai'],
+    ['产品经理', 'product'],
+    ['运维开发', 'sre'],
+    ['数据分析师', 'data'],
+    ['客户成功', 'support'],
+  ]) {
+    const basics = roleFoundationExercises(role!, '改善线上服务，定期核对效果。', []);
+    expect(basics[0]?.publicCard.family).toBe(family);
+  }
+  // A shared family does not license inferring an engine, mobile platform or gameplay responsibility.
+  expect(roleFoundationExercises('游戏策划', '规划任务剧情及角色设定', [])).toEqual([]);
+  expect(roleFoundationExercises('iOS 移动端开发', '维护购物车页面', [])).toEqual([]);
+});
+
+test('specific compatible JD evidence can pick a topic without adding a repeated foundation', () => {
+  const jd = '负责事件循环相关调度、优化微任务和组件设计。';
+  const [foundation] = roleFoundationExercises('前端开发', jd, []);
+  expect(foundation?.publicCard.id).toBe('frontend.event-loop');
+  expect(
+    roleFoundationExercises('前端开发', jd, [foundation!]).map((t) => t.publicCard.id),
+  ).toEqual(['frontend.request-abort']);
+  expect(roleFoundationExercises('前端开发', 'Chrome 扩展上架', [])).toHaveLength(2);
+});
+
+test('language and framework names in optional or explicitly excluded duties cannot seed a default', () => {
+  const matching = roleFoundationExercises('前端开发', '负责 Vue 响应式与依赖收集。', []);
+  const excluded = roleFoundationExercises(
+    '前端开发',
+    '维护营销页面。加分项：Vue 响应式。工作不涉及 React 组件状态。',
+    [],
+  );
+  expect(matching[0]?.publicCard.id).toBe('frontend.vue-reactivity');
+  expect(excluded[0]?.publicCard.id).toBe('frontend.event-loop');
+});
+
+test('related context can recover a concept without selecting a card on a shared word', () => {
+  const role = 'AI 应用开发';
+  const unrelated = '负责离线知识库体验。生成广告报表并分析广告系统的响应延迟。管理网站后台权限。';
+  expect(roleFoundationExercises(role, unrelated, []).map((t) => t.publicCard.id)).not.toContain(
+    'ai.trace-latency',
+  );
+  expect(roleFoundationExercises(role, unrelated, []).map((t) => t.publicCard.id)).not.toContain(
+    'ai.retrieval-permission',
+  );
+  const relevant = '限制知识库文档读权限。监控知识问答服务生成响应所需的时间和链路延迟。';
+  expect(roleFoundationExercises(role, relevant, []).map((t) => t.publicCard.id)).toEqual(
+    expect.arrayContaining(['ai.retrieval-permission', 'ai.trace-latency']),
+  );
 });

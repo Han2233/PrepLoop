@@ -59,6 +59,24 @@ describe('candidate closing exchange', () => {
     ).toBe(false);
   });
 
+  it('allows closing after the scheduled topics when remaining time cannot cover a reserve topic', () => {
+    expect(
+      eligible({
+        ...completed,
+        plan: [topic, topic],
+        plannedMainCount: 1,
+        session: { round: 'professional', minutes: 30 },
+        turns: [
+          {
+            ...completed.turns[0]!,
+            presentedAt: '2026-01-01T12:00:00.000Z',
+            answeredAt: '2026-01-01T12:28:00.000Z',
+          },
+        ],
+      }),
+    ).toBe(true);
+  });
+
   it('allows a closing question after skipping the final optional probe', () => {
     const main = completed.turns[0]!;
     expect(

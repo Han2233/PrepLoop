@@ -63,6 +63,8 @@ export function createLessonHandler(generate?: typeof generateStructured): JobHa
         transfer,
         solution,
         choiceCheck,
+        openingCall,
+        openingReview,
       } = await runLesson(
         resolved.input,
         { ...ctx, related: { type: 'lesson', id: job.id } },
@@ -70,12 +72,15 @@ export function createLessonHandler(generate?: typeof generateStructured): JobHa
         generate,
         resumed,
         async (step, state) => {
-          await checkpoint({ step, state });
+          // Some optional presentation fields normalize to undefined when the model sends
+          // an invalid cue. The persisted checkpoint represents their absence in JSON.
+          await checkpoint({ step, state: JSON.parse(JSON.stringify(state)) });
           stage = step;
         },
         resolved.candidates,
         resolved.publicCandidates,
         (parsed.data.version ?? 1) >= 4,
+        'staged' in parsed.data && parsed.data.staged,
       );
       const published = {
         ...saved,
@@ -91,6 +96,8 @@ export function createLessonHandler(generate?: typeof generateStructured): JobHa
           ...(transfer && { transfer }),
           ...(solution && { solution }),
           ...(choiceCheck && { choiceCheck }),
+          ...(openingCall && { openingCall }),
+          ...(openingReview && { openingReview }),
         },
       };
       await ctx.db.transaction(async (db) => {

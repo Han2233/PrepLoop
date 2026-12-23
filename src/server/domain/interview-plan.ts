@@ -106,6 +106,7 @@ interface PlanOptions {
   routeAreas?: Map<string, string>;
   routeOnly?: boolean;
   session?: SessionOptions;
+  reserveTopics?: number;
 }
 
 export function planInterviewTopics(
@@ -118,6 +119,7 @@ export function planInterviewTopics(
     routeAreas = new Map<string, string>(),
     routeOnly = false,
     session,
+    reserveTopics = 0,
   }: PlanOptions = {},
 ): InterviewTopic[] {
   const priority = { high: 0, medium: 1, low: 2 };
@@ -193,7 +195,9 @@ export function planInterviewTopics(
   }
   const plan: InterviewTopic[] = [];
   const plannedAreas: string[] = [];
-  while (plan.length < count && remaining.length) {
+  while (plan.length < count + reserveTopics && remaining.length) {
+    const chosenCards = new Set(plan.flatMap((t) => t.practice?.publicCard?.id ?? []));
+    const chosenQuestions = new Set(plan.flatMap((t) => t.practice?.routeExercise ?? []));
     const ranked = remaining.map((candidate, index) => ({
       ...candidate,
       index,
@@ -201,6 +205,18 @@ export function planInterviewTopics(
       // A practiced route area still deserves a slot before unrelated bank topics.
       uncoveredRouteArea: !!candidate.planned && !areaCount.has(candidate.area),
     }));
+    if (plan.length >= count) {
+      for (let i = ranked.length - 1; i >= 0; i--) {
+        const { planned, skill } = ranked[i]!;
+        if (
+          (planned?.publicCard && chosenCards.has(planned.publicCard.id)) ||
+          (planned?.routeExercise && chosenQuestions.has(planned.routeExercise)) ||
+          plan.some((t) => t.focus === (planned?.skillTitle ?? skill.title))
+        )
+          ranked.splice(i, 1);
+      }
+      if (!ranked.length) break;
+    }
     const reservePersonal =
       session &&
       session.round !== 'hr' &&

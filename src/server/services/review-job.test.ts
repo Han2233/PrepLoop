@@ -20,7 +20,7 @@ import { reviewDetail } from './review-detail';
 import { latestReportId, listInterviews } from '../db/repositories/interviews';
 import { randomUUID } from 'node:crypto';
 import { eq } from 'drizzle-orm';
-import { expect } from 'vitest';
+import { expect, it } from 'vitest';
 import { productReviewPromptRefs } from '../agents/reviewer';
 import { createModelAdapter } from '../ai/model';
 import { FakeLLM } from '../ai/fake';
@@ -63,6 +63,7 @@ import {
 import {
   listPendingReviewActions,
   queueReview,
+  reviewKey,
   readCompletedReview,
   readReviewPreview,
   retryReview,
@@ -166,6 +167,12 @@ async function archive(
     job: job!,
   };
 }
+
+it('fits all review prompt revisions in the queue key even with a long rubric version', () => {
+  const key = reviewKey('x'.repeat(36), 'v'.repeat(80));
+  expect(key.length).toBeLessThanOrEqual(256);
+  expect(key).not.toBe(reviewKey('x'.repeat(36), 'v'.repeat(79)));
+});
 
 databaseTest(
   'resumes a legacy review by question and atomically publishes traceable findings and actions once',

@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import { defaultInterviewSettings } from './interviews';
-import { sessionCount, sessionOptionsSchema } from './interview-session';
+import { sessionCount, sessionOptionsSchema, sessionReserveCount } from './interview-session';
 
 it('maps the time choices to a main-question target and keeps saved settings for custom sessions', () => {
   expect(
@@ -21,4 +21,15 @@ it('validates the round and time choices at the action boundary', () => {
     sessionOptionsSchema.safeParse({ round: 'professional', minutes: 15, areaId: 'practice1' })
       .success,
   ).toBe(true);
+});
+
+it('offers additional questions only in longer technical interviews', () => {
+  expect(
+    [undefined, 5, 15, 30, 45, 60].map((minutes) =>
+      sessionReserveCount(sessionOptionsSchema.parse({ round: 'professional', minutes })),
+    ),
+  ).toEqual([0, 0, 0, 2, 3, 4]);
+  expect(sessionReserveCount({ round: 'combined', minutes: 30 })).toBe(2);
+  expect(sessionReserveCount({ round: 'manager', minutes: 60 })).toBe(0);
+  expect(sessionReserveCount({ round: 'hr', minutes: 60 })).toBe(0);
 });

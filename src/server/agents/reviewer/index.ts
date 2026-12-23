@@ -5,6 +5,7 @@ import {
   evidenceReviewDraftPrompt,
   evidenceReviewVerifyPrompt,
   materialBoundaryPrompt,
+  locateMaterialPrompt,
   reviewDraftPrompt,
   reviewVerifyPrompt,
 } from './prompts';
@@ -12,6 +13,7 @@ import {
   draftSchema,
   evidenceVerificationSchema,
   materialBoundarySchema,
+  materialCitations,
   type MaterialBoundary,
   verificationSchema,
   type DraftForVerification,
@@ -35,7 +37,17 @@ const materialBoundaryFormat = {
   schema: materialBoundarySchema,
   example: { observable: [], unknown: null },
 };
+const locateFormat = {
+  prompt: locateMaterialPrompt,
+  schema: materialCitations,
+  example: { citations: [] },
+};
 export const productReviewPromptRefs = {
+  locateMaterial: prepareStructuredPrompt(
+    locateFormat.prompt,
+    locateFormat.schema,
+    locateFormat.example,
+  ).promptRef,
   generate: prepareStructuredPrompt(
     evidenceDraftFormat.prompt,
     evidenceDraftFormat.schema,
@@ -57,6 +69,22 @@ export const productReviewPromptRefs = {
     materialBoundaryFormat.example,
   ).promptRef,
 };
+
+export function locateMaterialCitations(
+  material: string,
+  claims: { draftId: number; claim: string }[],
+  ctx: CallContext,
+  signal?: AbortSignal,
+  generate = generateStructured,
+) {
+  return generate({
+    purpose: 'review.verify',
+    ...locateFormat,
+    messages: [{ role: 'user', content: JSON.stringify({ material, claims }) }],
+    ctx,
+    signal,
+  });
+}
 
 export function reviewMaterialBoundary(
   question: string[],

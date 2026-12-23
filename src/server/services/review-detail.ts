@@ -57,6 +57,10 @@ export async function reviewDetail(ctx: ServiceContext, projectId: string, revie
         {
           id: entry.id,
           verdict: entry.verdict,
+          ...(entry.verdict === 'insufficient_evidence' &&
+            entry.validationErrors.includes('invalid_material_evidence') && {
+              materialUnverified: true as const,
+            }),
           issueType: finding?.issueType ?? null,
           claim: finding?.claim ?? '',
           skill: finding ? (skillNames.get(finding.skillId) ?? null) : null,
@@ -139,7 +143,7 @@ export async function reviewGroupCounts(ctx: ServiceContext, projectId: string, 
   const counts = { demonstrated: 0, practice: 0, clarify: 0 };
   for (const finding of report.questions.flatMap((q) => q.findings)) {
     const group = feedbackGroup(finding);
-    if (group !== 'withdrawn') counts[group]++;
+    if (group !== 'withdrawn' && group !== 'unverified') counts[group]++;
   }
   return counts;
 }

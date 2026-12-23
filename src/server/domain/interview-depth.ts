@@ -129,6 +129,126 @@ export interface DepthExercise {
   format: ExerciseFormat;
   publicCard: PublicCard;
 }
+function foundationExercise(card: PublicCard, duty: string): DepthExercise {
+  return {
+    duty,
+    format: 'foundation',
+    publicCard: card,
+    title: card.title,
+    exercise: card.foundation,
+    knowledge: card.knowledge,
+    criteria: card.criteria,
+  };
+}
+
+// Broad defaults introduce a practice question, not a claimed requirement of the employer.
+const roleFoundationDefaults: Partial<Record<string, readonly string[]>> = {
+  software: ['software.async-timeout', 'software.request-idempotency'],
+  ai: ['ai.failure-regression', 'ai.context-budget'],
+  frontend: ['frontend.event-loop', 'frontend.request-abort'],
+  data: ['data.sql-grain', 'data.experiment-assignment'],
+  product: ['product.success-criteria', 'product.feature-priority'],
+  operations: ['operations.conversion-impact', 'operations.audience-segment'],
+  sre: ['sre.tail-observability', 'sre.rolling-update'],
+  support: ['support.incident-severity'],
+  design: ['design.keyboard-focus'],
+  test: ['test.flaky-retries'],
+  analytics: ['analytics.incremental-window'],
+  growth: ['growth.sample-ratio'],
+  content: ['content.flag-triage'],
+  ads: ['ads.conversion-count'],
+  payments: ['payments.notification-order'],
+};
+
+// These pairs require both the subject and its use, so a generic mention of a
+// metric, permission or failure cannot select an unrelated specialty.
+const foundationContexts: Record<string, readonly [RegExp, RegExp]> = {
+  'software.transaction-boundary': [
+    /数据库|sql|写入|数据状态|持久化|[表行]记录|database/iu,
+    /一致性|原子|并发更新|事务|concurrent write|atomic/iu,
+  ],
+  'software.cache-aside': [/缓存|cache/iu, /读取|写入|更新|失效|一致性|invalidation/iu],
+  'ai.retrieval-permission': [
+    /知识库|文档|检索|召回|rag|document|retrieval/iu,
+    /权限|授权|隔离访问|访问控制|access control|permission/iu,
+  ],
+  'ai.trace-latency': [
+    /大模型|llm|检索|重排|生成链路|生成回答|问答|推理|inference|retrieval/iu,
+    /时延|延迟|耗时|响应时间|latency|time to first token/iu,
+  ],
+  'frontend.render-metrics': [
+    /网页|页面|浏览器|前端|web|browser/iu,
+    /加载|首屏|交互延迟|渲染性能|lcp|inp/iu,
+  ],
+  'product.funnel-diagnosis': [
+    /流程|路径|步骤|环节|workflow|journey/iu,
+    /流失|转化|完成率|drop.?off|conversion/iu,
+  ],
+  'sre.tail-observability': [
+    /监控|告警|观测|monitoring|alert/iu,
+    /分位|异常|p99|延迟|可用性|latency/iu,
+  ],
+};
+
+function requiredClauses(text: string) {
+  return text
+    .split(/[。；;！？\n]/u)
+    .filter(
+      (clause) =>
+        !/不要求|无需|不涉及|不负责|不接触|不维护|不用|非必需|只需了解|加分项|加分条件|优先考虑|nice to have|not required|no experience with|optional/iu.test(
+          clause,
+        ),
+    );
+}
+
+export const roleFoundationTitle = '岗位基础';
+
+export function roleFoundationExercises(
+  roleName: string,
+  jobDescription: string,
+  prior: readonly { publicCard?: PublicCard; title: string; exercise: string }[],
+): DepthExercise[] {
+  if (!jobDescription.trim()) return [];
+  const family = publicFamily(roleName, jobDescription);
+  // A shared family can contain very different specialties. Require positive evidence
+  // for technology-specific cards and use only defaults curated for the role.
+  const affirmative = requiredClauses(jobDescription);
+  const byName = matchPublicCards(roleName, affirmative.join(' '), jobDescription);
+  const byContext = publicCards.filter((card) => {
+    const factors = foundationContexts[card.id];
+    return factors && affirmative.some((clause) => factors.every((factor) => factor.test(clause)));
+  });
+  const fallback = family ? (roleFoundationDefaults[family] ?? []) : [];
+  const covered = new Set(
+    prior.map(
+      (topic) =>
+        topic.publicCard?.id ??
+        attachPublicEvidence(roleName, topic.title, topic, jobDescription)?.id,
+    ),
+  );
+  const selected = new Map<string, DepthExercise>();
+  for (const card of [
+    ...byContext,
+    ...byName,
+    ...fallback.flatMap((id) => publicCards.filter((c) => c.id === id)),
+  ]) {
+    if (card.family !== family || covered.has(card.id) || selected.has(card.id)) continue;
+    if (prior.some((topic) => topic.title === card.title || topic.exercise === card.foundation))
+      continue;
+    // Two broad basics are sufficient without additional concrete evidence.
+    if (
+      selected.size === 2 &&
+      fallback.includes(card.id) &&
+      !byContext.includes(card) &&
+      !byName.includes(card)
+    )
+      continue;
+    selected.set(card.id, foundationExercise(card, card.title));
+    if (selected.size === 3) break;
+  }
+  return [...selected.values()];
+}
+
 export function publicExercises(
   roleName: string,
   section: { title: string; duties: string[]; jdQuote?: string | null },
@@ -168,18 +288,7 @@ export function publicExercises(
   const concept = choices
     .filter(({ card }) => owns(card))
     .find(({ card }) => !exists('foundation', card));
-  if (concept) {
-    const { card, duty } = concept;
-    out.push({
-      duty,
-      format: 'foundation',
-      publicCard: card,
-      title: card.title,
-      exercise: card.foundation,
-      knowledge: card.knowledge,
-      criteria: card.criteria,
-    });
-  }
+  if (concept) out.push(foundationExercise(concept.card, concept.duty));
   const practical = choices
     .filter(({ card }) => owns(card))
     .find(({ card }) => card.task && !exists('task', card));

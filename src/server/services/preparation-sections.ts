@@ -2,7 +2,10 @@ import {
   attachPublicEvidence,
   inferFormat,
   inScope,
+  incidentalDuty,
   publicExercises,
+  roleFoundationExercises,
+  roleFoundationTitle,
   type DepthExercise,
 } from '../domain/interview-depth';
 import { randomUUID } from 'node:crypto';
@@ -125,6 +128,16 @@ function canAudit(progress: Progress) {
   );
 }
 
+function missingSectionDuties(
+  roleName: string,
+  duties: readonly string[],
+  topics: readonly { duty?: string }[],
+) {
+  return duties.filter(
+    (duty) => !incidentalDuty(roleName, duty) && !topics.some((topic) => topic.duty === duty),
+  );
+}
+
 type Active = NonNullable<Awaited<ReturnType<typeof current>>>;
 async function build(
   ctx: ServiceContext,
@@ -152,7 +165,7 @@ async function build(
       priority,
     })),
     existing: prior.map(({ title, duty, exercise }) => ({ title, duty: duty ?? title, exercise })),
-    resume: spec?.resumeQuote ?? resume?.text ?? '',
+    resume: spec ? (spec.resumeQuote ?? '') : (resume?.text ?? ''),
     jd: spec?.jdQuote ?? jd?.text ?? '',
   };
   const callContext = { ...ctx, related: { type: 'project', id: project.id } };
@@ -160,45 +173,87 @@ async function build(
     const goal = !progress.includeGoal
       ? ''
       : goalRemainder(project.intakeGoal ?? '', [plan.resumeExcerpt, plan.jdExcerpt]);
-    const result = await auditSections({ ...input, goal }, callContext, signal, generate);
+    const foundation = roleFoundationExercises(plan.roleName, jobDescription, prior);
+    const result = await auditSections(
+      {
+        ...input,
+        goal,
+        existing: [
+          ...input.existing,
+          ...foundation.map(({ title, duty, exercise }) => ({ title, duty, exercise })),
+        ],
+      },
+      callContext,
+      signal,
+      generate,
+    );
     return {
       call: callRef(result),
-      topics: uniqueExercises(
-        prior,
-        result.output.gaps.filter((t) => inScope(plan.roleName, t.duty, t.exercise)),
-      ),
+      topics: uniqueExercises<SectionExercise | DepthExercise>(prior, [
+        ...foundation,
+        ...result.output.gaps.filter((t) => inScope(plan.roleName, t.duty, t.exercise)),
+      ]),
       uncertain: result.output.uncertain,
       jobDescription,
     };
   }
   const authored = publicExercises(plan.roleName, spec!, prior, jobDescription, progress.items);
   // The same batch also publishes curated questions. Let the author see them before drafting.
-  const result = await expandSection(
-    {
-      ...input,
-      index,
-      existing: [
-        ...input.existing,
-        ...authored.map(({ title, duty, exercise }) => ({ title, duty, exercise })),
-      ],
-    },
-    callContext,
-    signal,
-    generate,
-  );
-  const topics = uniqueExercises<SectionExercise | DepthExercise>(prior, [
-    ...authored,
-    ...result.output.topics.filter((t) => inScope(plan.roleName, t.duty, t.exercise)),
-  ]);
-  if (!topics.length && !plan.areas[index]!.topics.length) return null;
-  return { call: callRef(result), topics, uncertain: [], jobDescription };
+  const existingTopics = plan.areas[index]!.topics;
+  const accepted = <T extends SectionExercise | DepthExercise>(topics: T[]) =>
+    uniqueExercises(
+      prior,
+      topics.filter((t) => inScope(plan.roleName, t.duty, t.exercise)),
+    );
+  const missing = (topics: readonly { duty?: string }[]) =>
+    missingSectionDuties(plan.roleName, spec!.duties, [...existingTopics, ...topics]);
+  // Each dynamic exercise retains the invocation that actually produced it.
+  const trace = (result: Awaited<ReturnType<typeof expandSection>>) =>
+    result.output.topics.map((topic) => ({ ...topic, readyCall: callRef(result) }));
+  const expand = (
+    topics: readonly { title: string; duty?: string; exercise: string }[],
+    missingDuties?: string[],
+  ) =>
+    expandSection(
+      {
+        ...input,
+        index,
+        missingDuties,
+        existing: [
+          ...input.existing,
+          ...topics.map(({ title, duty, exercise }) => ({ title, duty: duty ?? title, exercise })),
+        ],
+      },
+      callContext,
+      signal,
+      generate,
+    );
+  let topics: (SectionExercise | DepthExercise | ReturnType<typeof trace>[number])[];
+  try {
+    const result = await expand(authored);
+    topics = accepted([...authored, ...trace(result)]);
+  } catch (error) {
+    if (signal.aborted || !(error instanceof ModelCallError) || error.code !== 'invalid_schema')
+      throw error;
+    // In this case ask for a focused repair instead of replaying the same broad question request.
+    topics = accepted(authored);
+    if (!missing(topics).length) throw error;
+  }
+  const needed = missing(topics);
+  if (needed.length) {
+    const repair = await expand(topics, needed);
+    topics = accepted([...topics, ...trace(repair)]);
+    if (missing(topics).length) return null;
+  }
+  if (!topics.length && !existingTopics.length) return null;
+  return { call: null, topics, uncertain: [], jobDescription };
 }
 
 function append(
   { snapshot, progress }: Active,
   index: number,
   result: Awaited<ReturnType<typeof build>>,
-  candidates: (SectionExercise | DepthExercise)[],
+  candidates: NonNullable<Awaited<ReturnType<typeof build>>>['topics'],
 ) {
   const { plan } = snapshot;
   const item = progress.items[index];
@@ -217,7 +272,9 @@ function append(
       format: topic.format ?? inferFormat(topic.exercise),
       catalogSkill: null,
       ...(card && { publicCard: card }),
-      ...(!authored && { readyCall: result.call }),
+      ...(!authored && {
+        readyCall: 'readyCall' in topic ? topic.readyCall : (result.call ?? undefined),
+      }),
       practiceId: (plan.bank ?? 'open') + '.practice.r' + randomUUID().replaceAll('-', ''),
     };
   });
@@ -227,17 +284,34 @@ function append(
   } else {
     progress.uncertain = result.uncertain;
     if (!topics.length) return;
-    const title = '补充练习';
-    plan.areas.push({ title, topics });
-    progress.items.push({
-      title,
-      duties: [...new Set(topics.map((t) => t.duty))],
-      priority: 'extra',
-      jdQuote: null,
-      resumeQuote: null,
-      status: 'ready',
-      requested: false,
-    });
+    const foundationTopics = topics.filter((topic) => !topic.readyCall);
+    const gapTopics = topics.filter((topic) => topic.readyCall);
+    const addArea = (title: string, additions: typeof topics) => {
+      if (!additions.length) return;
+      plan.areas.push({ title, topics: additions });
+      progress.items.push({
+        title,
+        duties: [...new Set(additions.map((t) => t.duty))],
+        priority: 'extra',
+        jdQuote: null,
+        resumeQuote: null,
+        status: 'ready',
+        requested: false,
+      });
+    };
+    // A seven-part outline leaves a single supplemental slot with a four-duty limit.
+    if (plan.areas.length === 7 && gapTopics.length) {
+      const duties = new Set(gapTopics.map((topic) => topic.duty));
+      const extra = foundationTopics.filter((topic) => {
+        if (!duties.has(topic.duty) && duties.size === 4) return false;
+        duties.add(topic.duty);
+        return true;
+      });
+      addArea('补充练习', [...gapTopics, ...extra]);
+    } else {
+      addArea(roleFoundationTitle, foundationTopics);
+      addArea('补充练习', gapTopics);
+    }
   }
 }
 
@@ -296,16 +370,20 @@ export function createSectionHandler(generate?: typeof generateStructured): JobH
           latest.snapshot.plan.areas.flatMap((area) => area.topics),
           result?.topics ?? [],
         );
-        if (
-          retryDuplicate &&
-          index >= 0 &&
-          result?.topics.length &&
-          !candidates.length &&
-          !latest.snapshot.plan.areas[index]!.topics.length
-        )
-          return latest;
+        const area = latest.snapshot.plan.areas[index];
+        const item = latest.progress.items[index];
+        const complete =
+          index === -1 ||
+          (item &&
+            area &&
+            (candidates.length > 0 || area.topics.length > 0) &&
+            missingSectionDuties(latest.snapshot.plan.roleName, item.duties, [
+              ...area.topics,
+              ...candidates,
+            ]).length === 0);
+        if (retryDuplicate && result && !complete) return latest;
         await checkpoint({ step: 'expanding', state: { indices } }, db);
-        append(latest, index, result, candidates);
+        append(latest, index, complete ? result : null, candidates);
         await publish(tx, projectId, latest.snapshot);
         return index === -1
           ? latest.progress.audit === 'ready'

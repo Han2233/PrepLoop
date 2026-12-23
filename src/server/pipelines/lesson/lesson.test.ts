@@ -9,7 +9,127 @@ import { flowDiagramSchema } from '../../../lib/flow-diagram';
 import { currentDiagram, diagramSchema, lessonSchema, practiceSchema } from '../../../lib/lesson';
 import { tryLocalLessonRevision } from '../../agents/tutor/local-revision';
 import { stageSentences } from '../../../lib/narration-sentences';
-import { LessonQualityError, prepareLesson, runLesson } from './index';
+import { LessonQualityError, planCheckpointSchema, prepareLesson, runLesson } from './index';
+import { ModelCallError } from '../../ai/types';
+
+it('resumes the audited opening when writing the continuation was interrupted', async () => {
+  const role = await loadRoleConfig('backend');
+  const input = prepareLesson(
+    role,
+    await loadKnowledgeCards(role),
+    'backend.cache.invalidation',
+    null,
+  )!;
+  const recordCall = vi.fn();
+  const ctx = { evalRunId: 'unit', recordCall };
+  const model = createModelAdapter(new FakeLLM(), 'fake').generateStructured;
+  const interrupted: typeof model = async (request) => {
+    if (request.purpose === 'lesson.generate') throw new ModelCallError('provider_error');
+    return model(request);
+  };
+  const saved = vi.fn<NonNullable<Parameters<typeof runLesson>[5]>>(async () => {});
+  await expect(
+    runLesson(input, ctx, undefined, interrupted, undefined, saved, [], undefined, true, true),
+  ).rejects.toMatchObject({ code: 'provider_error' });
+  const latest = planCheckpointSchema.parse(vi.mocked(saved).mock.lastCall?.[1]);
+  expect(latest.opening?.output.steps).toHaveLength(1);
+  expect(latest.openingAudit?.output.accuracy.ok).toBe(true);
+  recordCall.mockClear();
+  const resumed = await runLesson(
+    input,
+    ctx,
+    undefined,
+    model,
+    latest,
+    undefined,
+    [],
+    undefined,
+    true,
+    true,
+  );
+  expect(recordCall.mock.calls.map(([row]) => row.purpose)).toEqual([
+    'lesson.generate',
+    'lesson.audit',
+  ]);
+  expect(resumed.content.steps[0]?.body).toBe(latest.opening?.output.steps[0]?.body);
+});
+
+it('lets the complete reviewer independently check reservations about the actual opening', async () => {
+  const role = await loadRoleConfig('backend');
+  const input = prepareLesson(
+    role,
+    await loadKnowledgeCards(role),
+    'backend.cache.invalidation',
+    null,
+  )!;
+  const pass = { ok: true, quote: 'line-1', reason: '条件和动作一致。' };
+  const reason = '分组的单位未说明。';
+  const fake = new FakeLLM({
+    'lesson.audit_opening': [
+      {
+        content: JSON.stringify({
+          accuracy: pass,
+          scope: pass,
+          delivery: { ...pass, ok: false, reason },
+        }),
+      },
+    ],
+  });
+  const requests = vi.spyOn(fake, 'complete');
+  const model = createModelAdapter(fake, 'fake').generateStructured;
+  await runLesson(
+    input,
+    { evalRunId: 'unit', recordCall: vi.fn() },
+    undefined,
+    model,
+    undefined,
+    undefined,
+    [],
+    undefined,
+    true,
+    true,
+  );
+  const whole = requests.mock.calls.find(([call]) => call.purpose === 'lesson.audit')?.[0];
+  expect(JSON.parse(whole!.messages[0]!.content).openingConcerns).toEqual([
+    { name: 'delivery', reason },
+  ]);
+  expect(whole?.messages[0]!.content).not.toContain(pass.reason);
+});
+
+it('cancels both pending segments before any partial or full review can publish', async () => {
+  const role = await loadRoleConfig('backend');
+  const input = prepareLesson(
+    role,
+    await loadKnowledgeCards(role),
+    'backend.cache.invalidation',
+    null,
+  )!;
+  const ctx = { evalRunId: 'unit', recordCall: vi.fn() };
+  const controller = new AbortController();
+  const model = createModelAdapter(new FakeLLM(), 'fake').generateStructured;
+  const cancelled: string[] = [];
+  let pending = 0;
+  const generate: typeof model = async (request) => {
+    if (request.purpose === 'lesson.generate' || request.purpose === 'lesson.audit_opening') {
+      if (++pending === 2) controller.abort();
+      try {
+        await new Promise<void>((resolve) => queueMicrotask(resolve));
+        request.signal?.throwIfAborted();
+      } catch (error) {
+        cancelled.push(request.purpose);
+        throw error;
+      }
+    }
+    return model(request);
+  };
+  const saved = vi.fn<NonNullable<Parameters<typeof runLesson>[5]>>(async () => {});
+  await expect(
+    runLesson(input, ctx, controller.signal, generate, undefined, saved, [], undefined, true, true),
+  ).rejects.toMatchObject({ name: 'AbortError' });
+  expect(cancelled.sort()).toEqual(['lesson.audit_opening', 'lesson.generate']);
+  expect(saved.mock.calls.every(([stage]) => stage === 'generating')).toBe(true);
+  expect(planCheckpointSchema.parse(saved.mock.lastCall?.[1]).openingAudit).toBeUndefined();
+});
 
 it.each([
   ['backend', 'backend.cache.invalidation'],

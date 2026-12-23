@@ -9,9 +9,74 @@ import { createModelAdapter } from '../ai/model';
 import { databaseTest } from '../db/testing/database-test';
 import { createProject } from './projects';
 import { lessonWorkspace, saveStepAnswer } from './lesson-workspace';
-import { requestLesson, resolveLesson } from './lessons';
+import { lessonJobType, readLesson, requestLesson, resolveLesson } from './lessons';
 import { createNarrator } from './narration';
 import { splitSentences } from '../../lib/narration-sentences';
+import { createLessonHandler } from './lesson-job';
+import { registerJobHandlers, runNextJob } from '../jobs/worker';
+
+databaseTest(
+  'publishes only the independently checked opening while the continuation is still writing',
+  async ({ db }) => {
+    const [owner, visitor] = await db
+      .insert(users)
+      .values([
+        { email: 'opening-owner@example.test', displayName: 'Owner' },
+        { email: 'opening-visitor@example.test', displayName: 'Visitor' },
+      ])
+      .returning({ ownerId: users.id });
+    const ctx = { db, ...owner! };
+    const { id: projectId } = await createProject(ctx, randomUUID(), {
+      title: '学习',
+      roleId: 'backend',
+    });
+    const source = { kind: 'skill', skillId: 'backend.cache.invalidation' } as const;
+    const lessonId = await requestLesson(ctx, projectId, source);
+    const original = createModelAdapter(new FakeLLM(), 'fake').generateStructured;
+    const continuing = Promise.withResolvers<void>();
+    const reviewing = Promise.withResolvers<void>();
+    const finishWriting = Promise.withResolvers<void>();
+    const finishReview = Promise.withResolvers<void>();
+    const generate: typeof original = async (request) => {
+      if (request.purpose === 'lesson.generate') {
+        continuing.resolve();
+        await finishWriting.promise;
+      }
+      if (request.purpose === 'lesson.audit_opening') {
+        reviewing.resolve();
+        await finishReview.promise;
+      }
+      return original(request);
+    };
+    const running = runNextJob(
+      db,
+      'first-step',
+      registerJobHandlers([[lessonJobType, createLessonHandler(generate)]]),
+    );
+    let preview: { title: string; text: string } | undefined;
+    try {
+      await Promise.race([Promise.all([continuing.promise, reviewing.promise]), running]);
+      expect(await lessonWorkspace(ctx, projectId, lessonId)).not.toHaveProperty('preview');
+      finishReview.resolve();
+      await vi.waitFor(async () => {
+        const page = await lessonWorkspace(ctx, projectId, lessonId);
+        expect(page).toMatchObject({ kind: 'job', generation: { step: 'generating' } });
+        expect(page).toHaveProperty('preview.title');
+        expect(page?.kind === 'job').toBe(true);
+        preview = page?.kind === 'job' ? page.preview : undefined;
+      });
+      expect(await lessonWorkspace({ db, ...visitor! }, projectId, lessonId)).toBeNull();
+      expect(await readLesson(ctx, projectId, lessonId)).toBeNull();
+    } finally {
+      finishWriting.resolve();
+      finishReview.resolve();
+      await running;
+    }
+    const course = await readLesson(ctx, projectId, lessonId);
+    expect(course?.content.steps[0]).toMatchObject({ title: preview?.title, body: preview?.text });
+    expect(course?.content.steps[1]).toBeDefined();
+  },
+);
 
 databaseTest(
   'restores submitted choices and short answers for the owning learner and narrates saved steps',

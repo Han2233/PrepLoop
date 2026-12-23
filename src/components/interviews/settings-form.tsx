@@ -16,6 +16,7 @@ import {
   sessionMinutes,
   sessionCount,
   sessionOptionsSchema,
+  sessionReserveCount,
   type SessionOptions,
 } from '@/lib/interview-session';
 import { Button } from '../ui/button';
@@ -57,10 +58,12 @@ export function InterviewSettingsForm({
   const saved = !!result.saved && !dirty;
   const preview =
     availableTopics === undefined ? values : limitInterviewSettings(values, availableTopics);
-  const target = sessionCount({ round: 'combined', minutes }, values);
+  const target = sessionCount({ round, minutes }, values);
   const specialtyCapacity =
     roundArea?.count ?? Math.max(0, ...(sessionAreas ?? []).map((a) => a.count));
   const count = Math.min(target, minutes === 15 ? specialtyCapacity : (availableTopics ?? target));
+  const canExpand =
+    (availableTopics ?? count) > count && sessionReserveCount({ round, minutes }) > 0;
   const fieldClass = 'border-input bg-background text-body h-10 w-full rounded-lg border px-3';
   const preferences = (
     <form action={submit} className="@container grid gap-4">
@@ -215,7 +218,9 @@ export function InterviewSettingsForm({
                 <p aria-live="polite" className="text-meta text-muted-foreground">
                   {minutes === undefined
                     ? '本场 ' + interviewPreview({ ...values, mainQuestionCount: count }, 'start')
-                    : count + ' 道主问题 · 最多回答 ' + count * (1 + values.maxFollowUps) + ' 次'}
+                    : canExpand
+                      ? '计划 ' + count + ' 道主问题 · 时间充足时可加题'
+                      : count + ' 道主问题 · 最多回答 ' + count * (1 + values.maxFollowUps) + ' 次'}
                 </p>
               )}
             </>

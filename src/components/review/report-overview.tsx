@@ -40,7 +40,7 @@ export function ReportOverview({
   const answered = questions.filter((q) => q.answered).length,
     mains = questions.filter((q) => !q.followUp).length;
   const findings = questions.flatMap((q) => q.findings);
-  const hasFeedback = findings.some((f) => f.verdict !== 'withdraw');
+  const hasFeedback = findings.some((f) => f.verdict !== 'withdraw' && !f.materialUnverified);
   const owners = new Map(questions.flatMap((q) => q.findings.map((f) => [f.id, q] as const)));
   const actions = items.filter((item) => item.state === 'pending');
   const done = items.length - actions.length;
@@ -185,7 +185,8 @@ export function ReportOverview({
               {visibleActions.map((item) => {
                 const lead = findings.find((f) => f.id === item.findingIds[0]);
                 const group = lead ? feedbackGroup(lead) : 'practice';
-                const { soft, ink } = groupStyles[group === 'withdrawn' ? 'clarify' : group];
+                const { soft, ink } =
+                  groupStyles[group === 'withdrawn' || group === 'unverified' ? 'clarify' : group];
                 const Icon = actionIcons[item.activity];
                 const where = [
                   ...new Set(

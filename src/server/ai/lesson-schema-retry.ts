@@ -30,6 +30,7 @@ const lessonRules = new Set([
   'Identify a displayed sentence for each explained path; mark absent relevant paths missing and revise them.',
   'Identify actual teaching fields, use narration for the planned later outcome, and quote one of them in a required edit.',
   'Quote a contiguous passage of the draft.',
+  'Choose a line id from the draft.',
   'Cite distinct, literal passages for the original rule and its learner-visible restatement.',
   'Different outcomes for the same case require an edit quoting the conflicting restatement.',
   'Use a literal spoken term and an explanation heard by its first step, or quote that first use in an edit.',
@@ -78,7 +79,12 @@ export function prepareLessonSchemaRetry(
   originalSystem: string,
   schema: z.ZodType,
   issues: readonly z.core.$ZodIssue[],
-  purpose: 'lesson.generate' | 'lesson.revise' | 'lesson.audit',
+  purpose:
+    | 'lesson.generate'
+    | 'lesson.revise'
+    | 'lesson.audit'
+    | 'lesson.opening'
+    | 'lesson.audit_opening',
 ) {
   const fields = new Set<string>();
   declaredFields(z.toJSONSchema(schema, { io: 'input' }), fields);
@@ -97,9 +103,11 @@ export function prepareLessonSchemaRetry(
     version: prompt.version + '.1',
     template:
       originalSystem +
-      (purpose === 'lesson.audit'
+      (purpose === 'lesson.audit' || purpose === 'lesson.audit_opening'
         ? '\n\n上次审课结果未通过结构校验。参考最后一条消息的字段位置和约束，重新核对原稿，按审课 schema 返回完整 JSON 对象。'
-        : '\n\n上次课程稿未通过结构校验。参考最后一条消息中的字段位置和约束，保留原任务场景和约束，按原材料与完整 schema 重新生成完整 JSON 对象。只返回完整课程。'),
+        : purpose === 'lesson.opening' || prompt.id.includes('.continuation')
+          ? '\n\n上次草稿未通过结构校验。参考最后一条消息中的字段位置和约束，保留原任务场景和条件，按 schema 重新生成完整 JSON 对象，只返回当前要求的部分。'
+          : '\n\n上次课程稿未通过结构校验。参考最后一条消息中的字段位置和约束，保留原任务场景和约束，按原材料与完整 schema 重新生成完整 JSON 对象。只返回完整课程。'),
   });
   return { ...prepared, diagnostics: [...new Set(lines)].join('\n') };
 }

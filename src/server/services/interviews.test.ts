@@ -641,6 +641,24 @@ databaseTest(
 );
 
 databaseTest(
+  'long professional and manager sessions schedule their own question budgets',
+  async ({ db }) => {
+    const { ctx, project, id } = await setup(db);
+    await startInterview(ctx, project, id, { session: { round: 'professional', minutes: 30 } });
+    const professional = (await readInterview(ctx, project, id))!.state;
+    expect(professional.plannedMainCount).toBe(6);
+    expect(professional.plan).toHaveLength(8);
+    expect(new Set(professional.plan.flatMap((t) => t.skillIds)).size).toBe(8);
+
+    const managerId = randomUUID();
+    await startInterview(ctx, project, managerId, { session: { round: 'manager', minutes: 30 } });
+    const manager = (await readInterview(ctx, project, managerId))!.state;
+    expect(manager.plan).toHaveLength(6);
+    expect(manager.plannedMainCount).toBeUndefined();
+  },
+);
+
+databaseTest(
   'optional closing uses the saved JD and leaves archived assessment untouched',
   async ({ db }) => {
     const { ctx, other, project, id, step, view } = await setup(db);

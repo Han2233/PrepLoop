@@ -48,6 +48,19 @@ export function FindingCard({
         {reason && <p className="text-meta text-muted-foreground wrap-anywhere">{reason}</p>}
       </div>
     );
+  if (entry.materialUnverified)
+    return (
+      <article
+        id={'feedback-' + entry.id}
+        tabIndex={-1}
+        className="rounded-item bg-muted grid gap-2 p-3"
+      >
+        <p className="text-body font-medium">材料未核实</p>
+        <p className="text-meta text-muted-foreground">
+          这条评价没有可靠的题面依据，不计入练习结果。
+        </p>
+      </article>
+    );
   if (verdict === 'insufficient_evidence')
     return (
       <article

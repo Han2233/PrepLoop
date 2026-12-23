@@ -134,6 +134,146 @@ describe('public interview bank maintenance', () => {
     expect(run('report')).toMatchObject({ activeCards: 1, observedSessions: 2 });
   });
 
+  it('batch imports independent public sources, connects evidence to active cards and stages leads', () => {
+    writeFileSync(paths.bank, JSON.stringify([card]));
+    const topicId = 'product.first-session';
+    const title = '首个会话的价值定义';
+    const a = sample('session-a', 'post-a', 'https://www.nowcoder.com/discuss/m1');
+    const mirror = sample(
+      'session-b',
+      'post-b',
+      'https://api-cdn.nowcoder.com/discuss/m1?sourceSSR=dynamic',
+    );
+    const independent = sample('session-c', 'post-c', 'https://example.test/c');
+    const importFile = join(directory, 'posts.json');
+    const importEntries = (entries: unknown[]) => {
+      writeFileSync(importFile, JSON.stringify({ entries }));
+      return run('ingest', importFile);
+    };
+
+    const firstPass = [
+      { topicId: card.id, title: card.title, sample: a },
+      { topicId, title, sample: a },
+      { topicId, title, sample: mirror },
+    ];
+    expect(importEntries(firstPass)).toMatchObject({ added: 2, duplicates: 1 });
+    expect(run('report')).toMatchObject({
+      evidenceByCard: [{ id: card.id, independentSessions: 1 }],
+      leads: [{ id: topicId, status: 'collecting', independentSessions: 1 }],
+    });
+
+    const previous = readFileSync(paths.ledger, 'utf8');
+    expect(importEntries(firstPass)).toMatchObject({ added: 0, duplicates: 3 });
+    expect(readFileSync(paths.ledger, 'utf8')).toBe(previous);
+    expect(() =>
+      importEntries([
+        { topicId, title, sample: independent },
+        { topicId, title: '同一编号被误用', sample: a },
+      ]),
+    ).toThrow('title');
+    expect(readFileSync(paths.ledger, 'utf8')).toBe(previous);
+
+    importEntries([{ topicId, title, sample: independent }]);
+    expect(run('report')).toMatchObject({
+      leads: [{ id: topicId, status: 'ready_to_draft', independentSessions: 2 }],
+      coverageByFamily: expect.arrayContaining([
+        expect.objectContaining({ family: 'product', activeCards: 1, readyToDraft: 1 }),
+        expect.objectContaining({ family: 'data', activeCards: 0 }),
+      ]),
+    });
+    const newCard = {
+      ...card,
+      id: 'product.first-value',
+      title,
+      foundation: '怎样判断用户在第一场拿到的价值？',
+    };
+    const candidate = submit({ action: 'upsert', card: newCard, samples: [], leadIds: [topicId] });
+    expect(candidate.eligible).toBe(true);
+    expect(active()).toEqual([card]);
+    expect(run('report')).toMatchObject({
+      leads: [{ id: topicId, status: 'linked', relatedCardId: newCard.id }],
+      reviewQueue: [{ proposalId: candidate.proposalId }],
+    });
+    const later = sample('session-d', 'post-d', 'https://example.test/d');
+    importEntries([{ topicId, title, sample: later }]);
+    expect(run('show', candidate.proposalId)).toMatchObject({
+      proposal: { samples: [a, independent, later] },
+    });
+    run('review', candidate.proposalId, 'approve', 'maintainer', '已查阅原始来源');
+    run('publish', candidate.proposalId);
+    expect(active()).toEqual([card, newCard]);
+    expect(run('report')).toMatchObject({
+      evidenceByCard: expect.arrayContaining([
+        expect.objectContaining({ id: newCard.id, independentSessions: 3 }),
+      ]),
+    });
+  });
+
+  it('links a same-ID lead to a later proposal and respects original source and session aliases', () => {
+    const leadCard = { ...card, title: '改善激活目标定义' };
+    const a = sample('session-a', 'post-a', 'https://example.test/a');
+    const sameRound = sample('session-a', 'post-b', 'https://example.test/b');
+    const syndicated = sample('session-c', 'post-a', 'https://example.test/c');
+    const independent = sample('session-d', 'post-d', 'https://example.test/d');
+    writeFileSync(
+      inputFile,
+      JSON.stringify({
+        entries: [a, sameRound, syndicated, independent].map((sample) => ({
+          sample,
+          title: leadCard.title,
+          topicId: leadCard.id,
+        })),
+      }),
+    );
+    expect(run('ingest', inputFile)).toMatchObject({ added: 2, duplicates: 2 });
+    expect(run('lead', leadCard.id)).toMatchObject({
+      samples: [a, independent],
+      relatedCardId: null,
+    });
+
+    const candidate = submit({ action: 'upsert', card: leadCard, samples: [] });
+    expect(candidate.eligible).toBe(true);
+    expect(run('lead', leadCard.id)).toMatchObject({ relatedCardId: leadCard.id });
+    expect(run('show', candidate.proposalId)).toMatchObject({
+      proposal: { samples: [a, independent], leadIds: [leadCard.id] },
+    });
+    expect(active()).toEqual([]);
+  });
+
+  it('rejects unsupported families, private fields and cross-role links and ranks unresolved feedback', () => {
+    writeFileSync(paths.bank, JSON.stringify([card]));
+    const evidence = sample('session-a', 'post-a', 'https://example.test/a');
+    const intake = (row: unknown) => {
+      writeFileSync(inputFile, JSON.stringify({ entries: [row] }));
+      run('ingest', inputFile);
+    };
+    expect(() =>
+      intake({ topicId: 'finance.example', title: '不支持', sample: evidence }),
+    ).toThrow();
+    expect(() =>
+      intake({
+        topicId: 'product.fixture',
+        title: '试用',
+        sample: { ...evidence, answer: 'private' },
+      }),
+    ).toThrow();
+    expect(existsSync(paths.ledger)).toBe(false);
+    intake({ topicId: 'ai.fixture', title: '向量检索边界', sample: evidence });
+    expect(() => submit({ action: 'upsert', card, samples: [], leadIds: ['ai.fixture'] })).toThrow(
+      'same role',
+    );
+    run('feedback', card.id, '1', 'duplicate');
+    run('feedback', card.id, '1', 'answer');
+    expect(run('report')).toMatchObject({
+      feedbackQueue: [
+        { category: 'answer', indices: [1] },
+        { category: 'duplicate', indices: [0] },
+      ],
+    });
+    run('resolve', '1', '核对过了');
+    expect(run('report')).toMatchObject({ feedbackQueue: [{ category: 'duplicate' }] });
+  });
+
   it('adds evidence for the same card and preserves its identity on versioned updates', () => {
     writeFileSync(paths.bank, JSON.stringify([card]));
     const extra = sample('x', 'source-x', 'https://example.test/x');

@@ -47,6 +47,14 @@ export const materialEvidenceCheck = z.discriminatedUnion('relation', [
   z.strictObject({ relation: z.literal('candidate_only') }),
   z.strictObject({ relation: z.literal('undetermined') }),
 ]);
+export const materialCitations = z.strictObject({
+  citations: z.array(
+    z.strictObject({
+      draftId: z.int().positive(),
+      materialQuote: quote.nullable(),
+    }),
+  ),
+});
 export const materialBoundarySchema = z.strictObject({
   observable: z.array(z.strictObject({ quote, meaning: text.max(250) })).max(6),
   unknown: text.max(500).nullable(),

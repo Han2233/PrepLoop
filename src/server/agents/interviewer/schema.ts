@@ -416,8 +416,27 @@ export function mainQuestionSchema(materials: InterviewMaterials) {
 }
 
 export function explicitlySkipsQuestion(answer: string) {
-  return /^(?:不好意思[，,]\s*)?(?:这个问题我(?:想|就)?(?:跳过|不回答)|我(?:想|要)跳过(?:这道题|这一题|这题)|(?:这道题|这一题|这题)我(?:想跳过|要跳过|不(?:想|方便)回答))(?:[，。！？,!?]|$)/u.test(
+  return /(?:^|[，,。！？；\s])(?:这个问题我(?:想|就)?(?:跳过|不回答)|我(?:想|要)跳过(?:这道题|这一题|这题)|(?:这道题|这一题|这题|这个问题)我(?:想跳过|要跳过|不(?:想|愿意|方便)(?:回答|答))|我(?:不想|不愿意|不方便)(?:回答|答)(?:这道题|这一题|这题|这个问题)|(?:我(?:还是)?|还是)?(?:换(?:下一题|个问题)|直接下一题|下一题吧))(?:[，。！？；,!?]|$)/u.test(
     answer.trim(),
+  );
+}
+
+const uncertainClause =
+  /没(?:有)?(?:做过|测过|试过|参与|接触|负责)|记不清|不方便|不清楚|不知道|不确定|跳过|无法确认/u;
+const hypotheticalQuestion = /如果|假设|设想|通常|一般(?:来说|情况)|从原理|实践中/u;
+const requestsPastDetail =
+  /(?:过去|当时|那次|实际用的).{0,24}(?:什么|多少|哪|怎么|如何)|(?:怎么|如何|什么|多少).{0,12}(?:当时|那次)/u;
+
+function canExtendAnswer(answer: string, anchor: string, question: string) {
+  if (!answer.includes(anchor)) return false;
+  if (!uncertainClause.test(answer)) return true;
+  // A caveat only removes its own claim. Any probe must stay hypothetical when
+  // candidate history contains an explicit uncertainty, so it cannot press for it.
+  const clauses = answer.split(/[。；!?！？\n]+|[，,](?=\s*(?:但|不过|具体))/u);
+  return (
+    hypotheticalQuestion.test(question) &&
+    !requestsPastDetail.test(question) &&
+    clauses.some((clause) => clause.includes(anchor) && !uncertainClause.test(clause))
   );
 }
 
@@ -454,18 +473,16 @@ export function followUpSchema(materials: InterviewMaterials, requireReason = fa
           !materials.session ||
           !['professional', 'combined'].includes(materials.session.round) ||
           !materials.depth ||
-          !['foundation', 'experience'].includes(materials.depth.format) ||
           last?.followUpIndex !== 0 ||
-          !last.answer?.includes(anchor) ||
-          comparable(anchor).length < 2 ||
-          /没(?:有)?(?:做过|测过|试过|参与|接触|负责)|记不清|不方便|不清楚|不知道|不确定|跳过|无法确认/u.test(
-            last.answer,
-          )
+          comparable(anchor).length < 4 ||
+          (!draft.answerQuote.includes(anchor) && !anchor.includes(draft.answerQuote)) ||
+          !canExtendAnswer(last.answer ?? '', anchor, draft.question)
         )
           ctx.addIssue({
             code: 'custom',
             path: ['probeReason'],
-            message: 'Only extend a concrete first answer about a mechanism or a personal project.',
+            message:
+              'Only extend a concrete first answer. Respect uncertainty about the candidate’s own work.',
           });
       }
       if (materials.session && explicitlySkipsQuestion(materials.history.at(-1)?.answer ?? ''))

@@ -59,7 +59,7 @@ const payload = z.strictObject({
   sourceHash: z.string().length(64).optional(),
 });
 
-const lessonBriefSchema = z.strictObject({
+export const lessonBriefSchema = z.strictObject({
   title: z.string().trim().min(1),
   text: z.string().trim().min(1).max(2400),
   pitfall: z.string().trim().min(1).optional(),
@@ -71,6 +71,7 @@ const lessonBriefSchema = z.strictObject({
 });
 
 const sequencedPayload = payload.extend({
+  staged: z.literal(true).optional(),
   brief: lessonBriefSchema.optional(),
   warmup: z
     .strictObject({ exercise: z.string().min(1), criteria: z.array(z.string().min(1)) })
@@ -465,6 +466,9 @@ export async function requestLesson(ctx: ServiceContext, projectId: string, sour
       basis,
       ...(publicCandidates ? { version: 5, publicCandidates } : { version: 4 }),
       sourceHash,
+      // A standalone opening needs an exact, already published teaching source.
+      // Without one, write the whole example together so its assumptions stay in scope.
+      ...(brief && { staged: true }),
       previousLessonId,
       ...(brief && { brief }),
       ...(warmup && { warmup }),

@@ -157,7 +157,7 @@ export function draftOutline(
 }
 
 export function expandSection(
-  input: ExpansionInput & { index: number },
+  input: ExpansionInput & { index: number; missingDuties?: string[] },
   ctx: CallContext,
   signal?: AbortSignal,
   generate = generateStructured,
@@ -179,27 +179,39 @@ export function expandSection(
       limit: 1,
     }).map((a) => a.prompt),
   }));
+  const required = input.missingDuties ?? section.duties;
+  const topicSchema = sectionExerciseSchema.refine(
+    ({ duty, format }) =>
+      required.includes(duty) && (format !== 'experience' || !!section.resumeQuote),
+    { message: 'Use a requested duty and ground experience in the verified résumé excerpt.' },
+  );
   return generate({
     purpose: 'planner.expand_section',
     prompt: {
       id: 'planner.sections.expand',
-      version: '5',
+      version: '7',
       template: [
         safety,
         'angles 仅供了解范围。优先问岗位知识与项目，不能强行套用示例。与职责无关的场景、行业术语必须舍弃。不能把它们当作工作经历、招聘要求或评分标准。要求实测、比较变化或归因时，先核对材料能否证明结论，允许说明证据边界。',
-        '只展开 section 指定的板块。每块优先有一道直接考核心知识或方法的 foundation，不要把原理改写为工作情境。该段有相关履历引文时，另出一道 experience，围绕分工、实现、选型或验证，不能索取保密数据。技能适合现场实现、数据查询、计算时优先再有一道 task。其余按缺少的职责补题，场景只留带专业约束的设计或分析。案例与依据只来自本次目标和可核对的资料。材料支持时写2–4题；只有一个独立判断时写1题；5题只用于确有足够不同要求的板块。每题 duty 必须逐字选自本板块 duties。existing 是已经开放的练习，不能复制。其他板块供判断边界，不要替它们出题。',
+        '只展开 section 指定的板块。每块优先有一道直接考核心知识或方法的 foundation，不要把原理改写为工作情境。该板块有直接相关的 section.resumeQuote 时，另出一道 experience，请对方从相关项目中选一个亲自做过的具体判断，问分工、实现、选型或验证。没有该段履历时，改问知识或明确假设，不用通用模板暗示对方做过。技能适合现场实现、数据查询、计算时优先再有一道 task。其余按缺少的职责补题，场景只留带专业约束的设计或分析。可承接本板块已有的知识或项目主题，只改变一个影响结论的条件，验证能否迁移，题面必须能脱离旧答案独立作答。已有同概念基础题时，不换措辞重问。案例与依据只来自本次目标和可核对的资料。材料支持时写2–4题；只有一个独立判断时写1题；5题只用于确有足够不同要求的板块。每题 duty 必须逐字选自本板块 duties。existing 是已经开放的练习，不能复制。其他板块供判断边界，不要替它们出题。',
+        '有 missingDuties 时仅补这一组职责，一项一题。逐字复制 duty，不简写。遇到专用技术没有依据时，改用可核对的原理或明确假设。首先保证每项指定职责至少有一道独立题。',
         exerciseGuide,
       ].join('\n'),
     },
-    schema: z.strictObject({
-      topics: z
-        .array(sectionExerciseSchema.refine(({ duty }) => section.duties.includes(duty)))
-        .min(1)
-        .max(5),
-    }),
-    example: { topics: [{ ...example.starter!, duty: section.duties[0]! }] },
+    schema: z
+      .strictObject({
+        topics: z
+          .array(topicSchema.nullable().catch(null))
+          .min(1)
+          .max(5)
+          .refine((topics) => topics.some(Boolean), {
+            message: 'Return at least one valid exercise using a requested duty exactly.',
+          }),
+      })
+      .transform(({ topics }) => ({ topics: topics.filter((topic) => topic !== null) })),
+    example: { topics: [{ ...example.starter!, duty: required[0]! }] },
     offlineOutput: () => ({
-      topics: section.duties.map((duty) => ({
+      topics: required.map((duty) => ({
         duty,
         title: duty,
         exercise: ('假设要完成「' + duty + '」，交付前你会检查什么？').slice(0, 160),

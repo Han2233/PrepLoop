@@ -8,6 +8,7 @@ export function reviewPath(projectId: string, reviewId: string) {
 export interface ReportFinding {
   id: string;
   verdict: VerificationVerdict;
+  materialUnverified?: true;
   claim: string;
   issueType: IssueType | null;
   skill: string | null;
@@ -55,11 +56,14 @@ export const actionButtonLabels = {
   supply_facts: '补充我的经历',
   clarify: '补充或澄清',
 };
-export type FeedbackGroup = 'withdrawn' | 'clarify' | 'demonstrated' | 'practice';
+export type FeedbackGroup = 'withdrawn' | 'unverified' | 'clarify' | 'demonstrated' | 'practice';
 /** The groups a review counts, most pressing first; withdrawn drafts are never counted. */
 export const shownGroups = ['practice', 'clarify', 'demonstrated'] as const;
 export type ShownGroup = (typeof shownGroups)[number];
-export function feedbackGroup(f: Pick<ReportFinding, 'verdict' | 'issueType'>): FeedbackGroup {
+export function feedbackGroup(
+  f: Pick<ReportFinding, 'verdict' | 'issueType' | 'materialUnverified'>,
+): FeedbackGroup {
+  if (f.materialUnverified) return 'unverified';
   if (f.verdict === 'withdraw') return 'withdrawn';
   if (f.verdict === 'insufficient_evidence' || f.issueType === 'insufficient_context')
     return 'clarify';

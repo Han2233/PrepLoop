@@ -14,6 +14,7 @@ export function questionStatusText(question: ReportQuestion, resolved = noResolu
     findings: question.findings.filter((f) => !resolved.has(f.id)),
   });
   const labels = groups.map(({ group, count }) => groupStyles[group].label + ' ' + count);
+  if (question.findings.some((f) => f.materialUnverified)) labels.push('材料未核实');
   if (hasResolution) labels.push('复测已补上');
   return labels.length ? labels.join('、') : '无保留反馈';
 }

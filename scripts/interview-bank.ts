@@ -15,6 +15,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
 import {
   cardFlag,
+  publicBankFamilies,
   publicBankSchema,
   publicBankUrl,
   publicCardId,
@@ -42,12 +43,26 @@ const sample = signal.safeExtend({
   round: z.enum(['professional', 'combined', 'manager', 'hr', 'unknown']),
 });
 
+const leadId = publicCardId.refine(
+  (id) => publicBankFamilies.some((family) => id.startsWith(family + '.')),
+  'Use one of the public bank role families in the topic ID.',
+);
+const intake = z.strictObject({
+  entries: z.array(z.strictObject({ topicId: leadId, title: note.max(64), sample })).min(1),
+});
+const lead = z.strictObject({
+  title: note.max(64),
+  samples: z.array(sample),
+  relatedCardId: publicCardId.optional(),
+});
+
 const proposal = z.discriminatedUnion('action', [
   z
     .strictObject({
       action: z.literal('upsert'),
       card: publicCardSchema,
       samples: z.array(sample),
+      leadIds: z.array(leadId).optional(),
       duty: signal.optional(),
       permission: note.optional(),
     })
@@ -75,6 +90,7 @@ const recordSchema = z.strictObject({
 const ledgerSchema = z.strictObject({
   records: z.array(recordSchema),
   samples: z.record(publicCardId, z.array(sample)),
+  leads: z.record(leadId, lead).optional(),
   feedback: z.array(
     z.strictObject({
       id: publicCardId,
@@ -103,16 +119,17 @@ function canonicalUrl(url: string) {
 
 function mergeSamples(earlier: Sample[], incoming: Sample[]) {
   const samples = [...earlier];
-  for (const incomingSample of incoming) {
-    if (
-      !samples.some(
-        (record) =>
-          record.sessionId === incomingSample.sessionId ||
-          record.sourceGroup === incomingSample.sourceGroup ||
-          canonicalUrl(record.url) === canonicalUrl(incomingSample.url),
-      )
-    )
-      samples.push(incomingSample);
+  const sessions = new Set(earlier.map((sample) => sample.sessionId));
+  const sources = new Set(earlier.map((sample) => sample.sourceGroup));
+  const urls = new Set(earlier.map((sample) => canonicalUrl(sample.url)));
+  for (const sample of incoming) {
+    const url = canonicalUrl(sample.url);
+    if (sessions.has(sample.sessionId) || sources.has(sample.sourceGroup) || urls.has(url))
+      continue;
+    samples.push(sample);
+    sessions.add(sample.sessionId);
+    sources.add(sample.sourceGroup);
+    urls.add(url);
   }
   return samples;
 }
@@ -181,6 +198,64 @@ function findRecord(ledger: Ledger, id: string | undefined) {
   return entry;
 }
 
+function relatedCardId(ledger: Ledger, id: string) {
+  return (
+    ledger.leads?.[id]?.relatedCardId ??
+    ledger.records.flatMap(({ proposal, status }) =>
+      status !== 'returned' &&
+      proposal.action === 'upsert' &&
+      (proposal.card.id === id || proposal.leadIds?.includes(id))
+        ? [proposal.card.id]
+        : [],
+    )[0]
+  );
+}
+
+function attachLeads(ledger: Ledger, ids: string[] | undefined, card: string) {
+  for (const id of ids ?? []) {
+    const item = ledger.leads?.[id];
+    if (item) item.relatedCardId = card;
+  }
+}
+
+function intakeSamples(input: unknown, bank: PublicCard[], ledger: Ledger) {
+  const { entries } = intake.parse(input);
+  let added = 0;
+  for (const { topicId, title, sample } of entries) {
+    const target = relatedCardId(ledger, topicId) ?? topicId;
+    const active = bank.some((card) => card.id === target);
+    const candidate = ledger.records.find(
+      ({ proposal, status }) =>
+        (status === 'pending' || status === 'approved') &&
+        proposal.action === 'upsert' &&
+        proposal.card.id === target,
+    );
+    const existing = ledger.leads?.[topicId];
+    let grew = false;
+    if (existing || (!active && !candidate)) {
+      if (existing && existing.title !== title)
+        throw new Error('Use the recorded title for topic ' + topicId + '.');
+      const samples = mergeSamples(existing?.samples ?? [], [sample]);
+      grew = samples.length > (existing?.samples.length ?? 0);
+      (ledger.leads ??= {})[topicId] = { ...existing, title, samples };
+    }
+    if (active) {
+      const previous = ledger.samples[target] ?? [];
+      const merged = mergeSamples(previous, [sample]);
+      grew ||= merged.length > previous.length;
+      ledger.samples[target] = merged;
+    }
+    if (candidate?.proposal.action === 'upsert') {
+      const previous = candidate.proposal.samples;
+      const merged = mergeSamples(previous, [sample]);
+      grew ||= merged.length > previous.length;
+      candidate.proposal.samples = merged;
+    }
+    added += Number(grew);
+  }
+  return { added, duplicates: entries.length - added };
+}
+
 function stage(input: unknown, bank: PublicCard[], ledger: Ledger) {
   const value = proposal.parse(input);
   const id = cardId(value);
@@ -197,9 +272,21 @@ function stage(input: unknown, bank: PublicCard[], ledger: Ledger) {
     );
     if (duplicate)
       throw new Error('Submit the evidence against the existing card ' + duplicate.id + '.');
-    const samples = mergeSamples(ledger.samples[id] ?? [], value.samples);
+    const ids = [...new Set([...(value.leadIds ?? []), ...(ledger.leads?.[id] ? [id] : [])])];
+    const signals = ids.flatMap((leadId) => {
+      if (!leadId.startsWith(value.card.family + '.'))
+        throw new Error('Link leads from the same role family as the card.');
+      const item = ledger.leads?.[leadId];
+      if (!item) throw new Error('Unknown lead ' + leadId + '.');
+      const linked = relatedCardId(ledger, leadId);
+      if (linked && linked !== id) throw new Error('Lead already belongs to ' + linked + '.');
+      return item.samples;
+    });
+    const samples = mergeSamples(ledger.samples[id] ?? [], [...value.samples, ...signals]);
+    if (ids.length) value.leadIds = ids;
     if (current && sameContent(current, value.card)) {
       ledger.samples[id] = samples;
+      attachLeads(ledger, value.leadIds, id);
       return { action: 'evidence', id, independentSessions: samples.length };
     }
     const lastRelease = Math.max(
@@ -220,12 +307,14 @@ function stage(input: unknown, bank: PublicCard[], ledger: Ledger) {
   // A content edit always needs a new review. Evidence can extend a pending submission.
   const open = prior.find((entry) => entry.status === 'approved' || entry.status === 'pending');
   const fingerprint = createHash('sha256')
-    .update(JSON.stringify({ ...value, samples: undefined }))
+    .update(JSON.stringify({ ...value, samples: undefined, leadIds: undefined }))
     .digest('hex')
     .slice(0, 16);
   const duplicate = prior.find((entry) => entry.id === fingerprint);
   if (open?.id === fingerprint && open.proposal.action === 'upsert' && value.action === 'upsert') {
     open.proposal.samples = mergeSamples(open.proposal.samples, value.samples);
+    if (value.leadIds?.length)
+      open.proposal.leadIds = [...new Set([...(open.proposal.leadIds ?? []), ...value.leadIds])];
     return {
       proposalId: open.id,
       eligible: eligible(open),
@@ -249,6 +338,67 @@ function stage(input: unknown, bank: PublicCard[], ledger: Ledger) {
   };
   ledger.records.push(entry);
   return { proposalId: entry.id, eligible: eligible(entry) };
+}
+
+function leadSummary(ledger: Ledger) {
+  return Object.entries(ledger.leads ?? {})
+    .map(([id, item]) => {
+      const linked = relatedCardId(ledger, id);
+      return {
+        id,
+        title: item.title,
+        status: linked ? 'linked' : item.samples.length >= 2 ? 'ready_to_draft' : 'collecting',
+        independentSessions: item.samples.length,
+        relatedCardId: linked ?? null,
+        sourceSites: [
+          ...new Set(item.samples.map((sample) => new URL(canonicalUrl(sample.url)).hostname)),
+        ].sort(),
+      };
+    })
+    .sort(
+      (a, b) =>
+        Number(!!a.relatedCardId) - Number(!!b.relatedCardId) ||
+        b.independentSessions - a.independentSessions ||
+        a.id.localeCompare(b.id),
+    );
+}
+
+function feedbackPriority(ledger: Ledger) {
+  const groups = new Map<
+    string,
+    Pick<Ledger['feedback'][number], 'id' | 'version' | 'category'> & {
+      indices: number[];
+      since: string;
+      latest: string;
+    }
+  >();
+  for (const [index, item] of ledger.feedback.entries()) {
+    if (item.status !== 'pending') continue;
+    const key = [item.id, item.version, item.category].join('/');
+    const group = groups.get(key);
+    if (!group)
+      groups.set(key, {
+        id: item.id,
+        version: item.version,
+        category: item.category,
+        indices: [index],
+        since: item.date,
+        latest: item.date,
+      });
+    else {
+      group.indices.push(index);
+      if (item.date < group.since) group.since = item.date;
+      if (item.date > group.latest) group.latest = item.date;
+    }
+  }
+  const rank = { answer: 0, duplicate: 1, 'off-topic': 2 };
+  return [...groups.values()].sort(
+    (a, b) =>
+      rank[a.category] - rank[b.category] ||
+      b.indices.length - a.indices.length ||
+      a.since.localeCompare(b.since) ||
+      a.id.localeCompare(b.id),
+  );
 }
 
 function summary(bank: PublicCard[], ledger: Ledger, since?: string) {
@@ -295,6 +445,68 @@ function summary(bank: PublicCard[], ledger: Ledger, since?: string) {
       };
     });
   const observed = mergeSamples([], Object.values(ledger.samples).flat());
+  const leads = leadSummary(ledger);
+  const coverageByFamily = publicBankFamilies
+    .map((family) => {
+      const prefix = family + '.';
+      const cards = bank.filter((card) => card.family === family);
+      const familyLeads = leads.filter((row) => row.id.startsWith(prefix));
+      const evidence = mergeSamples(
+        [],
+        [
+          ...cards.flatMap((card) => ledger.samples[card.id] ?? []),
+          ...ledger.records.flatMap(({ proposal, status }) =>
+            (status === 'pending' || status === 'approved') &&
+            proposal.action === 'upsert' &&
+            proposal.card.family === family
+              ? proposal.samples
+              : [],
+          ),
+          ...Object.entries(ledger.leads ?? {})
+            .filter(([id]) => id.startsWith(prefix))
+            .flatMap(([, value]) => value.samples),
+        ],
+      );
+      return {
+        family,
+        activeCards: cards.length,
+        cardsWithEvidence: cards.filter((card) => ledger.samples[card.id]?.length).length,
+        readyToDraft: familyLeads.filter((row) => row.status === 'ready_to_draft').length,
+        collectingLeads: familyLeads.filter((row) => row.status === 'collecting').length,
+        independentSessions: evidence.length,
+      };
+    })
+    .sort(
+      (a, b) =>
+        a.activeCards - b.activeCards ||
+        a.cardsWithEvidence - b.cardsWithEvidence ||
+        b.readyToDraft - a.readyToDraft ||
+        a.family.localeCompare(b.family),
+    );
+  const counts = new Map<string, number>(
+    coverageByFamily.map((row) => [row.family, row.activeCards]),
+  );
+  const rank = (id: string) => counts.get(id.split('.')[0] ?? '') ?? 0;
+  const reviewQueue = proposals
+    .filter(
+      (proposal) =>
+        proposal.eligible &&
+        !proposal.stale &&
+        (proposal.status === 'pending' || proposal.status === 'approved'),
+    )
+    .sort(
+      (a, b) =>
+        Number(b.status === 'approved') - Number(a.status === 'approved') ||
+        rank(a.cardId) - rank(b.cardId) ||
+        b.independentSessions - a.independentSessions ||
+        a.cardId.localeCompare(b.cardId),
+    )
+    .map(({ proposalId, cardId, status, independentSessions }) => ({
+      proposalId,
+      cardId,
+      status,
+      independentSessions,
+    }));
   return {
     activeCards: bank.length,
     observedSessions: observed.length,
@@ -306,6 +518,10 @@ function summary(bank: PublicCard[], ledger: Ledger, since?: string) {
         allObservedSessions: observed.length,
       })),
     proposals,
+    leads,
+    coverageByFamily,
+    reviewQueue,
+    feedbackQueue: feedbackPriority(ledger),
     feedback: ledger.feedback.map((item, index) => ({ index, ...item })),
   };
 }
@@ -326,6 +542,8 @@ export function runInterviewBank(
   const commands: Record<string, number> = {
     report: 1,
     submit: 1,
+    ingest: 1,
+    lead: 1,
     review: 4,
     publish: 1,
     collect: 1,
@@ -339,15 +557,19 @@ export function runInterviewBank(
     (command === 'report' ? rest.length > 1 : rest.length !== commands[command])
   ) {
     throw new Error(
-      'Use report [YYYY-MM-DD], submit FILE, show ID, review ID approve|return REVIEWER NOTE, publish ID, collect DIRECTORY, feedback CARD VERSION CATEGORY, or resolve INDEX NOTE.',
+      'Use report [YYYY-MM-DD], ingest FILE, lead TOPIC, submit FILE, show ID, review ID approve|return REVIEWER NOTE, publish ID, collect DIRECTORY, feedback CARD VERSION CATEGORY, or resolve INDEX NOTE.',
     );
   }
   const [first, second, third, fourth] = rest;
-  if (command === 'report' || command === 'show') {
+  if (command === 'report' || command === 'show' || command === 'lead') {
     const ledger = readLedger(paths.ledger);
-    return command === 'report'
-      ? summary(publicBankSchema.parse(readJson(paths.bank)), ledger, first)
-      : findRecord(ledger, first);
+    if (command === 'report')
+      return summary(publicBankSchema.parse(readJson(paths.bank)), ledger, first);
+    if (command === 'show') return findRecord(ledger, first);
+    const id = leadId.parse(first);
+    const item = ledger.leads?.[id];
+    if (!item) throw new Error('Unknown lead ' + id + '.');
+    return { id, ...item, relatedCardId: relatedCardId(ledger, id) ?? null };
   }
   // A single checkout can only edit its candidate ledger and publish one snapshot at a time.
   const date = z.iso.date().parse(today);
@@ -359,6 +581,9 @@ export function runInterviewBank(
     const bank = publicBankSchema.parse(readJson(paths.bank));
     let result: unknown;
     switch (command) {
+      case 'ingest':
+        result = intakeSamples(readJson(first!), bank, ledger);
+        break;
       case 'submit':
         result = stage(readJson(first!), bank, ledger);
         break;
@@ -401,8 +626,10 @@ export function runInterviewBank(
         }
         entry.status = 'published';
         entry.publishedAt = date;
-        if (change.action === 'upsert')
+        if (change.action === 'upsert') {
           ledger.samples[id] = mergeSamples(ledger.samples[id] ?? [], change.samples);
+          attachLeads(ledger, change.leadIds, id);
+        }
         result = { status: 'published', proposalId: entry.id, date };
         break;
       }

@@ -131,7 +131,9 @@ export function createModelAdapter(
             attempt === 1 &&
             (purpose === 'lesson.generate' ||
               purpose === 'lesson.revise' ||
-              purpose === 'lesson.audit')
+              purpose === 'lesson.audit' ||
+              purpose === 'lesson.opening' ||
+              purpose === 'lesson.audit_opening')
           ) {
             const retry = prepareLessonSchemaRetry(
               prompt,

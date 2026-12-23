@@ -26,6 +26,12 @@ export function sessionCount(options: SessionOptions, settings: InterviewSetting
     : sessionMinutes[options.minutes];
 }
 
+export function sessionReserveCount({ round, minutes }: SessionOptions): number {
+  if (minutes === undefined || minutes < 30 || (round !== 'professional' && round !== 'combined'))
+    return 0;
+  return Math.floor(minutes / 15);
+}
+
 export function sessionLabel({ round, minutes }: SessionOptions): string {
   return [roundLabels[round], minutes && minutes + ' 分钟'].filter(Boolean).join(' · ');
 }

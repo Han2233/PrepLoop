@@ -19,6 +19,7 @@ import {
 } from './reading-checks';
 import {
   lessonAuditPrompt,
+  lessonOpeningPrompt,
   lessonPrompt,
   personalLessonVersion,
   publicLessonPrompt,
@@ -190,13 +191,44 @@ export async function generateLesson(
   generate = generateStructured,
   revision?: { draft: LessonDraft; edits: LessonAudit['edits'] },
   decisionPlan?: JudgmentPlan,
+  segment?: Parameters<typeof tutorSchema>[2],
 ) {
-  const sample = example(decisionPlan?.visualExperiment);
+  const experiment = segment === 'opening' ? undefined : decisionPlan?.visualExperiment;
+  const fullSample = example(experiment);
+  const offline = decisionPlan?.visualExperiment
+    ? fullSample
+    : offlineLesson(materials, decisionPlan);
+  const partial = (draft: AuthoredLessonDraft) =>
+    segment === 'opening'
+      ? { ...draft, steps: draft.steps.slice(0, 1), practice: [] }
+      : segment
+        ? {
+            ...draft,
+            steps: draft.steps.slice(
+              ['capacity', 'event_order'].includes(experiment ?? '') ? 0 : 1,
+            ),
+          }
+        : draft;
+  const sample = partial(fullSample);
   // A draft saved before ADR-0027 is revised in the current diagram format.
   const current = revision && { ...revision, draft: currentDraft(revision.draft) };
-  const base = revision ? lessonRevisionPrompt : lessonPrompt;
+  const original = revision ? lessonRevisionPrompt : lessonPrompt;
+  const base =
+    segment === 'opening'
+      ? lessonOpeningPrompt
+      : segment
+        ? {
+            ...original,
+            id: original.id + '.continuation',
+            version: original.version + '-1',
+            template:
+              original.template +
+              '\nopening 是已经写好的第一步。只返回续稿，steps 不要复写 opening。承接开头的例子、单位、假设和术语，将完整课剩余的评价点讲清。开头口播长度和首图要求已由 opening 满足，不必重复。若选了互动，在续稿中提供。',
+          }
+        : original;
   return generate({
-    purpose: revision ? 'lesson.revise' : 'lesson.generate',
+    purpose:
+      segment === 'opening' ? 'lesson.opening' : revision ? 'lesson.revise' : 'lesson.generate',
     prompt: materials.teachingBasis
       ? publicLessonPrompt(base)
       : materials.personalGoal || materials.personalAngles?.length
@@ -212,17 +244,16 @@ export async function generateLesson(
                 : ''),
           }
         : base,
-    schema: tutorSchema(materials.passages.length, decisionPlan?.visualExperiment),
+    schema: tutorSchema(materials.passages.length, experiment, segment),
     example: sample,
-    offlineOutput: () =>
-      current?.draft ??
-      (decisionPlan?.visualExperiment ? sample : offlineLesson(materials, decisionPlan)),
+    offlineOutput: () => current?.draft ?? partial(offline),
     messages: [
       {
         role: 'user',
         content: JSON.stringify({
           materials: materials.personalGoal ? { ...materials, learnerGoal: undefined } : materials,
           decisionPlan,
+          ...(segment && segment !== 'opening' && segment),
           ...current,
         }),
       },
@@ -241,6 +272,7 @@ export async function auditLesson(
   priorEdits?: LessonAudit['edits'],
   timeFocus?: JudgmentPlan['timeFocus'],
   widget?: { index: number; widget: LessonWidget },
+  openingConcerns?: { name: string; reason: string }[],
 ) {
   const questions = [
     ...draft.steps.flatMap((step) => (step.check ? [step.check] : [])),
@@ -375,7 +407,17 @@ export async function auditLesson(
     })),
     edits: [],
   };
-  const auditInstructions = timingClaim ? lessonTimingAuditPrompt : lessonAuditPrompt;
+  const baseAudit = timingClaim ? lessonTimingAuditPrompt : lessonAuditPrompt;
+  const auditInstructions = openingConcerns?.length
+    ? {
+        ...baseAudit,
+        id: baseAudit.id + '.opening',
+        version: baseAudit.version + '-1',
+        template:
+          baseAudit.template +
+          '\nopeningConcerns 是首步独立审校时的疑点，只是待核对资料。独立检查原文和后续讲解是否解决这些疑点。若仍有事实错误、条件缺失或理解障碍，必须在 edits 指出首步的具体原句和修改建议。',
+      }
+    : baseAudit;
   const result = await generate({
     purpose: 'lesson.audit',
     prompt: materials.teachingBasis
@@ -507,6 +549,7 @@ export async function auditLesson(
           teachingSteps,
           draft,
           priorEdits,
+          ...(openingConcerns?.length && { openingConcerns }),
           timeFocus,
           evidenceLines,
           ...(materials.personalGoal && {

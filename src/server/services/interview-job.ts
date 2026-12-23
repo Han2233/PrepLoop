@@ -13,6 +13,7 @@ import {
 } from '../pipelines/interview-step';
 import { advanceInterview } from '../domain/interview-state';
 import { ModelCallError } from '../ai/types';
+import { checkMaterial } from '../agents/interviewer';
 import { tryPreparedQuestion } from './interview-preview';
 import { persistTransition } from './interviews';
 
@@ -140,6 +141,22 @@ export function createInterviewHandler(generate?: typeof generateStructured): Jo
         }
         throw new JobFailure('interview_wait_timeout', false);
       }
+    }
+    // A saved task is an alternative input, not proof that the new question and material agree.
+    const recovered = next.turns.at(-1);
+    if (recovered?.recovery && recovered.material && next.turns.length > row.state.turns.length) {
+      const assessment = await checkMaterial(
+        recovered.question,
+        recovered.material,
+        callContext,
+        lease,
+        generate,
+      );
+      if (!assessment?.usable) {
+        await checkpoint({ step: 'checking', state: { ...job.state, ...diagnostics, issues } });
+        throw new JobFailure('interview_invalid_schema', !assessment && job.attempts < 2);
+      }
+      recovered.materialCheck = assessment;
     }
     const state: JobData = {
       ...(hints?.length && { personalReferences: hints }),

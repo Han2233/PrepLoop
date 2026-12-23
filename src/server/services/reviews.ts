@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { interviewIds } from '../../lib/interviews';
@@ -20,15 +21,18 @@ export const reviewPayload = interviewIds.extend({
 });
 
 export function reviewKey(revisionId: string, rubricVersion: string) {
-  return [
-    'review',
-    revisionId,
+  // The queue key is bounded. The report still stores each full PromptRef.
+  const basis = [
     rubricVersion,
     productReviewPromptRefs.generate,
     productReviewPromptRefs.verify,
     productReviewPromptRefs.verifyWithoutMaterial,
     productReviewPromptRefs.materialBoundary,
-  ].join(':');
+    productReviewPromptRefs.locateMaterial,
+  ];
+  return (
+    'review:' + revisionId + ':' + createHash('sha256').update(JSON.stringify(basis)).digest('hex')
+  );
 }
 
 export async function queueReview(

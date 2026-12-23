@@ -238,6 +238,18 @@ databaseTest(
     for (let i = 0; i < 5; i++) await run();
     const old = await snapshot();
     expect(old.sections?.audit).toBe('ready');
+    const basics = old.plan.areas.find((area) => area.title === '岗位基础');
+    expect(basics?.topics).toHaveLength(2);
+    expect(basics?.topics[0]).toMatchObject({
+      duty: '活动评估与自然增长',
+      format: 'foundation',
+      publicCard: { id: 'operations.conversion-impact' },
+    });
+    expect(old.sections?.items.find((item) => item.title === '岗位基础')).toMatchObject({
+      priority: 'extra',
+      jdQuote: null,
+      resumeQuote: null,
+    });
     await saveProjectDocument(ctx, id, 'job_description', randomUUID(), {
       mode: 'text',
       text: '核对产品运营申请。调整上线范围。检查埋点',
@@ -463,5 +475,66 @@ databaseTest(
       'ready',
       'ready',
     ]);
+  },
+);
+
+databaseTest(
+  'preserves valid items and regenerates only missing duties with separate question provenance',
+  async ({ db }) => {
+    const [owner] = await db
+      .insert(users)
+      .values({ email: 'partial-sections@example.test', displayName: 'Partial section' })
+      .returning();
+    const ctx = { db, ownerId: owner!.id };
+    const id = randomUUID();
+    const missing = '核对表单提交后的数据状态';
+    const unsupported = '接管样式设计';
+    await beginIntake(ctx, id, { goal: '准备产品运营岗位。' });
+    const adapted = createModelAdapter(
+      new FakeLLM({
+        'planner.outline': [
+          reply({
+            ...outline,
+            sections: [
+              outline.sections[0],
+              { ...outline.sections[1], duties: [duties[1]!, missing] },
+            ],
+          }),
+        ],
+        'planner.expand_section': [
+          reply({
+            topics: [
+              exercise(duties[1]!),
+              { ...exercise(missing), format: 'experience' },
+              exercise(unsupported),
+            ],
+          }),
+          reply({ topics: [exercise(duties[0]!)] }),
+          reply({ topics: [exercise(missing)] }),
+        ],
+      }),
+      'offline',
+    ).generateStructured;
+    const requests: { missingDuties?: string[] }[] = [];
+    const generate: typeof adapted = (request) => {
+      if (request.purpose === 'planner.expand_section')
+        requests.push(JSON.parse(request.messages[0]!.content));
+      return adapted(request);
+    };
+    const handlers = registerJobHandlers([
+      [intakeJobType, createProgressiveIntakeHandler(generate)],
+      [sectionJobType, createSectionHandler(generate)],
+    ]);
+    for (let i = 0; i < 4; i++) await runNextJob(db, 'test', handlers);
+    const snapshot = snapshotSchema.parse((await readProject(ctx, id))!.intakeSnapshot);
+    expect(snapshot.sections?.items[1]?.status).toBe('ready');
+    const topics = snapshot.plan.areas[1]!.topics;
+    expect(topics.map((topic) => topic.duty)).toEqual([duties[1], missing]);
+    expect(requests.map(({ missingDuties }) => missingDuties)).toEqual([
+      undefined,
+      undefined,
+      [missing],
+    ]);
+    expect(new Set(topics.map((topic) => topic.readyCall?.invocationId)).size).toBe(2);
   },
 );

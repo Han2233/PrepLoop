@@ -196,3 +196,27 @@ it('counts time spent on skips while keeping skipped turns out of answer evidenc
   const finished = advance(shown, { type: 'skip', skippedAt: new Date(600_000).toISOString() });
   expect(finished).toMatchObject({ status: 'completed', turns: [{ answer: null, skipped: true }] });
 });
+
+it('protects the planned topics before considering additional topics', () => {
+  const state = createInterviewState(role, [topic, topic, topic, topic]);
+  const scheduled = {
+    ...state,
+    session: { round: 'professional', minutes: 30 } as const,
+    plannedMainCount: 2,
+  };
+  const first = advance(advance(scheduled, start), main);
+  first.turns[0]!.presentedAt = new Date(0).toISOString();
+  const submitted = advance(first, { ...answer, answeredAt: new Date(22 * 60_000).toISOString() });
+  expect(shouldSkipProbe(submitted)).toBe(false);
+  const second = advance(advance(submitted, next), main);
+  second.turns.at(-1)!.presentedAt = new Date(25 * 60_000).toISOString();
+  const quicker = advance(second, { ...answer, answeredAt: new Date(27 * 60_000).toISOString() });
+  const slower = advance(second, { ...answer, answeredAt: new Date(31 * 60_000).toISOString() });
+  expect(advance(quicker, next)).toMatchObject({ status: 'asking', mainIndex: 2 });
+  expect(advance(slower, next)).toMatchObject({ status: 'completed', mainIndex: 1 });
+  expect(
+    advance(second, { type: 'skip', skippedAt: new Date(31 * 60_000).toISOString() }).status,
+  ).toBe('completed');
+  const legacy = { ...slower, plannedMainCount: undefined };
+  expect(advance(legacy, next)).toMatchObject({ status: 'asking', mainIndex: 2 });
+});

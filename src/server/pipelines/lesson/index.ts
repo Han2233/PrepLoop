@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { lessonSchema } from '../../../lib/lesson';
 import { tryLocalLessonRevision } from '../../agents/tutor/local-revision';
 import { auditLesson, generateLesson, type LessonMaterials } from '../../agents/tutor';
+import { auditOpening, openingAuditSchema } from '../../agents/tutor/opening';
 import {
   checkTransfer,
   checkChoice,
@@ -12,7 +13,7 @@ import {
   planJudgment,
   transferSchema,
 } from '../../agents/tutor/judgment';
-import { draftSchema, lessonAuditSchema } from '../../agents/tutor/schema';
+import { draftSchema, lessonAuditSchema, openingDraftSchema } from '../../agents/tutor/schema';
 import type { generateStructured } from '../../ai';
 import type { CallContext } from '../../ai/call-record';
 import type { KnowledgeCard } from '../../content/knowledge-card';
@@ -125,15 +126,20 @@ const callSchema = z.object({
 const planned = z.object({ output: judgmentPlanSchema, call: callSchema });
 const selectedHints = z.array(materialHintSchema).max(2).optional();
 const selectionSchema = z.object({ passages: selectedPassagesSchema, call: callSchema.nullable() });
+const authored = z.object({ output: draftSchema, call: callSchema });
+const audited = z.object({ output: lessonAuditSchema, call: callSchema });
+const openingProgress = {
+  opening: z.object({ output: openingDraftSchema, call: callSchema }).optional(),
+  openingAudit: z.object({ output: openingAuditSchema, call: callSchema }).nullable().optional(),
+};
 export const planCheckpointSchema = z.object({
   plan: planned,
   selectedHints,
   sourceSelection: selectionSchema.optional(),
+  ...openingProgress,
 });
 const reviewedQuestion = z.object({ output: transferSchema, call: callSchema });
-const authored = z.object({ output: draftSchema, call: callSchema });
 
-const audited = z.object({ output: lessonAuditSchema, call: callSchema });
 /** The widget generated for the planned step, or why the step keeps its static content (O1-25). */
 const widgetAttempt = z.union([
   z.object({ widget: lessonWidgetSchema, invocationId: z.uuid() }),
@@ -154,6 +160,7 @@ const maxRevisions = 2;
 export class LessonQualityError extends Error {}
 
 export const lessonProgressSchema = z.object({
+  ...openingProgress,
   plan: planned.optional(),
   selectedHints,
   sourceSelection: selectionSchema.optional(),
@@ -167,6 +174,16 @@ export const lessonProgressSchema = z.object({
   revisions: z.array(revisionPass).max(maxRevisions).optional(),
 });
 type LessonProgress = z.infer<typeof lessonProgressSchema>;
+type OpeningProgress = Pick<LessonProgress, 'opening' | 'openingAudit'>;
+
+function optionalDraftFailure(error: unknown) {
+  return (
+    error instanceof ModelCallError &&
+    ['truncated', 'invalid_schema', 'invalid_json', 'empty_content', 'unexpected_finish'].includes(
+      error.code,
+    )
+  );
+}
 
 /** A spent review budget can still publish when one reviewed draft covered every criterion. */
 export function hasPublishableReview(progress: LessonProgress) {
@@ -193,6 +210,7 @@ export async function runLesson(
   candidates: MaterialHint[] = [],
   publicCandidates?: PublicLessonSources,
   localRevision = false,
+  staged = false,
 ) {
   const previous = progress && 'initial' in progress ? progress : undefined;
   let widget = previous?.widget;
@@ -255,18 +273,94 @@ export async function runLesson(
   const authorMaterials = hints?.length
     ? { ...teaching, personalAngles: hints.map((h) => h.focus) }
     : teaching;
+  const openingProgress: OpeningProgress = {
+    ...(progress?.opening && { opening: progress.opening }),
+    ...(progress?.openingAudit !== undefined && { openingAudit: progress.openingAudit }),
+  };
+  let assembledFromOpening = Boolean(previous?.opening);
   const save = (
     step: 'auditing' | 'revising' | 'publishing' | 'review_failed' | 'checking_practice',
     state: LessonProgress,
   ) =>
     checkpoint?.(step, {
       ...(widget && { widget }),
+      ...(assembledFromOpening && openingProgress),
       ...state,
       ...(plan && { plan }),
       ...(hints && { selectedHints: hints }),
       ...(sourceSelection && { sourceSelection }),
     });
   let initial = previous?.initial;
+  if (!initial && staged && plan) {
+    const checkpointOpening = () =>
+      checkpoint?.('generating', {
+        plan: plan!,
+        ...(sourceSelection && { sourceSelection }),
+        ...(hints && { selectedHints: hints }),
+        ...openingProgress,
+      });
+    if (!openingProgress.opening) {
+      try {
+        const { output, ...call } = await generateLesson(
+          authorMaterials,
+          ctx,
+          signal,
+          generate,
+          undefined,
+          plan.output,
+          'opening',
+        );
+        openingProgress.opening = {
+          output: openingDraftSchema.parse(output),
+          call: callSchema.parse(call),
+        };
+        await checkpointOpening();
+      } catch (error) {
+        if (!optionalDraftFailure(error)) throw error;
+      }
+    }
+    const opening = openingProgress.opening;
+    if (opening) {
+      const reviewOpening = async () => {
+        if (openingProgress.openingAudit !== undefined) return;
+        try {
+          const { output, ...call } = await auditOpening(
+            teaching,
+            opening.output.steps[0],
+            ctx,
+            signal,
+            generate,
+          );
+          openingProgress.openingAudit = { output, call: callSchema.parse(call) };
+        } catch (error) {
+          if (!optionalDraftFailure(error)) throw error;
+          openingProgress.openingAudit = null;
+        }
+        await checkpointOpening();
+      };
+      const continueDraft = () =>
+        generateLesson(authorMaterials, ctx, signal, generate, undefined, plan.output, {
+          opening: opening.output.steps[0],
+        });
+      // Wait for both calls to settle before returning, including on a retryable failure.
+      const [reviewed, continued] = await Promise.allSettled([reviewOpening(), continueDraft()]);
+      signal?.throwIfAborted();
+      if (reviewed.status === 'rejected') throw reviewed.reason;
+      if (continued.status === 'rejected') {
+        if (!optionalDraftFailure(continued.reason)) throw continued.reason;
+      } else {
+        const { output, ...call } = continued.value;
+        initial = {
+          output: draftSchema.parse({
+            ...output,
+            steps: [...opening.output.steps, ...output.steps],
+          }),
+          call: callSchema.parse(call),
+        };
+        assembledFromOpening = true;
+      }
+    }
+  }
   if (!initial) {
     const { output, ...call } = await generateLesson(
       authorMaterials,
@@ -277,8 +371,8 @@ export async function runLesson(
       plan?.output,
     );
     initial = { output, call: callSchema.parse(call) };
-    await save('auditing', { initial });
   }
+  if (!previous) await save('auditing', { initial });
   // One widget per lesson, written by a separate call for the step the author planned it on.
   const plannedAt = initial.output.steps.findIndex((step) => step.widgetPlan);
   const widgetStep = initial.output.steps[plannedAt];
@@ -327,6 +421,9 @@ export async function runLesson(
     const index = widgetIndex(draft);
     return generated && index >= 0 ? { index, widget: generated } : undefined;
   };
+  const openingConcerns = Object.entries(openingProgress.openingAudit?.output ?? {})
+    .filter(([, check]) => !check.ok)
+    .map(([name, check]) => ({ name, reason: check.reason }));
   let audit = previous?.audit;
   if (!audit) {
     const { output, ...call } = await auditLesson(
@@ -338,6 +435,7 @@ export async function runLesson(
       undefined,
       plan?.output.timeFocus,
       reviewedWidget(initial.output),
+      assembledFromOpening ? openingConcerns : undefined,
     );
     audit = { output, call: callSchema.parse(call) };
     const edits = teachingEdits({ draft: initial, audit });
@@ -557,5 +655,11 @@ export async function runLesson(
     transfer,
     solution,
     choiceCheck,
+    openingCall: openingProgress.opening?.call,
+    openingReview: openingProgress.opening && {
+      call: openingProgress.openingAudit?.call ?? null,
+      failedChecks: openingConcerns,
+      reusedInInitialDraft: assembledFromOpening,
+    },
   };
 }

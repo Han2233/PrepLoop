@@ -83,12 +83,14 @@ function exercise(
   source = input,
   sourceCards = cards,
   boundary?: unknown,
+  locate?: unknown,
 ) {
   const fake = new FakeLLM({
     'review.generate': [{ content: JSON.stringify({ findings }) }],
     'review.verify': [
       ...(boundary ? [{ content: JSON.stringify(boundary) }] : []),
       { content: JSON.stringify({ decisions }) },
+      ...(locate ? [{ content: JSON.stringify(locate) }] : []),
     ],
   });
   const complete = vi.spyOn(fake, 'complete');
@@ -631,6 +633,56 @@ it('accepts a scoped decision with a literal material citation', async () => {
   );
   expect((await result).verified[0]).toMatchObject({ verdict: 'keep', validationErrors: [] });
 });
+
+it('repairs only a broken literal citation and records both checks without altering the verdict', async () => {
+  const material = '第一次扣减 已提交。加分失败。';
+  const wrong = '第一次扣减已提交';
+  const actual = '第一次扣减 已提交';
+  const { result, complete } = exercise(
+    [proposal],
+    [{ ...keep, evidenceCheck: { relation: 'supported', materialQuote: wrong } }],
+    { ...input, questionMaterial: material },
+    cards,
+    { observable: [{ quote: actual, meaning: '首次扣减已生效' }], unknown: null },
+    { citations: [{ draftId: 1, materialQuote: actual }] },
+  );
+  const report = await result;
+  expect(complete).toHaveBeenCalledTimes(4);
+  expect(report.calls.at(-1)?.promptRef).toContain('review.locate_material');
+  const locateInput = complete.mock.calls[3]![0].messages[0]!.content;
+  expect(locateInput).toContain(proposal.claim);
+  expect(locateInput).not.toContain(quote);
+  expect(locateInput).not.toContain(wrong);
+  expect(locateInput).not.toContain('合成资料');
+  expect(report.verified[0]).toMatchObject({
+    verdict: 'keep',
+    validationErrors: [],
+    decision: {
+      originalMaterialQuote: wrong,
+      evidenceCheck: { relation: 'supported', materialQuote: actual },
+    },
+  });
+});
+
+it.each([{ ids: [2] }, { ids: [1, 1] }, { ids: [1, 2] }])(
+  'withholds a citation repair with mismatched ids $ids',
+  async ({ ids }) => {
+    const materialQuote = '第一次扣减 已提交';
+    const { result } = exercise(
+      [proposal],
+      [{ ...keep, evidenceCheck: { relation: 'supported', materialQuote: '第一次扣减已提交' } }],
+      { ...input, questionMaterial: materialQuote + '。加分失败。' },
+      cards,
+      { observable: [{ quote: materialQuote, meaning: '首次扣减已生效' }], unknown: null },
+      { citations: ids.map((draftId) => ({ draftId, materialQuote })) },
+    );
+    expect((await result).verified[0]).toMatchObject({
+      verdict: 'insufficient_evidence',
+      finding: null,
+      validationErrors: ['invalid_material_evidence'],
+    });
+  },
+);
 
 it('withholds feedback citing a nonexistent piece of material', async () => {
   const { result } = exercise(

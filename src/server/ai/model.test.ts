@@ -161,7 +161,13 @@ describe('lesson schema retries', () => {
   const rejected = { steps: [{ title: 'private-model-output', 'unknown-private-field': 1 }] };
 
   function trial(
-    purpose: 'lesson.generate' | 'lesson.revise' | 'lesson.audit' | 'review.direct_baseline',
+    purpose:
+      | 'lesson.generate'
+      | 'lesson.revise'
+      | 'lesson.audit'
+      | 'lesson.opening'
+      | 'lesson.audit_opening'
+      | 'review.direct_baseline',
     firstReply = JSON.stringify(rejected),
   ) {
     const { rows, ctx, input } = setup();
@@ -179,7 +185,13 @@ describe('lesson schema retries', () => {
     return { rows, spy, run };
   }
 
-  it.each(['lesson.generate', 'lesson.revise', 'lesson.audit'] as const)(
+  it.each([
+    'lesson.generate',
+    'lesson.revise',
+    'lesson.audit',
+    'lesson.opening',
+    'lesson.audit_opening',
+  ] as const)(
     'gives %s one traceable full-object retry with safe field-level constraints',
     async (purpose) => {
       const { rows, spy, run } = trial(purpose);

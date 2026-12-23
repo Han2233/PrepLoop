@@ -64,7 +64,10 @@ databaseTest(
           ],
         ]),
       );
-    await execute(new FakeLLM({ 'lesson.generate': [{ content: '{}' }, { content: '{}' }] }));
+    // Reject both the continuation and the fallback full draft.
+    await execute(
+      new FakeLLM({ 'lesson.generate': Array.from({ length: 4 }, () => ({ content: '{}' })) }),
+    );
     expect(await readLesson(ctx, projectId, id)).toBeNull();
     expect(await lessonWorkspace(ctx, projectId, id)).toMatchObject({
       kind: 'job',
@@ -381,6 +384,7 @@ databaseTest(
       (await resolveLesson(ctx, projectId, tagged, 4)).basis,
     );
     const id = await requestLesson(ctx, projectId, source);
+    expect(await lessonWorkspace(ctx, projectId, id)).not.toHaveProperty('brief');
     const fake = new FakeLLM({
       'lesson.select_sources': [{ content: JSON.stringify({ passages: [at + 1] }) }],
       'lesson.audit': [{ content: '{}' }, { content: '{}' }],
@@ -397,6 +401,15 @@ databaseTest(
       step: 'auditing',
       payload: { version: 5, publicCandidates: resolved.publicCandidates },
       state: { sourceSelection: { passages: [at + 1] } },
+    });
+    expect(paused?.payload).not.toHaveProperty('staged');
+    expect(paused?.state).not.toHaveProperty('opening');
+    const selected = resolved.publicCandidates!.hits[at]!;
+    expect(await lessonWorkspace(ctx, projectId, id)).toMatchObject({
+      brief: {
+        text: selected.text,
+        reference: { title: selected.sourceTitle, url: selected.sourceUrl },
+      },
     });
     await db
       .update(jobs)
@@ -766,7 +779,7 @@ databaseTest(
     });
     const calls = await db.select().from(llmCalls).where(eq(llmCalls.relatedId, id));
     expect(
-      calls.filter((call) => call.promptRef.startsWith('tutor.lesson.public-bank@')),
+      calls.filter((call) => call.promptRef.startsWith('tutor.lesson.continuation.public-bank@')),
     ).toHaveLength(1);
   },
 );

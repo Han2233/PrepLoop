@@ -352,7 +352,7 @@ databaseTest('reuses a checked preview finishing just after a direct switch', as
     await f.foreground();
     expect((await f.row(id))?.state.status).toBe('asking');
     const inFlight = f.foreground();
-    await delay(100);
+    await delay(850);
     ready.resolve();
     await Promise.all([pending, inFlight]);
     expect((await f.row(id))?.state.turns[1]).toMatchObject({

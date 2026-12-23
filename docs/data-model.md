@@ -209,3 +209,10 @@
 - 板块任务可在检查点记录 indices。每次提交重新读取项目快照，已发布板块不撤销。动态题可以同时保存 readyCall 和版本化 publicCard。
 - 短课任务载荷可选 brief 或 warmup，分别固定原考点的专业出处或练习和要求。修订检查点用 local 标识局部稿。复盘预览从已核验结果实时读取，不新增报告类型。
 - 以上数据均使用现有 JSON 字段，旧记录可读，无表结构变动。
+
+### O14 候补和核验记录
+
+- InterviewState 可选 plannedMainCount 表示基本计划的主问题数。后续为候补，旧场次无此字段。新发材料题及恢复题保存可用的 materialCheck。
+- 复盘任务键包含资料版本对应的转写标识、规则和各提示版本摘要。原始 PromptRef 仍随报告和调用保存。若成功纠正现场引文，核验决策留存 originalMaterialQuote 和最终 evidenceCheck。invalid_material_evidence 在展示中单独标记。历史记录不覆写。
+- 分段短课载荷可含 staged，检查点新增 opening 和 openingAudit，完成时记录 openingCall 和 openingReview。旧任务沿用原流程。上述变化均在已有 JSON 字段中，无关系表迁移。
+- 本地题库台账可选 leads 保存已核实的抽象考点及公开来源，leadIds 在提案中关联同岗位的相关线索。应用只读已发布的题库快照。

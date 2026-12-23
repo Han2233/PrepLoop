@@ -1,5 +1,10 @@
 import { z } from 'zod';
-import { attachPublicEvidence, inferFormat, publicExercises } from '../domain/interview-depth';
+import {
+  attachPublicEvidence,
+  inferFormat,
+  publicExercises,
+  roleFoundationTitle,
+} from '../domain/interview-depth';
 import { warmupCard } from '../domain/preparation-warmup';
 import { draftOutline, outlineSchema, type SectionSpec } from '../agents/planner/sections';
 import { matchIntake } from '../agents/planner/intake-match';
@@ -91,6 +96,8 @@ function reconcile(plan: IntakePlan, progress: Progress, project: Project) {
     item.status = 'ready';
   }
   changes.removed = Array.from(remaining, (i) => previous.plan.areas[i]!.title);
+  // The foundation exercise is recalculated once the new outline is audited.
+  changes.removed = changes.removed.filter((title) => title !== roleFoundationTitle);
   progress.changes = changes;
 }
 
