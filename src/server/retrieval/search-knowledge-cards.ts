@@ -1,4 +1,6 @@
 import type { RoleId } from '../../lib/role-id';
+import { publicFamily } from '../domain/interview-library';
+import { publicCards } from '../domain/public-bank';
 import type { KnowledgeCard } from '../content/knowledge-card';
 import { listCardRoleIds, loadKnowledgeCards } from '../content/load-knowledge-cards';
 import { loadRoleConfig } from '../content/load-role-config';
@@ -109,17 +111,42 @@ export function searchKnowledgeCards(
   });
 }
 
+// An open job title may say little about the discipline of a specific lesson.
+// Admit a reserve only if the topic and exercise name the same concept, and
+// all such matches point to one family. A résumé, other tasks and feedback
+// must never resolve an ambiguous topic.
+function lessonFamily(roleName: string, query: string) {
+  const explicit = publicFamily(roleName, '');
+  if (explicit) return explicit;
+  const [title, exercise] = query.normalize('NFKC').toLowerCase().split('\n');
+  if (!title || !exercise) return;
+  const names = new Set(tokenize(title));
+  const task = new Set(tokenize(exercise));
+  const matches = publicCards.filter((card) =>
+    card.terms.some((value) => {
+      const term = value.normalize('NFKC').toLowerCase();
+      if (term.length < 2) return false;
+      if (/\p{Script=Han}/u.test(term)) return title.includes(term) && exercise.includes(term);
+      const tokens = tokenize(term);
+      return tokens.length > 0 && tokens.every((t) => names.has(t) && task.has(t));
+    }),
+  );
+  return new Set(matches.map((card) => card.family)).size === 1 ? matches[0]!.family : undefined;
+}
+
 // Score every eligible public passage with statistics from the same corpus.
 export async function findPublicLessonSources(
   projectRoleId: RoleId,
   query: string,
   tagged: readonly RetrievalHit[],
+  lesson?: { roleName: string; criteria: readonly string[]; lockedCardId?: string },
 ) {
   const sourceRoleIds = await listCardRoleIds();
   const libraries = await Promise.all(
     sourceRoleIds.map(async (id) => loadKnowledgeCards(await loadRoleConfig(id))),
   );
-  const ranked = rankPassages(libraries.flat(), query);
+  const corpus = libraries.flat();
+  const ranked = rankPassages(corpus, query);
   const limit = 10;
   let hits = ranked.slice(0, limit);
   if (tagged.length) {
@@ -130,13 +157,66 @@ export async function findPublicLessonSources(
     const eligible = new Set([...tagged, ...peers].map((h) => h.passageId));
     hits = ranked.filter((h) => eligible.has(h.passageId));
   }
+  // A long exercise can drown out a short secondary criterion. Preserve the
+  // original candidates and admit at most one additional top hit per criterion.
+  const included = new Set(hits.map((h) => h.passageId));
+  for (const criterion of lesson?.criteria ?? []) {
+    if (hits.length === limit + retrievalDefaults.limit) break;
+    const [best] = rankPassages(corpus, criterion, 1);
+    if (best && !included.has(best.passageId)) {
+      hits.push(best);
+      included.add(best.passageId);
+    }
+  }
+  // Freeze the role's curated explanations before the worker starts. The
+  // selector only receives matching excerpts after independent planning.
+  // Never use a newer edition of the lesson's already locked card.
+  const family = lesson && lessonFamily(lesson.roleName, query);
+  if (family) {
+    const reserve = publicCards.filter(
+      (card) => card.family === family && card.id !== lesson.lockedCardId,
+    );
+    // Bound job payloads as the bank grows. Candidate order stays deterministic.
+    const reserveLimit = 24;
+    if (reserve.length > reserveLimit) {
+      const words = new Set(tokenize(query));
+      const scores = new Map(
+        reserve.map((card) => [
+          card,
+          new Set(
+            tokenize([card.title, ...card.terms, card.knowledge, card.pitfall].join(' ')).filter(
+              (t) => words.has(t),
+            ),
+          ).size,
+        ]),
+      );
+      reserve.sort((a, b) => scores.get(b)! - scores.get(a)!);
+      reserve.length = reserveLimit;
+    }
+    if (reserve.length && !sourceRoleIds.includes('public_bank')) sourceRoleIds.push('public_bank');
+    for (const card of reserve) {
+      const cardId = 'card.public_bank.' + card.id.replace('.', '-');
+      hits.push({
+        cardId,
+        cardVersion: String(card.version),
+        passageId: cardId + '#p1',
+        title: card.title,
+        sourceTitle: card.sourceTitle,
+        sourceUrl: card.sourceUrl,
+        sourceVersion: card.sourceVersion,
+        text: card.knowledge + '\n' + card.pitfall,
+        pinned: true,
+        score: 1,
+      });
+    }
+  }
   return publicLessonSourcesSchema.parse({
     method: 'lesson-bm25-v2',
     roleId: projectRoleId,
     sourceRoleIds,
     query,
     skillIds: [],
-    limit,
+    limit: Math.max(limit, hits.length),
     hits,
   });
 }

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { targetLines } from '../../agents/tutor/audit-links';
 import type { lessonProgressSchema, planCheckpointSchema } from './index';
 
 export const counters = z.object({
@@ -26,7 +27,15 @@ export function lessonDiagnostics(
     widget: state.widget ? ('widget' in state.widget ? 'generated' : 'rejected') : 'none',
     parallel: !!state.detached,
     widgetMatches: state.widgetReview?.output.matches,
-    rounds: versions.map(({ audit, reason, local }, index) => {
+    rounds: versions.map(({ audit, reason, local, draft }, index) => {
+      const before = versions[index - 1]?.draft.output;
+      const oldLines = before ? targetLines(before) : {};
+      const lines = targetLines(draft.output);
+      const matches = (field: string | undefined, quote: string, source: Record<string, string>) =>
+        Object.entries(source).filter(
+          ([key, line]) => key.split('/')[0] === field && line.includes(quote),
+        );
+
       const keys = (audit?.output.edits ?? []).map((e) => JSON.stringify([e.field, e.quote]));
       const previous = prior;
       prior = keys;
@@ -36,11 +45,36 @@ export function lessonDiagnostics(
         ...(audit && {
           missing: audit.output.checks.filter((c) => c.task === null).length,
           checks: (audit.output.reviews ?? []).map((r) => r.kind),
-          issues: audit.output.edits.map((e, i) => ({
-            field: e.field,
-            severity: e.severity ?? 'unclassified',
-            seen: previous.includes(keys[i]!),
+          moreIssues: audit.output.moreIssues ?? false,
+          rechecks: audit.output.rechecks?.map((r) => ({
+            prior: r.prior,
+            outcome: r.outcome,
+            edit: r.edit,
           })),
+          issues: audit.output.edits.map((e, i) => {
+            const repeated = audit.output.rechecks?.some((r) => r.edit === i + 1);
+            const current = matches(e.field, e.quote, lines);
+            const priorMatches = matches(e.field, e.quote, oldLines);
+            // A newly written sentence is not necessarily a new semantic error.
+            const source = !before
+              ? 'initial'
+              : repeated
+                ? 'unresolved'
+                : current.length !== 1
+                  ? 'unknown'
+                  : priorMatches.some(([, line]) => line === current[0]![1])
+                    ? 'unchanged'
+                    : local && !priorMatches.length
+                      ? 'changed'
+                      : 'unknown';
+            return {
+              source,
+              linked: e.related?.length ?? 0,
+              field: e.field,
+              severity: e.severity ?? 'unclassified',
+              seen: previous.includes(keys[i]!),
+            };
+          }),
           noLongerQuoted: previous.flatMap((k, i) => (keys.includes(k) ? [] : [i + 1])),
         }),
       };

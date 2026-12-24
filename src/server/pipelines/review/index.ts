@@ -9,6 +9,7 @@ import type { generateStructured } from '../../ai';
 import type { CallContext } from '../../ai/call-record';
 import { ModelCallError } from '../../ai/types';
 import { generationParams } from '../../ai/config';
+import type { ReviewScopeMode } from '../interview-review-scope';
 import type { KnowledgeCard } from '../../content/knowledge-card';
 import type { RoleConfig } from '../../content/role-config';
 import type { PublicCard } from '../../domain/public-card';
@@ -28,10 +29,21 @@ export async function runReview(
   ctx: CallContext,
   signal?: AbortSignal,
   generate?: typeof generateStructured,
-  options?: { checkMaterialEvidence: boolean; pinnedCard?: PublicCard; progress?: ReviewProgress },
+  options?: {
+    reviewScopeMode?: ReviewScopeMode;
+    checkMaterialEvidence: boolean;
+    pinnedCard?: PublicCard;
+    progress?: ReviewProgress;
+  },
 ) {
   signal?.throwIfAborted();
-  const context = prepareReview(input, role, cards, options?.pinnedCard);
+  const context = prepareReview(
+    input,
+    role,
+    cards,
+    options?.pinnedCard,
+    options?.checkMaterialEvidence ? options.reviewScopeMode : undefined,
+  );
   const { source, materials, retrieval } = context;
   if (!context.hasAnswer)
     return {
@@ -95,7 +107,36 @@ export async function runReview(
     ),
   );
   signal?.throwIfAborted();
+  // The verifier may accept more than one proposed criterion, or switch one in a
+  // replacement. Enforce the single question-grounded choice before any citation
+  // recovery; this also applies when replaying a saved verification.
+  const target = 'selectedTarget' in verification ? verification.selectedTarget : null;
+  const selectedId =
+    target &&
+    materials.criteria.some((c) => c.criterionId === target.criterionId) &&
+    /[\p{L}\p{N}]/u.test(target.questionQuote) &&
+    context.qa.questionUtteranceIds.filter((id) => {
+      const line = context.utterances.get(id);
+      return line?.speakerRole === 'interviewer' && line.text.includes(target.questionQuote);
+    }).length === 1
+      ? target.criterionId
+      : null;
   const decisions = new Map(verification.decisions.map((d) => [d.draftId, d]));
+  if (materials.reviewScopeMode === 'match_question') {
+    for (const entry of draft) {
+      const d = decisions.get(entry.draftId)!;
+      if (d.verdict !== 'keep' && d.verdict !== 'revise') continue;
+      if (
+        entry.proposal.criterionId !== selectedId ||
+        (d.verdict === 'revise' && d.replacement.criterionId !== selectedId)
+      )
+        decisions.set(entry.draftId, {
+          draftId: entry.draftId,
+          verdict: 'withdraw',
+          reason: '无法确认这项评价是本轮明确问到的内容，不计入练习结果。',
+        });
+    }
+  }
   // Recheck only a failed literal citation, never retry a substantive rejection.
   // Do not send documents, candidate answers or the earlier (possibly false) quote.
   const claims = material
@@ -137,6 +178,9 @@ export async function runReview(
   const exactSet =
     citations.length === claims.length &&
     claims.every((c) => citations.filter((q) => q.draftId === c.draftId).length === 1);
+  // The verifier may revise identical proposals in different ways. Retain all draft IDs
+  // and verdicts for audit, then suppress only exact duplicate accepted outcomes.
+  const acceptedKeys = new Set<string>();
   const verified = draft.map((original) => {
     const decision = decisions.get(original.draftId)!;
     const checked =
@@ -176,26 +220,36 @@ export async function runReview(
     if (materialProblem) validationErrors.push('invalid_material_evidence');
     if (missingReplay) validationErrors.push('missing_independent_replay');
     if (quantityProblem) validationErrors.push(quantityProblem);
-    const finding = accepted && !validationErrors.length ? checked.finding : null;
-    const verdict = accepted && !finding ? 'insufficient_evidence' : decision.verdict;
+    const candidate = accepted && !validationErrors.length ? checked.finding : null;
+    const key = reviewOptions.product && candidate ? JSON.stringify(candidate) : undefined;
+    const duplicate = key !== undefined && acceptedKeys.has(key);
+    if (key) acceptedKeys.add(key);
+    const finding = duplicate ? null : candidate;
+    const verdict = duplicate
+      ? ('withdraw' as const)
+      : accepted && !finding
+        ? ('insufficient_evidence' as const)
+        : decision.verdict;
     const type = reviewAction(verdict, finding?.issueType ?? null);
     return {
       draftId: original.draftId,
       decision: restored ? { ...decision, ...restored } : decision,
       verdict,
-      reason: overclaim
-        ? '系统无法确认推导步骤来自你的回答，本条不计入练习结果。'
-        : materialProblem
-          ? evidenceCheck?.relation === 'undetermined'
-            ? '题面材料不足以判断这一点，本条不计入练习结果。'
-            : '系统未能核对这条评价引用的材料，本条不计入练习结果。'
-          : quantityProblem
-            ? '这条反馈的数量关系没有通过复算，请对照本题条件和回答核实。'
-            : missingReplay
-              ? '缺少反例的独立复算，无法确认这条判断。'
-              : accepted && !finding
-                ? '引用校验未通过，无法确认这条判断。'
-                : decision.reason,
+      reason: duplicate
+        ? '相同依据和结论已在本题保留，不重复计入。'
+        : overclaim
+          ? '系统无法确认推导步骤来自你的回答，本条不计入练习结果。'
+          : materialProblem
+            ? evidenceCheck?.relation === 'undetermined'
+              ? '题面材料不足以判断这一点，本条不计入练习结果。'
+              : '系统未能核对这条评价引用的材料，本条不计入练习结果。'
+            : quantityProblem
+              ? '这条反馈的数量关系没有通过复算，请对照本题条件和回答核实。'
+              : missingReplay
+                ? '缺少反例的独立复算，无法确认这条判断。'
+                : accepted && !finding
+                  ? '引用校验未通过，无法确认这条判断。'
+                  : decision.reason,
       finding,
       validationErrors,
       nextAction: type && finding ? { type, instruction: finding.suggestion! } : null,

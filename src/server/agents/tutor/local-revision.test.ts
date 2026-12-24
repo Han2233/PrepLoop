@@ -206,3 +206,53 @@ it('widens the revision when another required teaching surface has no anchored c
   );
   expect((await all.result)?.output.steps[0]?.narration).toContain('还要核实');
 });
+
+it('does not silently drop a required edit when a linked surface precedes the verb', async () => {
+  for (const instruction of [
+    '口播 step-1.narration/2 与图注同步。',
+    '同步修改口播 step-1.narration/2 和图注。',
+    '口播第1句和第2句一并修正。',
+  ]) {
+    const { result, recordCall } = attempt(
+      [{ ...edit('选择所有老用户。', 'step-1.body'), instruction }],
+      ['抽取同批用户。'],
+    );
+    expect(await result).toBeUndefined();
+    expect(recordCall).not.toHaveBeenCalled();
+  }
+});
+
+it('binds each requested sentence and diagram label, and rejects a partial replacement set', async () => {
+  const issue = {
+    ...edit('选择所有老用户。', 'step-1.body'),
+    related: ['step-1.narration/1', 'step-1.narration/2', 'step-1.diagram/2', 'step-1.caption/1'],
+  };
+  const updates = [
+    '抽取同批用户。',
+    '首屏点击率上涨。',
+    '还要对照分组条件。',
+    '待核实',
+    '两组要按相同规则选人。',
+  ];
+  const changed = await attempt([issue], updates).result;
+  expect(changed?.output.steps[0]).toMatchObject({
+    narration: '首屏点击率上涨。还要对照分组条件。',
+    diagram: { caption: updates[4], nodes: [{ id: 'sample' }, { label: updates[3] }] },
+  });
+  expect(await attempt([issue], updates.slice(1)).result).toBeUndefined();
+  for (const line of ['step-1.narration/3', 'step-1.diagram/4', '__proto__', 'step-0.body/1']) {
+    const { result, recordCall } = attempt([{ ...issue, related: [line] }], updates);
+    expect(await result).toBeUndefined();
+    expect(recordCall).not.toHaveBeenCalled();
+  }
+});
+
+it('checks legacy sentence numbers even when an edit already covers the same field', async () => {
+  const issue = {
+    ...edit('可以归功于新排序。', 'step-1.narration'),
+    instruction: '核实 step-1.narration/1 的说法，同步改好。',
+  };
+  const { recordCall, result } = attempt([issue], ['不确定。']);
+  expect(await result).toBeUndefined();
+  expect(recordCall).not.toHaveBeenCalled();
+});

@@ -308,7 +308,15 @@ databaseTest(
         task: null,
         evidence: '没有实际要求交出结果。',
       })),
-      edits: [{ quote: draft.title, instruction: '补上一道要求学员交付成果的题。' }],
+      moreIssues: false,
+      edits: [
+        {
+          verify: '检验是否要求作答。',
+          related: [],
+          quote: draft.title,
+          instruction: '补上一道要求学员交付成果的题。',
+        },
+      ],
     };
     await db
       .update(jobs)
@@ -316,7 +324,14 @@ databaseTest(
       .where(eq(jobs.id, id));
     await run(
       new FakeLLM({
-        'lesson.audit': Array.from({ length: 3 }, () => ({ content: JSON.stringify(rejecting) })),
+        'lesson.audit': Array.from({ length: 3 }, (_, i) => ({
+          content: JSON.stringify({
+            ...rejecting,
+            rechecks: i
+              ? [{ prior: 1, outcome: 'open', line: null, edit: 1, reason: '仍未达到要求。' }]
+              : [],
+          }),
+        })),
         'lesson.revise': [1, 2].map((n) => ({
           content: JSON.stringify({
             ...draft,
@@ -494,7 +509,15 @@ databaseTest(
         task,
         evidence: '第一步用写库和删缓存的先后说明。',
       })),
-      edits: [{ quote: draftTitle, instruction: '补充删除缓存前已读到旧值的读请求。' }],
+      moreIssues: false,
+      edits: [
+        {
+          verify: '核对读请求。',
+          related: [],
+          quote: draftTitle,
+          instruction: '补充删除缓存前已读到旧值的读请求。',
+        },
+      ],
     });
 
     // Covering all criteria alone must not make an old, unresolved finding publishable.

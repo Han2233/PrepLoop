@@ -32,12 +32,20 @@ export function criteriaCovered(audit: { checks: readonly CriterionCheck[] }) {
  */
 export function publishableDraftIndex(
   audits: readonly (
-    { checks: readonly CriterionCheck[]; edits?: readonly { severity?: string }[] } | undefined
+    | {
+        checks: readonly CriterionCheck[];
+        moreIssues?: boolean;
+        rechecks?: readonly { outcome: string }[];
+        edits?: readonly { severity?: string }[];
+      }
+    | undefined
   )[],
 ) {
   return audits.findLastIndex(
     (audit) =>
       audit !== undefined &&
+      !audit.moreIssues &&
+      !audit.rechecks?.some((r) => r.outcome === 'open' || r.outcome === 'uncertain') &&
       criteriaCovered(audit) &&
       !audit.edits?.some((edit) => edit.severity !== 'polish'),
   );

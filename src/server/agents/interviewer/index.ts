@@ -96,6 +96,9 @@ export async function askMainQuestion(
     materials.session && materials.practice
       ? { ...materials, practice: { ...materials.practice, recentQuestions: undefined } }
       : materials;
+  const targetCriterionIds = materials.session
+    ? materials.criteria.slice(0, 1).map((c) => c.criterionId)
+    : [];
   const result = await generate({
     purpose: 'interview.question',
     prompt: materials.personalAngles?.length
@@ -125,7 +128,7 @@ export async function askMainQuestion(
           : { question: '围绕本轮考点向候选人提出的一个完整问题。' }),
       basis: null,
       questionTemplateId: null,
-      targetCriterionIds: [],
+      targetCriterionIds,
     },
     offlineOutput: () => {
       const template = materials.templates.find(
@@ -152,7 +155,7 @@ export async function askMainQuestion(
           material: materials.practice.routeExercise,
           basis: null,
           questionTemplateId: null,
-          targetCriterionIds: [],
+          targetCriterionIds,
         };
       }
       if (materials.materialOpportunity && session && session.round !== 'hr' && subject) {
@@ -164,7 +167,7 @@ export async function askMainQuestion(
             '\n预期　完成后能看到结果。\n实际　只有操作记录，没有结果数据。',
           questionTemplateId: null,
           basis: null,
-          targetCriterionIds: [],
+          targetCriterionIds,
         };
         if (mainQuestionSchema(materials).safeParse(sample).success) return sample;
       }
@@ -210,7 +213,7 @@ export async function askMainQuestion(
         question: template?.prompt ?? fresh ?? '这个考点最容易忽略的一个条件是什么？',
         questionTemplateId: template?.questionTemplateId ?? null,
         basis: null,
-        targetCriterionIds: [],
+        targetCriterionIds,
       };
     },
     messages: [{ role: 'user', content: JSON.stringify(context) }],

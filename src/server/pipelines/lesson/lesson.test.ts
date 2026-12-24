@@ -807,7 +807,7 @@ it('keeps optional editorial notes but fails closed on unclassified findings and
   ];
   const commented = {
     ...full.audit.output,
-    edits: edits.map((e) => ({ ...e, severity: 'polish' })),
+    edits: edits.map((e) => ({ ...e, severity: 'polish', related: [], verify: '确认措辞。' })),
   };
   const missing = {
     ...commented,
@@ -833,7 +833,12 @@ it('keeps optional editorial notes but fails closed on unclassified findings and
   expect(result.revisions).toHaveLength(0);
   expect(result.content.reviewNotes).toEqual([{ stepId: 'step-2', ...edits[0] }, edits[1]]);
   expect(lessonSchema.parse(result.content)).toEqual(result.content);
-  await expect(run({ ...commented, edits })).rejects.toBeInstanceOf(LessonQualityError);
+  await expect(
+    run({
+      ...commented,
+      edits: edits.map((e) => ({ ...e, related: [], verify: '复核教学说明。' })),
+    }),
+  ).rejects.toBeInstanceOf(LessonQualityError);
   await expect(run(missing)).rejects.toBeInstanceOf(LessonQualityError);
 });
 
@@ -860,7 +865,14 @@ it('withholds an optional question that remaining audit comments dispute', async
   const draft = { ...plain.initial.output, practice: [q] };
   const audit = {
     ...plain.audit.output,
-    edits: [{ quote: q.answer, instruction: '参考答案缺少写入成功的前提。' }],
+    edits: [
+      {
+        related: [],
+        verify: '查询写入是否成功。',
+        quote: q.answer,
+        instruction: '参考答案缺少写入成功的前提。',
+      },
+    ],
   };
   const transport = new FakeLLM({
     'lesson.plan': [{ content: JSON.stringify(plan) }],

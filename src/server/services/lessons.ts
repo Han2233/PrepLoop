@@ -342,6 +342,11 @@ export async function resolveLesson(
       role.roleId,
       input.retrieval.query,
       input.retrieval.skillIds.length ? input.retrieval.hits : [],
+      {
+        roleName: role.name,
+        criteria: input.materials.criteria,
+        lockedCardId: teaching?.reference?.id,
+      },
     );
     // The tutor establishes the judgment before seeing any candidate passages.
     if (publicCandidates) input = prepareLesson(role, [], origin.skillId, origin.feedback, route)!;
@@ -414,7 +419,7 @@ export async function resolveLesson(
                       generationParams('lesson.opening', 'json_object'),
                       generationParams('lesson.audit_opening', 'json_object'),
                       lessonOpeningPrompt.version,
-                      'revision-scope-v2',
+                      'revision-scope-v3',
                       lessonPatchPrompt.version,
                       generationParams('lesson.patch', 'json_object'),
                       widgetReviewPrompt.version,

@@ -145,7 +145,12 @@ it('drops a widget the reviewer objects to without revising the teaching text', 
   const audit = {
     ...plain.audit.output,
     edits: [
-      { quote: '分批处理 24 项工作', instruction: '组件标题与本步的判断无关，换成静态说明。' },
+      {
+        related: [],
+        verify: '核对演示主题。',
+        quote: '分批处理 24 项工作',
+        instruction: '组件标题与本步的判断无关，换成静态说明。',
+      },
     ],
   };
   const { outcome, purposes } = await run({
@@ -189,14 +194,32 @@ it('ignores widget requests unless the lesson plan selected a widget', async () 
 it('leaves the widget out when a revision moves its plan to another step', async () => {
   const { plain, run } = await setup();
   const [first, second] = plain.initial.output.steps;
-  const edit = { quote: first!.title, instruction: '删去另讲的分支，只保留本题的判断。' };
+  const edit = {
+    related: [],
+    verify: '核对分支与当前主题是否相符。',
+    quote: first!.title,
+    instruction: '删去另讲的分支，只保留本题的判断。',
+  };
   const plan = { type: 'simulation', goal: '调整每批数量，看需要的批数怎样变化。' };
   const revise = (steps: unknown[]) => ({
     content: JSON.stringify({ ...plain.initial.output, steps }),
   });
   const audits = [
     { content: JSON.stringify({ ...plain.audit.output, edits: [edit] }) },
-    { content: JSON.stringify(plain.audit.output) },
+    {
+      content: JSON.stringify({
+        ...plain.audit.output,
+        rechecks: [
+          {
+            prior: 1,
+            outcome: 'resolved',
+            line: 'step-1.body/1',
+            edit: null,
+            reason: '已按本题范围核实。',
+          },
+        ],
+      }),
+    },
   ];
   const draft = (steps: unknown[]) => ({
     'lesson.generate': [

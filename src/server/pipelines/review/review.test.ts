@@ -858,3 +858,135 @@ it('discards stale product stages for a different input, source, rubric, model o
   expect(calls).toHaveBeenCalledTimes(2);
   expect(previous).toBe(original);
 });
+
+it('consolidates exact citations and suppresses duplicate actions only after separate verdicts', async () => {
+  const other = { ...proposal, claim: '另一条独立的判断。' };
+  const repeated = {
+    ...proposal,
+    evidence: [...proposal.evidence, ...proposal.evidence],
+    passageIds: [passageId, passageId],
+  };
+  const fake = new FakeLLM({
+    'review.generate': [{ content: JSON.stringify({ findings: [repeated, proposal, other] }) }],
+    'review.verify': [
+      {
+        content: JSON.stringify({
+          decisions: [keep, { ...keep, draftId: 2 }, { ...keep, draftId: 3 }],
+        }),
+      },
+    ],
+  });
+  const result = await runReview(
+    input,
+    role,
+    cards,
+    { evalRunId: 'unit', recordCall: vi.fn() },
+    undefined,
+    createModelAdapter(fake, 'fake').generateStructured,
+    { checkMaterialEvidence: true },
+  );
+  expect(result.draft.map(({ proposal }) => proposal)).toEqual([proposal, proposal, other]);
+  expect(result.verified.map(({ verdict }) => verdict)).toEqual(['keep', 'withdraw', 'keep']);
+  expect(result.verified[1]).toMatchObject({
+    decision: { verdict: 'keep' },
+    finding: null,
+    nextAction: null,
+  });
+  expect(result.findings.map((f) => f.claim)).toEqual([proposal.claim, other.claim]);
+  const baseline = await exercise([repeated, proposal], [keep, { ...keep, draftId: 2 }]).result;
+  expect(baseline.draft.map(({ proposal }) => proposal)).toEqual([repeated, proposal]);
+});
+
+it.each([
+  null,
+  { criterionId: proposal.criterionId, questionQuote: '未出现的要求' },
+  { criterionId: proposal.criterionId, questionQuote: '？' },
+  { criterionId: 'unrelated', questionQuote: question },
+])(
+  'does not score a historical question with an ungrounded selected target %j',
+  async (selectedTarget) => {
+    const fake = new FakeLLM({
+      'review.generate': [
+        { content: JSON.stringify({ findings: [{ ...proposal, questionQuote: question }] }) },
+      ],
+      'review.verify': [{ content: JSON.stringify({ selectedTarget, decisions: [keep] }) }],
+    });
+    const calls = vi.spyOn(fake, 'complete');
+    const result = await runReview(
+      input,
+      role,
+      cards,
+      { evalRunId: 'unit', recordCall: vi.fn() },
+      undefined,
+      createModelAdapter(fake, 'fake').generateStructured,
+      { checkMaterialEvidence: true, reviewScopeMode: 'match_question' },
+    );
+    expect(calls).toHaveBeenCalledTimes(2);
+    expect(result.verified[0]).toMatchObject({
+      verdict: 'withdraw',
+      finding: null,
+      nextAction: null,
+    });
+  },
+);
+
+it('does not let a material verdict switch the selected target, including on checkpoint recovery', async () => {
+  const alternate = role.criteria.find(
+    (c) => c.skillId === skillId && c.criterionId !== proposal.criterionId && !c.deprecated,
+  )!;
+  const matched = { ...proposal, questionQuote: question };
+  const selectedTarget = { criterionId: proposal.criterionId, questionQuote: question };
+  const fake = new FakeLLM({
+    'review.generate': [{ content: JSON.stringify({ findings: [matched] }) }],
+    'review.verify': [
+      { content: JSON.stringify({ observable: [], unknown: null }) },
+      {
+        content: JSON.stringify({
+          selectedTarget,
+          decisions: [
+            {
+              ...keep,
+              verdict: 'revise',
+              replacement: { ...matched, criterionId: alternate.criterionId },
+              evidenceCheck: { relation: 'candidate_only' },
+            },
+          ],
+        }),
+      },
+    ],
+  });
+  let previous: unknown;
+  const calls = vi.spyOn(fake, 'complete');
+  const run = () =>
+    runReview(
+      { ...input, questionMaterial: '两个账号。' },
+      role,
+      cards,
+      { evalRunId: 'unit', recordCall: vi.fn() },
+      undefined,
+      createModelAdapter(fake, 'fake').generateStructured,
+      {
+        checkMaterialEvidence: true,
+        reviewScopeMode: 'match_question',
+        progress: {
+          provider: 'fake',
+          model: 'fake',
+          ownerId: 'o',
+          reviewId: 'r',
+          previous,
+          save: async (value) => {
+            previous = value;
+          },
+        },
+      },
+    );
+  for (let i = 0; i < 2; i++) {
+    const result = await run();
+    expect(result.verified[0]).toMatchObject({
+      verdict: 'withdraw',
+      finding: null,
+      nextAction: null,
+    });
+  }
+  expect(calls).toHaveBeenCalledTimes(3);
+});

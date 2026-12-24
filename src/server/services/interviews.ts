@@ -69,6 +69,7 @@ export async function persistTransition(
         ctx,
         { projectId: row.projectId, interviewId: row.id, revisionId },
         state.rubricVersion,
+        state,
       );
     if (hasAnswers && row.source === 'mock' && !state.materialInterview)
       await schedulePracticeGrowth(ctx, row.projectId, state);

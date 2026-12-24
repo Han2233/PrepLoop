@@ -167,3 +167,65 @@ it('allows lesson citations from each searched library and keeps review snapshot
       .success,
   ).toBe(false);
 });
+
+it('pins eligible public teaching excerpts for targeted supplement without exposing scenarios or private material', async () => {
+  const query = '确认曝光主体';
+  const pool = await findPublicLessonSources('open', query, [], {
+    roleName: '产品经理',
+    criteria: ['说明指标定义'],
+  });
+  expect(pool?.hits.filter((h) => h.pinned).length).toBeGreaterThan(0);
+  expect(
+    pool?.hits
+      .filter((h) => h.pinned)
+      .every((h) => h.cardId.startsWith('card.public_bank.product-')),
+  ).toBe(true);
+  expect(pool?.hits.every((h) => !('scenario' in h))).toBe(true);
+  const first = pool!.hits.find((h) => h.pinned)!;
+  const lockedCardId = first.cardId.slice('card.public_bank.'.length).replace('-', '.');
+  const otherEdition = await findPublicLessonSources('open', query, [], {
+    roleName: '产品经理',
+    criteria: ['说明指标定义'],
+    lockedCardId,
+  });
+  expect(otherEdition?.hits.some((h) => h.cardId === first.cardId)).toBe(false);
+  expect(lessonRetrievalSnapshotSchema.safeParse(pool).success).toBe(true);
+  const other = await findPublicLessonSources('open', query, [], {
+    roleName: '未分类方向',
+    criteria: ['说明指标定义'],
+  });
+  expect(other?.hits.some((h) => h.pinned)).toBe(false);
+});
+
+it('can use unambiguous course vocabulary for an unclassified title without drifting to other families', async () => {
+  const scope = { roleName: '未分类方向', criteria: ['说明口径'] };
+  const topic = '渠道归因窗口';
+  const direct = await findPublicLessonSources('open', topic + '\n怎样设置归因窗口？', [], scope);
+  expect(
+    direct?.hits.some((h) => h.pinned && h.cardId.startsWith('card.public_bank.operations-')),
+  ).toBe(true);
+  const incidental = await findPublicLessonSources('open', topic + '\n独立检验的条件', [], scope);
+  expect(incidental?.hits.some((h) => h.pinned)).toBe(false);
+  const ambiguous = await findPublicLessonSources(
+    'open',
+    topic + '和事件循环\n归因窗口与事件循环各是指什么？',
+    [],
+    scope,
+  );
+  expect(ambiguous?.hits.some((h) => h.pinned)).toBe(false);
+});
+
+it('supplements a missing criterion once and preserves the whole-query candidates', async () => {
+  const query = '一个未匹配的课程标题';
+  const criterion = '重复读隔离级别和快照';
+  const direct = await findPublicLessonSources('open', query, []);
+  const targeted = await findPublicLessonSources('open', criterion, []);
+  const supplement = await findPublicLessonSources('open', query, [], {
+    roleName: '未分类方向',
+    criteria: [criterion, criterion],
+  });
+  const top = targeted!.hits[0]!.passageId;
+  expect(direct!.hits.some((h) => h.passageId === top)).toBe(false);
+  expect(supplement!.hits.slice(0, direct!.hits.length)).toEqual(direct!.hits);
+  expect(supplement!.hits.filter((h) => h.passageId === top)).toHaveLength(1);
+});

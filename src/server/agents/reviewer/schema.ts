@@ -94,7 +94,14 @@ export const evidenceVerificationSchema = verificationSchema.extend({
   ),
 });
 
+const selectedTarget = z.strictObject({ criterionId: text, questionQuote: quote }).nullable();
+export const scopedVerificationSchema = verificationSchema.extend({ selectedTarget });
+export const scopedEvidenceVerificationSchema = evidenceVerificationSchema.extend({
+  selectedTarget,
+});
+
 export interface ReviewerMaterials {
+  reviewScopeMode?: 'match_question' | 'open';
   roleName: string;
   followUpIndex: number;
   documents: { resume: string | null; jobDescription: string | null };

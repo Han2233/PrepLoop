@@ -1,3 +1,4 @@
+import type { ReviewScopeMode } from '../interview-review-scope';
 import type { KnowledgeCard } from '../../content/knowledge-card';
 import type { RoleConfig } from '../../content/role-config';
 import type { PublicCard } from '../../domain/public-card';
@@ -12,6 +13,7 @@ export function prepareReview(
   role: RoleConfig,
   cards: readonly KnowledgeCard[],
   pinnedCard?: PublicCard,
+  reviewScopeMode?: ReviewScopeMode,
 ) {
   const shared = prepareReviewInput(input, role);
   const { qa, utterances, candidates } = shared;
@@ -46,6 +48,7 @@ export function prepareReview(
       : searched;
   const materials = {
     ...shared.materials,
+    ...(reviewScopeMode && { reviewScopeMode }),
     criteria: role.criteria
       .filter((c) => !c.deprecated && (!scopedSkills.length || scopedSkills.includes(c.skillId)))
       .map(({ criterionId, skillId, description }) => ({ criterionId, skillId, description })),

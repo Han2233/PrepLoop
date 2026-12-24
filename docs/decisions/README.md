@@ -64,3 +64,4 @@
 | [0042](0042-interview-depth-and-verification.md) | 候补主问、岗位基础、题库维护和分步核验 | 已实施，待真人体验 |
 | [0043](0043-ai-reliability.md) | 短课超时与续写、答疑上下文、复盘过程归因和测评 | 已实施，待真人体验 |
 | [0044](0044-lesson-audits-and-review-recovery.md) | 短课审稿范围与长复盘按题续跑 | 已实施，待跨岗位盲看与真人验收 |
+| [0045](0045-lesson-checks-and-review-scope.md) | 短课逐项复核、面试评价范围与复盘调度 | 已实施，待人工复核 |

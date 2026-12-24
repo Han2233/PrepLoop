@@ -5,6 +5,12 @@ const covered = { checks: [{ task: 'step-1' }, { task: 'step-2' }] };
 const missing = { checks: [{ task: 'step-1' }, { task: null }] };
 
 describe('publishableDraftIndex', () => {
+  it('never publishes an incomplete review or an unresolved prior issue', () => {
+    expect(publishableDraftIndex([{ ...covered, moreIssues: true }])).toBe(-1);
+    for (const outcome of ['open', 'uncertain']) {
+      expect(publishableDraftIndex([{ ...covered, rechecks: [{ outcome }], edits: [] }])).toBe(-1);
+    }
+  });
   it('requires every criterion to be located', () => {
     expect(criteriaCovered(covered)).toBe(true);
     expect(criteriaCovered(missing)).toBe(false);

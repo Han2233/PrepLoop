@@ -17,7 +17,11 @@ import {
 import { materialOpportunity } from '../domain/interview-material';
 import { JobFailure } from '../jobs/types';
 import type { JobHandler } from '../jobs/worker';
-import { interviewMainCriteria, runInterviewStep } from '../pipelines/interview-step';
+import {
+  alternateQuestionCriteria,
+  interviewMainCriteria,
+  runInterviewStep,
+} from '../pipelines/interview-step';
 import type { ServiceContext } from './context';
 import { enqueueJob } from './jobs';
 import { materialCandidates } from './personal-materials';
@@ -129,6 +133,7 @@ export function createPreviewHandler(generate?: typeof generateStructured): JobH
       basis,
       questionTemplateId,
       targetCriterionIds,
+      openQuestion,
       materialCheck,
     } = next.turns.at(-1)!;
     if (basis || (material && !materialCheck?.usable)) return unused;
@@ -160,6 +165,7 @@ export function createPreviewHandler(generate?: typeof generateStructured): JobH
         basis,
         questionTemplateId,
         targetCriterionIds,
+        ...(openQuestion && { openQuestion }),
       },
     });
     return { status: 'succeeded', step: 'ready', state: saved };
@@ -261,8 +267,15 @@ export async function tryPreparedQuestion(
     observe?.('exchange_changed');
     return;
   }
-  const criteria = interviewMainCriteria(role, state);
-  if (draft.targetCriterionIds.some((id) => !criteria.some((c) => c.criterionId === id))) {
+  const criteria = [
+    ...interviewMainCriteria(role, state),
+    ...alternateQuestionCriteria(role, state),
+  ];
+  if (
+    (draft.openQuestion && draft.targetCriterionIds.length) ||
+    (criteria.length && !draft.openQuestion && draft.targetCriterionIds.length !== 1) ||
+    draft.targetCriterionIds.some((id) => !criteria.some((c) => c.criterionId === id))
+  ) {
     observe?.('criterion');
     return;
   }

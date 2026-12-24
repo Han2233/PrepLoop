@@ -30,10 +30,19 @@ export function validateFinding(context: ReviewContext, proposal: ReviewProposal
       })
     : [];
   if (
-    (qa.followUpIndex > 0 || proposal.demonstration || questionQuote !== undefined) &&
+    (materials.reviewScopeMode === 'match_question' ||
+      qa.followUpIndex > 0 ||
+      proposal.demonstration ||
+      questionQuote !== undefined) &&
     questionSources.length !== 1
   )
     errors.push('question_quote_not_in_target');
+  if (
+    materials.reviewScopeMode === 'open' &&
+    proposal.issueType !== null &&
+    proposal.issueType !== 'unclear_expression'
+  )
+    errors.push('unscored_question');
   const criterion = materials.criteria.find((c) => c.criterionId === proposal.criterionId);
   if (!criterion) errors.push('criterion_not_in_rubric_scope');
   else if (criterion.skillId !== proposal.skillId) errors.push('criterion_skill_mismatch');

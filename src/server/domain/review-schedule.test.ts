@@ -33,3 +33,35 @@ test('show a verified correction before missing context and praise', () => {
   );
   expect(previewPriority('insufficient_context')).toBeLessThan(previewPriority(null));
 });
+
+test('estimates work by historical median without pushing every material item first', () => {
+  const keys = [50, 70, 25, 30, 80, 0, 200];
+  const plan = (samples: number[]) =>
+    scheduleReview(keys, 1, (n) => n, {
+      schedule: 'history',
+      hasMaterial: (n) => n === 25 || n === 200,
+      history: [
+        ...samples.map((durationMs) => ({ material: true, size: 25, durationMs })),
+        ...[90, 85, 88].map((durationMs) => ({ material: false, size: 30, durationMs })),
+      ],
+    }).items;
+  expect(plan([])).toEqual([50, 70, 200, 80, 30, 25, 0]);
+  expect(plan([1, 1_000])).toEqual(plan([]));
+  expect(plan([1, 1, 1_000])).toEqual(plan([]));
+  expect(plan([600, 650, 605])).toEqual([50, 70, 200, 25, 80, 30, 0]);
+});
+
+test('extra review work requires explicit idle capacity, never on retry', () => {
+  const items = Array.from({ length: 16 }, (_, i) => i + 1);
+  const width = (attempt: number, spareSlots?: number) =>
+    scheduleReview(items, attempt, (n) => n, {
+      schedule: 'spare',
+      spareSlots,
+      hasMaterial: () => false,
+    }).concurrency;
+  expect(width(1)).toBe(4);
+  expect(width(1, 20)).toBe(6);
+  expect(width(1, -1)).toBe(4);
+  expect(width(2, 1)).toBe(2);
+  expect(width(3, 2)).toBe(1);
+});

@@ -1317,6 +1317,102 @@ databaseTest(
     expect(await latestReportId(ctx, source.projectId, source.interviewId)).toBe(
       interrupted.state.reviewId,
     );
-    expect((await current()).state).not.toHaveProperty('reviewProgress');
+    const final = (await current()).state;
+    expect(final).not.toHaveProperty('reviewProgress');
+    expect(final.reviewTiming).toMatchObject({
+      schedule: 'length',
+      historySamples: 0,
+      items: expect.arrayContaining([
+        expect.objectContaining({
+          seq: first.seq,
+          resumed: ['boundary', 'draft'],
+          boundaryMs: 0,
+          draftMs: 0,
+          verificationMs: expect.any(Number),
+          writeMs: expect.any(Number),
+          waitMs: expect.any(Number),
+        }),
+      ]),
+      publishMs: expect.any(Number),
+    });
+    expect(JSON.stringify(final.reviewTiming)).not.toContain(unverified.claim);
+    expect(JSON.stringify(final.reviewTiming)).not.toContain('合成简历');
+  },
+);
+
+databaseTest(
+  'keeps an explicitly open exchange evidence-based and out of skill scores through retake',
+  async ({ db }) => {
+    const { ctx, source, first, follow } = await archive(db);
+    const { projectId, interviewId } = source;
+    const { state } = (await readInterview(ctx, projectId, interviewId))!;
+    Object.assign(state.turns[0]!, { openQuestion: true, targetCriterionIds: [], reviewScope: [] });
+    state.turns[1]!.reviewScope = [];
+    await db.update(interviews).set({ state }).where(eq(interviews.id, interviewId));
+    const expression = 'backend.interview.response';
+    const proposal = {
+      skillId: expression,
+      criterionId: expression + '.expression',
+      issueType: 'unclear_expression',
+      claim: '输入的含义还可以说得更清楚。',
+      suggestion: '用一句话交代输入是什么。',
+      evidence: [{ utteranceId: first.answerUtteranceIds[0], quote: '我会先核对输入。' }],
+      passageIds: [],
+    };
+    const fake = createModelAdapter(
+      new FakeLLM({
+        'review.generate': [{ content: JSON.stringify({ findings: [proposal] }) }],
+        'review.verify': [
+          {
+            content: JSON.stringify({
+              decisions: [{ draftId: 1, verdict: 'keep', reason: '有原话支持。' }],
+            }),
+          },
+        ],
+      }),
+      'fake',
+    ).generateStructured;
+    const otherwise = createModelAdapter(new FakeLLM(), 'fake').generateStructured;
+    const inputs: unknown[] = [];
+    const handlers = registerJobHandlers([
+      [
+        reviewJobType,
+        createReviewHandler((req) => {
+          const payload = JSON.parse(req.messages[0]!.content);
+          const materials = payload.materials ?? payload;
+          if (req.purpose === 'review.generate') inputs.push(materials);
+          return materials.questionUtteranceIds?.[0] === first.questionUtteranceIds[0]
+            ? fake(req)
+            : otherwise(req);
+        }),
+      ],
+    ]);
+    await runNextJob(db, 'open', handlers);
+    for (const item of [first, follow]) {
+      expect(inputs).toContainEqual(
+        expect.objectContaining({
+          questionUtteranceIds: item.questionUtteranceIds,
+          reviewScopeMode: 'open',
+          documents: { resume: null, jobDescription: null },
+          passages: [],
+          criteria: [expect.objectContaining({ criterionId: expression + '.expression' })],
+        }),
+      );
+    }
+    const reportId = (await latestReportId(ctx, projectId, interviewId))!;
+    const report = await reviewDetail(ctx, projectId, reportId);
+    expect(report?.questions[0]!.findings[0]).toMatchObject({
+      verdict: 'keep',
+      action: null,
+      evidence: [{ quote: '我会先核对输入。' }],
+    });
+    expect(await db.select().from(learningTasks)).toHaveLength(0);
+    expect(await db.select().from(skillObservations)).toHaveLength(0);
+    const id = randomUUID();
+    await startRetake(ctx, projectId, reportId, first.id, id);
+    expect((await readInterview(ctx, projectId, id))?.state.turns[0]).toMatchObject({
+      openQuestion: true,
+      reviewScope: [],
+    });
   },
 );

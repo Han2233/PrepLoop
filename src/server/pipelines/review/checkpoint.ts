@@ -1,12 +1,14 @@
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
-import { productReviewPromptRefs } from '../../agents/reviewer';
+import { productReviewPromptRefs, scopedReviewPromptRefs } from '../../agents/reviewer';
 import {
   draftSchema,
   evidenceVerificationSchema,
   materialBoundarySchema,
   materialCitations,
   verificationSchema,
+  scopedEvidenceVerificationSchema,
+  scopedVerificationSchema,
 } from '../../agents/reviewer/schema';
 import { generationParams } from '../../ai/config';
 import type { ReviewContext } from './context';
@@ -31,7 +33,14 @@ const call = z.strictObject({
 const stages = z.strictObject({
   boundary: call.extend({ output: materialBoundarySchema }),
   draft: call.extend({ output: draftSchema }),
-  verification: call.extend({ output: z.union([evidenceVerificationSchema, verificationSchema]) }),
+  verification: call.extend({
+    output: z.union([
+      evidenceVerificationSchema,
+      verificationSchema,
+      scopedVerificationSchema,
+      scopedEvidenceVerificationSchema,
+    ]),
+  }),
   citations: call.extend({ output: materialCitations }),
 });
 export type ReviewStages = z.infer<typeof stages>;
@@ -44,6 +53,7 @@ export interface ReviewProgress {
   model: string;
   provider: string;
   previous: unknown;
+  stage?: (key: keyof ReviewStages, cached: boolean) => (() => void) | undefined;
   save: (value: Snapshot) => Promise<void>;
 }
 
@@ -63,6 +73,7 @@ function restore(context: ReviewContext, progress: ReviewProgress): Snapshot {
         context.materials,
         context.retrieval,
         productReviewPromptRefs,
+        ...(context.materials.reviewScopeMode === 'match_question' ? [scopedReviewPromptRefs] : []),
         generationParams('review.generate', 'json_object'),
         generationParams('review.verify', 'json_object'),
         generationParams('review.verify', 'json_object', 'review.material_boundary'),
@@ -81,7 +92,14 @@ function restore(context: ReviewContext, progress: ReviewProgress): Snapshot {
   };
   if (!draft || !verification) return prefix;
   // Recheck the verifier contract on resume, including coverage of every draft ID.
-  const schema = material ? evidenceVerificationSchema : verificationSchema;
+  const schema =
+    context.materials.reviewScopeMode === 'match_question'
+      ? material
+        ? scopedEvidenceVerificationSchema
+        : scopedVerificationSchema
+      : material
+        ? evidenceVerificationSchema
+        : verificationSchema;
   const decisions = verification.output.decisions;
   const ids = new Set(decisions.map((d) => d.draftId));
   if (
@@ -102,8 +120,9 @@ export function reviewStages(context: ReviewContext, progress?: ReviewProgress) 
     if (!progress || !saved) return run();
     const cached: Partial<ReviewStages> = saved;
     const hit = cached[key];
+    const stop = progress.stage?.(key, !!hit);
     if (hit) return hit;
-    const result = await run();
+    const result = await run().finally(stop);
     saved = { ...saved, [key]: result };
     await progress.save(snapshot.parse(saved));
     return result;

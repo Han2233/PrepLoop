@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { retainedChecks } from '../../agents/tutor/audit-links';
 import { lessonSchema } from '../../../lib/lesson';
 import { reviewWidget, widgetReviewSchema } from '../../agents/tutor/widget-review';
 import { localRevisionBlocker, tryLocalLessonRevision } from '../../agents/tutor/local-revision';
@@ -254,6 +255,7 @@ export async function runLesson(
         exercise: input.materials.exercise ?? input.materials.skill,
         criteria: input.materials.criteria,
         judgment: plan.output.judgment,
+        boundaries: plan.output.boundaries,
       },
       publicCandidates.hits,
       ctx,
@@ -512,7 +514,9 @@ export async function runLesson(
   const widgetOnly = (draft: typeof initial.output, quote: string) =>
     Boolean(widgetText?.includes(quote)) && !draftQuotes(draft, quote);
   const teachingEdits = (pass: { draft: typeof initial; audit?: typeof audit }) =>
-    (pass.audit?.output.edits ?? []).filter((edit) => !widgetOnly(pass.draft.output, edit.quote));
+    (pass.audit?.output.edits ?? []).filter(
+      (edit) => edit.related?.length || !widgetOnly(pass.draft.output, edit.quote),
+    );
   let widgetDropped = false;
   // The widget was written for one step. A revision that moves the plan to another step (new
   // position and new title) leaves it out; one that rewords the plan on the same step keeps it for
@@ -543,8 +547,14 @@ export async function runLesson(
   const revisions: z.infer<typeof revisionPass>[] =
     previous?.revisions ?? (previous?.revised ? [{ draft: previous.revised }] : []);
   const hasBlocker = () =>
+    finalAudit.output.moreIssues === true ||
+    finalAudit.output.rechecks?.some((r) => r.outcome === 'open' || r.outcome === 'uncertain') ||
     !criteriaCovered(finalAudit.output) ||
-    finalEdits.some((e) => e.severity !== 'polish' && !optionalQuestionOnly(final.output, e.quote));
+    finalEdits.some(
+      (e) =>
+        e.severity !== 'polish' &&
+        (e.related?.length || !optionalQuestionOnly(final.output, e.quote)),
+    );
   for (let index = 0; hasBlocker(); index++) {
     if (index >= maxRevisions) {
       const passes = [
@@ -571,18 +581,25 @@ export async function runLesson(
       // A second critical finding in the field just patched may be worded
       // differently. Let the author reconcile it with the rest of the lesson.
       const prior = index === 1 ? audit.output.edits : [];
+      const preserve =
+        index === 1
+          ? retainedChecks(teachingEdits({ draft: initial, audit }), finalAudit.output.rechecks)
+          : undefined;
       const repeatedLocal =
         revisions[index - 1]?.local &&
-        finalEdits.some((edit) =>
-          prior.some(
-            (p) =>
-              p.instruction === edit.instruction ||
-              (edit.severity === 'critical' &&
-                p.severity === 'critical' &&
-                edit.field !== undefined &&
-                p.field === edit.field),
-          ),
-        );
+        (finalAudit.output.rechecks?.some(
+          (r) => r.outcome === 'open' || r.outcome === 'uncertain',
+        ) ||
+          finalEdits.some((edit) =>
+            prior.some(
+              (p) =>
+                p.instruction === edit.instruction ||
+                (edit.severity === 'critical' &&
+                  p.severity === 'critical' &&
+                  edit.field !== undefined &&
+                  p.field === edit.field),
+            ),
+          ));
       const blocker = !localRevision
         ? 'legacy'
         : repeatedLocal
@@ -597,6 +614,7 @@ export async function runLesson(
             signal,
             generate,
             plan?.output,
+            preserve,
           )
         : undefined;
       const { output, ...call } =
@@ -609,6 +627,7 @@ export async function runLesson(
           {
             draft: final.output,
             edits: finalEdits,
+            preserve,
           },
           plan?.output,
         ));

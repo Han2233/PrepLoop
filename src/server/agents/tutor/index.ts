@@ -10,6 +10,13 @@ import { capacityMaximum, capacityTrace, eventTrace } from '../../../lib/interac
 import { generateStructured } from '../../ai';
 import type { CallContext } from '../../ai/call-record';
 import type { JudgmentPlan } from './judgment';
+import {
+  diagramLines,
+  linkedEdits,
+  recheckIssue,
+  targetLines,
+  type RetainedChecks,
+} from './audit-links';
 import { auditReading, auditOutline, effectiveSeverity, needsStatistics } from './audit-scope';
 import { deliveryReviewIssues } from './delivery-review';
 import {
@@ -190,7 +197,7 @@ export async function generateLesson(
   ctx: CallContext,
   signal?: AbortSignal,
   generate = generateStructured,
-  revision?: { draft: LessonDraft; edits: LessonAudit['edits'] },
+  revision?: { draft: LessonDraft; edits: LessonAudit['edits']; preserve?: RetainedChecks },
   decisionPlan?: JudgmentPlan,
   segment?: Parameters<typeof tutorSchema>[2],
 ) {
@@ -213,6 +220,13 @@ export async function generateLesson(
   const sample = partial(fullSample);
   // A draft saved before ADR-0027 is revised in the current diagram format.
   const current = revision && { ...revision, draft: currentDraft(revision.draft) };
+  const required = new Set(revision?.edits.flatMap((edit) => edit.related ?? []));
+  const linked =
+    revision && required.size
+      ? Object.fromEntries(
+          Object.entries(targetLines(revision.draft)).filter(([line]) => required.has(line)),
+        )
+      : undefined;
   const original = revision ? lessonRevisionPrompt : lessonPrompt;
   const base =
     segment === 'opening'
@@ -256,6 +270,7 @@ export async function generateLesson(
           decisionPlan,
           ...(segment && segment !== 'opening' && segment),
           ...current,
+          linked,
         }),
       },
     ],
@@ -274,7 +289,7 @@ export async function auditLesson(
   timeFocus?: JudgmentPlan['timeFocus'],
   widget?: { index: number; widget: LessonWidget },
   openingConcerns?: { name: string; reason: string }[],
-  decisionPlan?: Pick<JudgmentPlan, 'judgment' | 'demonstration'>,
+  decisionPlan?: Pick<JudgmentPlan, 'judgment' | 'demonstration' | 'boundaries'>,
 ) {
   const questions = [
     ...draft.steps.flatMap((step) => (step.check ? [step.check] : [])),
@@ -329,6 +344,15 @@ export async function auditLesson(
   }));
   // Line identifiers let the reviewer point to a literal sentence without putting user text in the system example.
   const evidenceLines = auditReading(draftFields);
+  const labelLines = diagramLines(draft);
+  const currentLines = { ...evidenceLines, ...labelLines };
+  // Questions, titles and widgets have no sentence IDs. The reviewer may
+  // cite their present field as evidence, but this never makes it writable.
+  const otherFields = [...draftFields].filter(
+    ([key]) => !/^step-\d+\.(body|narration|caption)$/u.test(key),
+  );
+  const recheckTargets = { ...currentLines, ...Object.fromEntries(otherFields) };
+  const checkedPlan = !!decisionPlan?.boundaries;
   const narration = 'step-1.narration';
   const identifiers = openingIdentifiers(draftFields.get(narration) ?? '');
   const interactiveReadings = draft.steps.flatMap((step, i): object[] => {
@@ -369,6 +393,14 @@ export async function auditLesson(
   const taskFields = new Map(materials.criteria.map((value, i) => ['criterion-' + (i + 1), value]));
   if (materials.exercise) taskFields.set('exercise', materials.exercise);
   const sample = {
+    moreIssues: false,
+    rechecks: (priorEdits ?? []).map((_, i) => ({
+      prior: i + 1,
+      outcome: 'resolved' as const,
+      line: Object.keys(evidenceLines)[0]!,
+      reason: '在当前稿定位到条件成立的依据，并核实其他位置。',
+      edit: null,
+    })),
     delivery: { condition: null, spoken: null },
     reading: {
       ...reading,
@@ -439,6 +471,44 @@ export async function auditLesson(
         }),
       })
       .superRefine((audit, ctx) => {
+        if (
+          audit.moreIssues === true &&
+          (!audit.edits.length || audit.edits.every((e) => e.severity === 'polish'))
+        ) {
+          ctx.addIssue({
+            code: 'custom',
+            path: ['moreIssues'],
+            message: 'An incomplete review must identify at least one blocking correction.',
+          });
+        }
+        if (checkedPlan && audit.moreIssues === undefined)
+          ctx.addIssue({
+            code: 'custom',
+            path: ['moreIssues'],
+            message: 'Specify whether there are further unresolved findings.',
+          });
+        if (
+          (checkedPlan || audit.rechecks?.length || priorEdits?.some((e) => e.verify)) &&
+          recheckIssue(audit, priorEdits ?? [], recheckTargets, draftFields.values())
+        ) {
+          ctx.addIssue({
+            code: 'custom',
+            path: ['rechecks'],
+            message: 'Address each prior issue in order with current evidence or a blocking edit.',
+          });
+        }
+        audit.edits.forEach((edit, index) => {
+          if (
+            (checkedPlan && (!edit.verify || !edit.related)) ||
+            edit.related?.some((id) => !Object.hasOwn(currentLines, id))
+          )
+            ctx.addIssue({
+              code: 'custom',
+              path: ['edits', index, 'related'],
+              message: 'Use listed line identifiers only and give a concrete verification rule.',
+            });
+        });
+        const anchors = linkedEdits(draft, audit.edits) ?? audit.edits;
         for (const message of readingIssues(audit.reading, draftFields)) {
           ctx.addIssue({ code: 'custom', path: ['reading'], message });
         }
@@ -446,7 +516,7 @@ export async function auditLesson(
           audit.delivery,
           draftFields,
           taskFields,
-          audit.edits,
+          anchors,
         )) {
           ctx.addIssue({ code: 'custom', path: ['delivery'], message });
         }
@@ -490,7 +560,7 @@ export async function auditLesson(
             ) ||
             (timeFocus && !timing.later.field.endsWith('.narration')) ||
             (timing.verdict === 'revise' &&
-              !audit.edits.some((e) => refs.some((ref) => draftFields.get(ref)?.includes(e.quote))))
+              !anchors.some((e) => refs.some((ref) => draftFields.get(ref)?.includes(e.quote))))
           ) {
             ctx.addIssue({
               code: 'custom',
@@ -533,7 +603,7 @@ export async function auditLesson(
               !draftFields.has(r.field) ||
               (r.kind === 'progression' && r.field.startsWith('question-')) ||
               (r.conclusion === 'revise' &&
-                !audit.edits.some((e) => draftFields.get(r.field)?.includes(e.quote))),
+                !anchors.some((e) => draftFields.get(r.field)?.includes(e.quote))),
           )
         )
           ctx.addIssue({
@@ -578,9 +648,12 @@ export async function auditLesson(
             decisionPlan: {
               judgment: decisionPlan.judgment,
               demonstration: decisionPlan.demonstration,
+              boundaries: decisionPlan.boundaries,
             },
           }),
           priorEdits,
+          ...(priorEdits?.length && { recheckFields: otherFields.map(([key]) => key) }),
+          labelLines,
           ...(openingConcerns?.length && { openingConcerns }),
           timeFocus,
           evidenceLines,
@@ -630,6 +703,7 @@ export async function auditLesson(
     if (index < 0) edits.push(required);
     else
       edits[index] = {
+        ...edits[index]!,
         ...required,
         severity: 'critical',
         quote: required.quote,

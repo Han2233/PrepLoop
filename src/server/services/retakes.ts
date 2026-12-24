@@ -1,3 +1,4 @@
+import { retakeQuestionScope } from '../pipelines/interview-review-scope';
 import { materialForTurn } from '../domain/interview-material';
 import { alignAnswers, comparisonSide } from '../../lib/answer-comparison';
 import { completedRetakes } from '../db/repositories/retakes';
@@ -101,7 +102,19 @@ export async function startRetake(
         call: null,
         question,
         material: materialForTurn(archive.interview.state, originatingTurn),
-        reviewScope: originatingTurn?.reviewScope,
+        ...retakeQuestionScope(
+          role,
+          archive.interview.state,
+          originatingTurn,
+          saved.findings.flatMap((row) =>
+            row.qaItemId === qa.id &&
+            row.stage === 'verified' &&
+            (row.verdict === 'keep' || row.verdict === 'revise') &&
+            row.finding?.criterionId
+              ? [row.finding.criterionId]
+              : [],
+          ),
+        ),
         basis: null,
         questionTemplateId: qa.questionTemplateId,
         targetCriterionIds: [],

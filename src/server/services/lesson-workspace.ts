@@ -76,7 +76,10 @@ export async function lessonWorkspace(ctx: ServiceContext, projectId: string, le
         })
       : undefined;
   const first =
-    latest?.audit && criteriaCovered(latest.audit.output) && latest.audit.output.edits.length === 0
+    latest?.audit &&
+    !latest.audit.output.moreIssues &&
+    criteriaCovered(latest.audit.output) &&
+    latest.audit.output.edits.length === 0
       ? latest.draft.output.steps[0]
       : verifiedOpening;
   const publicHits = input.data.version === 5 ? input.data.publicCandidates.hits : [];

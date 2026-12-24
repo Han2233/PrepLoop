@@ -137,12 +137,41 @@ const timeCheckSchema = z
   .nullable();
 
 const auditEdit = z.strictObject({
+  related: z
+    .array(
+      z
+        .string()
+        .trim()
+        .max(70)
+        .transform((id) => id.replace(/^@/u, '')),
+    )
+    .max(16)
+    .optional(),
+  verify: z.string().trim().min(1).max(240).optional(),
   field: z.string().trim().min(1).max(64).optional(),
   severity: z.enum(['critical', 'clarity', 'polish']).optional(),
   quote: z.string().trim().min(1).max(220),
   instruction: z.string().trim().min(1).max(320),
 });
 export const lessonAuditSchema = z.strictObject({
+  moreIssues: z.boolean().optional(),
+  rechecks: z
+    .array(
+      z.strictObject({
+        prior: z.int().positive(),
+        outcome: z.enum(['resolved', 'removed', 'open', 'uncertain']),
+        line: z
+          .string()
+          .trim()
+          .max(70)
+          .transform((id) => id.replace(/^@/u, ''))
+          .nullable(),
+        reason: z.string().trim().min(1).max(240),
+        edit: z.int().positive().nullable(),
+      }),
+    )
+    .max(5)
+    .optional(),
   checks: z.array(auditCheck),
   reading: readingCheckSchema.optional(),
   timeCheck: timeCheckSchema.optional(),

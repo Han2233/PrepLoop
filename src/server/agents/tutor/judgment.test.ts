@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import { createModelAdapter } from '../../ai/model';
 import { FakeLLM } from '../../ai/fake';
-import { planJudgment } from './judgment';
+import { judgmentPlanSchema, planJudgment } from './judgment';
 import { auditLesson, type LessonMaterials } from './index';
 
 const materials: LessonMaterials = {
@@ -21,6 +21,15 @@ const observation = {
   learnerQuote: '只想听讲解',
   judgment: '哪些证据仍然缺少？',
   demonstration: '逐项说明哪些信息已有出处。',
+  boundaries: [
+    {
+      criterion: 1,
+      basis: '独立核对记录中的陈述。',
+      condition: '记录属于同一事件。',
+      counterexample: '相邻两份记录可以来自不同事件。',
+      remedy: '看不到事件编号时先核查，不能凭顺序合并。',
+    },
+  ],
   reason: '学员希望看示范。',
   variation: null,
 };
@@ -206,4 +215,91 @@ it('anchors a temporal conclusion to visible teaching and requires an actionable
   };
   expect((await run(revise, focus)).output.edits).toEqual(revise.edits);
   expect((await run({ ...audit, timeCheck: null }, null)).output.timeCheck).toBeNull();
+});
+
+it('requires one testable boundary per criterion on new plans while reading historical plans', async () => {
+  const { boundaries, ...legacy } = observation;
+  expect(judgmentPlanSchema.parse(legacy)).toEqual(legacy);
+  const first = boundaries[0]!;
+  const second = { ...first, criterion: 2 };
+  const run = (value: object) =>
+    planJudgment(
+      { ...materials, criteria: ['辨别原始依据', '确认适用范围'] },
+      ctx,
+      undefined,
+      createModelAdapter(
+        new FakeLLM({
+          'lesson.plan': [value, value].map((item) => ({ content: JSON.stringify(item) })),
+        }),
+        'fake',
+      ).generateStructured,
+    );
+  for (const bad of [
+    legacy,
+    observation,
+    { ...observation, boundaries: [first, first] },
+    { ...observation, boundaries: [first, { ...second, criterion: 3 }] },
+    { ...observation, boundaries: [first, { ...second, remedy: ' ' }] },
+  ])
+    await expect(run(bad)).rejects.toMatchObject({ code: 'invalid_schema' });
+  expect((await run({ ...observation, boundaries: [first, second] })).output.boundaries).toEqual([
+    first,
+    second,
+  ]);
+});
+
+it('allows a revised optional question to cite its actual prompt without inventing a teaching sentence', async () => {
+  const draft = {
+    title: '核对版本',
+    objectives: ['核对材料版本。'],
+    steps: ['找出版本号。', '比较两份版本号。'].map((text) => ({
+      title: text,
+      body: text,
+      narration: text,
+      sourceNumbers: [],
+    })),
+    practice: [
+      {
+        kind: 'short_answer' as const,
+        prompt: '如何核对两份记录的版本？',
+        answer: '比较版本号。',
+        explanation: '版本一致才可进一步核对。',
+      },
+    ],
+  };
+  const prior = [
+    {
+      quote: '如何核对记录？',
+      field: 'question-1.prompt',
+      instruction: '问清版本。',
+      verify: '说明比较哪两份版本。',
+      related: [],
+    },
+  ];
+  const run = (line: string) => {
+    const value = {
+      checks: [{ criterion: 1, task: 'step-1', evidence: '版本号要核实。' }],
+      edits: [],
+      moreIssues: false,
+      rechecks: [{ prior: 1, outcome: 'resolved', line, reason: '现题已明确是两份。', edit: null }],
+      reading: { opening: [], comparison: null },
+      delivery: { condition: null, spoken: null },
+      timeCheck: null,
+    };
+    return auditLesson(
+      materials,
+      draft,
+      ctx,
+      undefined,
+      createModelAdapter(
+        new FakeLLM({
+          'lesson.audit': [value, value].map((v) => ({ content: JSON.stringify(v) })),
+        }),
+        'fake',
+      ).generateStructured,
+      prior,
+    );
+  };
+  await expect(run('question-1.prompt')).resolves.toBeDefined();
+  await expect(run('question-2.prompt')).rejects.toMatchObject({ code: 'invalid_schema' });
 });

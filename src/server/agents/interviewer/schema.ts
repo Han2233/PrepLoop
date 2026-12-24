@@ -37,6 +37,7 @@ export interface InterviewMaterials {
   documents: Record<DocumentKind, string>;
   history: { mainIndex: number; followUpIndex: number; question: string; answer: string | null }[];
   criteria: { criterionId: string; description: string }[];
+  otherCriteria?: { criterionId: string; description: string }[];
   templates: { questionTemplateId: string; prompt: string }[];
   rules: { when: string; ask: string }[];
 }
@@ -77,6 +78,7 @@ const basis = z.strictObject({ source: z.enum(['resume', 'answer']), quote });
 export const mainQuestionDraft = z.strictObject({
   question,
   material: text.max(650).optional(),
+  openQuestion: z.boolean().optional(),
   basis: basis.nullable(),
   questionTemplateId: z.string().nullable(),
   targetCriterionIds,
@@ -230,11 +232,15 @@ function isSingleSpokenQuestion(text: string) {
   );
 }
 
-export function mainQuestionSchema(materials: InterviewMaterials) {
+export function mainQuestionSchema(materials: InterviewMaterials, recovery = false) {
   // The JSON Schema itself is a model instruction. Never advertise a field the turn cannot use.
+  const fields =
+    materials.session && materials.session.round !== 'hr' && !recovery
+      ? mainQuestionDraft
+      : mainQuestionDraft.omit({ openQuestion: true });
   const shape: z.ZodType<MainQuestion, MainQuestion> = materials.materialOpportunity
-    ? mainQuestionDraft
-    : mainQuestionDraft.omit({ material: true });
+    ? fields
+    : fields.omit({ material: true });
   return shape.superRefine((draft, ctx) => {
     if (
       materials.depth &&
@@ -355,7 +361,24 @@ export function mainQuestionSchema(materials: InterviewMaterials) {
         params: { rule: 'repeat' },
         message: 'Main question already asked.',
       });
-    if (!validCriteria(materials, draft.targetCriterionIds))
+    if (
+      (draft.openQuestion && draft.targetCriterionIds.length > 0) ||
+      (materials.session &&
+        materials.criteria.length &&
+        !recovery &&
+        !draft.openQuestion &&
+        draft.targetCriterionIds.length !== 1)
+    )
+      ctx.addIssue({
+        code: 'custom',
+        path: ['targetCriterionIds'],
+        message:
+          'Choose exactly one criterion directly asked by this question, or mark an unmatched open question with openQuestion=true and no IDs.',
+      });
+    const available = materials.otherCriteria
+      ? { ...materials, criteria: [...materials.criteria, ...materials.otherCriteria] }
+      : materials;
+    if (!validCriteria(available, draft.targetCriterionIds))
       ctx.addIssue({
         code: 'custom',
         path: ['targetCriterionIds'],

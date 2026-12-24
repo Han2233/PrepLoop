@@ -22,6 +22,9 @@ type RunContext = {
 export type CallContext = (ServiceContext | RunContext) & {
   related?: { type: string; id: string };
   onInterviewIssue?: (category: string) => void;
+  onLessonAttempt?: (
+    record: Pick<CallRecord, 'purpose' | 'status' | 'latencyMs' | 'errorCode'>,
+  ) => void;
   onLessonIssue?: (category: 'malformed' | 'field' | 'evidence' | 'constraint') => void;
   beforeCall?: (purpose: LlmPurpose) => void | Promise<void>;
 };
@@ -84,6 +87,12 @@ export async function finishAttempt(ctx: CallContext, row: CallRecord, error?: M
     row.providerStatus = error.httpStatus;
     row.providerErrorType = error.providerErrorType;
   }
+  ctx.onLessonAttempt?.({
+    purpose: row.purpose,
+    status: row.status,
+    latencyMs: row.latencyMs,
+    errorCode: row.errorCode,
+  });
   if ('ownerId' in ctx) await recordOwnerCall(ctx, row);
   else await ctx.recordCall({ ...row, evalRunId: ctx.evalRunId });
 }

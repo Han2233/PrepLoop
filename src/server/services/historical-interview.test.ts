@@ -4,7 +4,7 @@ import { expect } from 'vitest';
 import { FakeLLM } from '../ai/fake';
 import { createModelAdapter } from '../ai/model';
 import { latestReportId, readInterview } from '../db/repositories/interviews';
-import { interviews, users } from '../db/schema';
+import { interviews, learningTasks, qaItems, skillObservations, users } from '../db/schema';
 import { databaseTest } from '../db/testing/database-test';
 import { registerJobHandlers, runNextJob } from '../jobs/worker';
 import { MemoryFileStorage } from '../storage/memory-file-storage';
@@ -189,5 +189,107 @@ databaseTest(
       source: 'upload',
       state: { roleId: 'open' },
     });
+  },
+);
+
+databaseTest(
+  'ties an unbound historical exercise to the supported target through action and retake',
+  async ({ db }) => {
+    const [owner] = await db
+      .insert(users)
+      .values({ displayName: 'test', email: 'scope-route@example.test' })
+      .returning();
+    const ctx = { db, ownerId: owner!.id };
+    const projectId = randomUUID();
+    const id = randomUUID();
+    const generate = createModelAdapter(new FakeLLM(), 'offline').generateStructured;
+    const handlers = registerJobHandlers([
+      [intakeJobType, createIntakeHandler(generate)],
+      [interviewJobType, createInterviewHandler(generate)],
+    ]);
+    await beginIntake(ctx, projectId, { goal: '电商运营' });
+    await runNextJob(db, 'scope', handlers);
+    const role = await readProjectRole(ctx, projectId);
+    await startInterview(ctx, projectId, id, { quick: true });
+    await runNextJob(db, 'scope', handlers);
+    const { state } = (await readInterview(ctx, projectId, id))!;
+    const main = state.turns[0]!;
+    const topic = state.plan[main.mainIndex]!;
+    expect(topic.practice?.routeExercise).toBeTruthy();
+    Object.assign(main, { reviewScope: [], targetCriterionIds: [] });
+    await db.update(interviews).set({ state }).where(eq(interviews.id, id));
+    const skillId = topic.skillIds[0]!;
+    const target = role.criteria.find(
+      (c) => c.skillId === skillId && c.criterionId.endsWith('check2'),
+    )!.criterionId;
+    const other = role.criteria.find(
+      (c) => c.skillId === skillId && c.criterionId.endsWith('check1'),
+    )!.criterionId;
+    const answer = async (session: string, initial: boolean) => {
+      const quote = initial ? '我看过数据。' : '我核对了同批订单的原始凭证。';
+      await submitInterviewAnswer(ctx, projectId, session, 1, quote);
+      const [item] = await db.select().from(qaItems).where(eq(qaItems.interviewId, session));
+      const proposal = {
+        skillId,
+        criterionId: target,
+        issueType: initial ? 'unclear_expression' : null,
+        claim: initial ? '没有说清数据指什么。' : '说明了核对所用的凭证。',
+        questionQuote: main.question,
+        suggestion: initial ? '说明数据来自哪里。' : null,
+        evidence: [{ utteranceId: item!.answerUtteranceIds[0], quote }],
+        passageIds: [],
+      };
+      // Both findings quote the actual question. The first is not what was asked,
+      // even if the verifier mistakenly accepts it alongside the selected target.
+      const findings = initial ? [{ ...proposal, criterionId: other }, proposal] : [proposal];
+      const decisions = findings.map((_, i) => ({
+        draftId: i + 1,
+        verdict: 'keep',
+        reason: '核对原话。',
+      }));
+      const mock = createModelAdapter(
+        new FakeLLM({
+          'review.generate': [{ content: JSON.stringify({ findings }) }],
+          'review.verify': [
+            {
+              content: JSON.stringify({
+                ...(initial && {
+                  selectedTarget: { criterionId: target, questionQuote: main.question },
+                }),
+                decisions,
+              }),
+            },
+          ],
+        }),
+        'fake',
+      ).generateStructured;
+      await runNextJob(
+        db,
+        'scope',
+        registerJobHandlers([[reviewJobType, createReviewHandler(mock)]]),
+      );
+      const reviewId = (await latestReportId(ctx, projectId, session))!;
+      return { reviewId, questionId: item!.id };
+    };
+    const { reviewId, questionId } = await answer(id, true);
+    const report = await reviewDetail(ctx, projectId, reviewId);
+    expect(report?.questions[0]?.findings).toMatchObject([
+      { verdict: 'withdraw', action: null },
+      { verdict: 'keep', criterionId: target, action: { type: 're_answer' } },
+    ]);
+    expect(await db.select().from(learningTasks)).toMatchObject([{ status: 'pending', skillId }]);
+    expect(
+      (await db.select().from(skillObservations)).filter((o) => o.kind === 'finding'),
+    ).toHaveLength(1);
+    const repeat = randomUUID();
+    await startRetake(ctx, projectId, reviewId, questionId, repeat);
+    expect((await readInterview(ctx, projectId, repeat))?.state.turns[0]?.reviewScope).toEqual([
+      target,
+    ]);
+    const completed = await answer(repeat, false);
+    expect(await db.select().from(learningTasks)).toMatchObject([
+      { status: 'resolved', resolvedByReviewId: completed.reviewId },
+    ]);
+    expect((await readInterview(ctx, projectId, id))?.state.turns[0]?.reviewScope).toEqual([]);
   },
 );

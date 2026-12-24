@@ -3,6 +3,10 @@ import { preparePrompt, prepareStructuredPrompt, type ModelPrompt } from './prom
 
 // Only these application-authored refinement messages may be sent verbatim.
 const lessonRules = new Set([
+  'An incomplete review must identify at least one blocking correction.',
+  'Specify whether there are further unresolved findings.',
+  'Address each prior issue in order with current evidence or a blocking edit.',
+  'Use listed line identifiers only and give a concrete verification rule.',
   'Include the interactive visual selected in the lesson plan.',
   'Plan a widget only when the lesson plan selects one.',
   'Use distinct node ids and labels.',

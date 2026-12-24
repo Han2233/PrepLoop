@@ -275,3 +275,11 @@
 - `critical` 表示事实、条件或行动风险，`clarity` 表示理解障碍。这两类和未分类意见都会阻止有问题的讲解发布。`polish` 只用于可选的措辞建议。
 - `requiresWidget` 表示本次学习要求必须完成互动演示。静态内容不能替代这一要求。
 - `reviewProgress` 保存复盘中单题已验证格式的中间结果。初评仅供独立核验，不对用户展示。
+
+### O17 教学复核与开放问题
+
+- boundaries 表示每个必讲点的依据、条件、反例和补救假设。
+- related 为同一修改意见的关联位置。rechecks 表示上一轮意见已解决（resolved）、争议内容已删除（removed）、仍存在（open）或尚不确定（uncertain）。moreIssues 为尚未列完意见的标记。
+- openQuestion 指不计入岗位能力的开放交流。match_question 指从原题的候选评价点重新核实适用范围。
+- selectedTarget 为旧题重新匹配时唯一选中的评价点及相应提问原文。不能匹配时为 null。
+- reviewTiming 是按问答保存的执行耗时，时长单位为毫秒。

@@ -1,3 +1,6 @@
+import { lessonClock } from './lesson-timing';
+import { openingReady } from '../agents/tutor/opening';
+import { criteriaCovered } from '../domain/lesson-review';
 import type { generateStructured } from '../ai';
 import { isPersonalKeyErrorCode } from '../../lib/deepseek-key';
 import { ModelCallError } from '../ai/types';
@@ -58,6 +61,11 @@ export function createLessonHandler(generate?: typeof generateStructured): JobHa
         resumed && prior && typeof prior === 'object' && 'counts' in prior ? prior.counts : {},
       );
       if (resumed) counts.resumes++;
+      const timing = lessonClock(
+        resumed && prior && typeof prior === 'object' && 'timing' in prior
+          ? prior.timing
+          : undefined,
+      );
       const {
         content,
         retrieval,
@@ -80,6 +88,7 @@ export function createLessonHandler(generate?: typeof generateStructured): JobHa
         resolved.input,
         {
           ...ctx,
+          onLessonAttempt: timing.record,
           onLessonIssue: (kind) => {
             counts[kind]++;
           },
@@ -92,10 +101,26 @@ export function createLessonHandler(generate?: typeof generateStructured): JobHa
           // Some optional presentation fields normalize to undefined when the model sends
           // an invalid cue. The persisted checkpoint represents their absence in JSON.
           signal.throwIfAborted();
+          const current =
+            'initial' in state ? (state.revisions?.at(-1) ?? state).audit?.output : undefined;
+          const ready =
+            step === 'generating' || (step === 'auditing' && !current)
+              ? !!state.openingAudit && openingReady(state.openingAudit.output)
+              : (step === 'publishing' || step === 'checking_practice') &&
+                !!current &&
+                !current.moreIssues &&
+                !current.edits.length &&
+                criteriaCovered(current);
           await checkpoint({
             step,
             state: JSON.parse(
-              JSON.stringify({ ...state, diagnostics: lessonDiagnostics(state, counts) }),
+              JSON.stringify({
+                ...state,
+                diagnostics: {
+                  ...lessonDiagnostics(state, counts),
+                  timing: timing.snapshot(ready),
+                },
+              }),
             ),
           });
           stage = step;
@@ -111,12 +136,13 @@ export function createLessonHandler(generate?: typeof generateStructured): JobHa
         state: {
           ...saved.state,
           diagnostics: JSON.parse(
-            JSON.stringify(
-              lessonDiagnostics(
+            JSON.stringify({
+              ...lessonDiagnostics(
                 { initial, audit, revisions, widget, widgetReview, detached },
                 counts,
               ),
-            ),
+              timing: timing.snapshot(),
+            }),
           ),
           ...(widgetReview && { widgetReview }),
           ...(detached && { detached }),

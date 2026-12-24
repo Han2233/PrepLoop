@@ -4,6 +4,7 @@ import type { CallContext } from '../../ai/call-record';
 import {
   evidenceReviewDraftPrompt,
   evidenceReviewVerifyPrompt,
+  scopedVerifyPrompt,
   materialBoundaryPrompt,
   locateMaterialPrompt,
   reviewDraftPrompt,
@@ -12,6 +13,8 @@ import {
 import {
   draftSchema,
   evidenceVerificationSchema,
+  scopedEvidenceVerificationSchema,
+  scopedVerificationSchema,
   materialBoundarySchema,
   materialCitations,
   type MaterialBoundary,
@@ -31,6 +34,19 @@ const evidenceVerifyFormat = {
   prompt: evidenceReviewVerifyPrompt,
   schema: evidenceVerificationSchema,
   example: { decisions: [] },
+};
+const scopedExample = { selectedTarget: null, decisions: [] };
+export const scopedReviewPromptRefs = {
+  scopedVerify: prepareStructuredPrompt(
+    scopedVerifyPrompt,
+    scopedEvidenceVerificationSchema,
+    scopedExample,
+  ).promptRef,
+  scopedVerifyWithoutMaterial: prepareStructuredPrompt(
+    scopedVerifyPrompt,
+    scopedVerificationSchema,
+    scopedExample,
+  ).promptRef,
 };
 const materialBoundaryFormat = {
   prompt: materialBoundaryPrompt,
@@ -109,14 +125,26 @@ export const reviewPromptRefs = {
     .promptRef,
 };
 
-export function generateReviewDraft(
+// Product drafts can repeat a reference verbatim. Keep source order and all differing
+// claims, qualifications, suggestions and evidence. Never collapse on criterion alone.
+function distinct<T>(values: T[]) {
+  const keys = new Set<string>();
+  return values.filter((value) => {
+    const key = JSON.stringify(value);
+    if (keys.has(key)) return false;
+    keys.add(key);
+    return true;
+  });
+}
+
+export async function generateReviewDraft(
   materials: ReviewerMaterials,
   ctx: CallContext,
   signal?: AbortSignal,
   generate = generateStructured,
   options?: { product: boolean; materialBoundary?: MaterialBoundary },
 ) {
-  return generate({
+  const result = await generate({
     purpose: 'review.generate',
     ...(options?.product ? evidenceDraftFormat : draftFormat),
     messages: [
@@ -128,6 +156,13 @@ export function generateReviewDraft(
     ctx,
     signal,
   });
+  if (!options?.product) return result;
+  const findings = result.output.findings.map((finding) => ({
+    ...finding,
+    evidence: distinct(finding.evidence),
+    passageIds: distinct(finding.passageIds),
+  }));
+  return { ...result, output: { findings } };
 }
 
 export async function verifyReviewDraft(
@@ -156,8 +191,18 @@ export async function verifyReviewDraft(
     ctx,
     signal,
   };
-  const result =
-    options?.product && options.materialBoundary
+  const scoped = options?.product && materials.reviewScopeMode === 'match_question';
+  const result = scoped
+    ? await generate({
+        ...request,
+        offlineOutput: () => ({ ...request.offlineOutput(), selectedTarget: null }),
+        prompt: scopedVerifyPrompt,
+        schema: options.materialBoundary
+          ? scopedEvidenceVerificationSchema
+          : scopedVerificationSchema,
+        example: scopedExample,
+      })
+    : options?.product && options.materialBoundary
       ? await generate({ ...request, ...evidenceVerifyFormat })
       : await generate({
           ...request,

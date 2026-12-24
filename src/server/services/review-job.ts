@@ -1,4 +1,6 @@
-import { scheduleReview } from '../domain/review-schedule';
+import { scheduleReview, type ReviewDispatch } from '../domain/review-schedule';
+import { nowMs, reviewDispatch, trackItem, type ReviewItemTime } from './review-timing';
+import { reviewQuestionScope } from '../pipelines/interview-review-scope';
 import { materialForTurn } from '../domain/interview-material';
 import { and, eq, inArray, ne, or } from 'drizzle-orm';
 import { z } from 'zod';
@@ -23,7 +25,7 @@ import { readDeepSeekKeySuffix } from '../db/repositories/deepseek-keys';
 import { runReview, type ReviewInput, type ReviewResult } from '../pipelines/review';
 import type { ServiceContext } from './context';
 import { queueActionPlan } from './action-plans';
-import { reviewKey, reviewPayload } from './reviews';
+import { reviewKey, reviewPayload, matchingPromptRefs } from './reviews';
 
 type Archive = NonNullable<Awaited<ReturnType<typeof readReviewArchive>>>;
 type Item = Archive['items'][number];
@@ -92,7 +94,12 @@ async function publishReview({ db, ownerId }: ServiceContext, reviewId: string, 
       archive.kind === 'mock' || archive.kind === 'retake'
         ? archive.interview.state.turns.find((t) => t.seq === qa.seq)
         : undefined;
-    if (turn?.hintLevel || reviewUsesInterviewContext(archive, qa)) continue;
+    if (
+      turn?.hintLevel ||
+      reviewUsesInterviewContext(archive, qa) ||
+      finding.skillId === archive.interview.state.roleId + '.interview.response'
+    )
+      continue;
     const span = finding.evidence.find((e) => qa.answerUtteranceIds.includes(e.utteranceId));
     const utterance = archive.speech.find((u) => u.id === span?.utteranceId);
     if (!span || !utterance) throw new Error('Missing target answer evidence.');
@@ -251,8 +258,12 @@ async function resolveRetakeTasks(
   }
 }
 
-export function createReviewHandler(generate?: typeof generateStructured): JobHandler {
-  return async ({ ctx, job, signal, checkpoint }) => {
+export function createReviewHandler(
+  generate?: typeof generateStructured,
+  dispatch: ReviewDispatch = { schedule: 'length' },
+): JobHandler {
+  return async ({ ctx, job, signal, checkpoint, queueMs }) => {
+    const started = nowMs();
     const obsolete = async (
       code: 'review_invalid_input' | 'review_source_missing' | 'review_version_changed',
     ): Promise<never> => {
@@ -274,7 +285,7 @@ export function createReviewHandler(generate?: typeof generateStructured): JobHa
       rubricVersion,
       questionsVersion,
     } = archive.interview.state;
-    const current = reviewKey(revisionId, rubricVersion);
+    const current = reviewKey(revisionId, rubricVersion, archive.interview.state);
     const key = basis ?? job.state.basis ?? current;
     const outcome = (reviewId: string) => ({
       status: 'succeeded' as const,
@@ -327,7 +338,10 @@ export function createReviewHandler(generate?: typeof generateStructured): JobHa
           questionsVersion,
           resumeId,
           jdId,
-          promptRefs: productReviewPromptRefs,
+          promptRefs: {
+            ...productReviewPromptRefs,
+            ...matchingPromptRefs(archive.interview.state),
+          },
           idempotencyKey: current,
         },
       );
@@ -347,11 +361,39 @@ export function createReviewHandler(generate?: typeof generateStructured): JobHa
     ]);
     const reviewed = new Set(saved.map((q) => q.qaItemId));
     const lengths = new Map(archive.speech.map(({ id, text }) => [id, text.trim().length]));
-    const { items: pending, concurrency } = scheduleReview(
-      archive.items.filter((item) => !reviewed.has(item.id)),
-      job.attempts,
-      (item) => item.answerUtteranceIds.reduce((sum, id) => sum + (lengths.get(id) ?? 0), 0),
-    );
+    const env = getEnv();
+    const mode = {
+      model: env.DEEPSEEK_MODEL,
+      provider: personalKey ? 'deepseek' : env.AI_PROVIDER,
+    };
+    const remaining = archive.items.filter((item) => !reviewed.has(item.id));
+    const size = (item: Item) =>
+      item.answerUtteranceIds.reduce((sum, id) => sum + (lengths.get(id) ?? 0), 0);
+    const hasMaterial = (item: Item) =>
+      (archive.kind === 'mock' || archive.kind === 'retake') &&
+      !!materialForTurn(
+        archive.interview.state,
+        archive.interview.state.turns.find((turn) => turn.seq === item.seq),
+      );
+    const policy = await reviewDispatch(ctx, dispatch, mode, remaining.length);
+    const { items: pending, concurrency } = scheduleReview(remaining, job.attempts, size, {
+      ...policy,
+      hasMaterial,
+    });
+    const queueStart = nowMs();
+    // Timing is per lease. Persist only counts and durations, separate from private drafts.
+    const timing = {
+      ...mode,
+      attempt: job.attempts,
+      queueMs: queueMs ?? null,
+      setupMs: queueStart - started,
+      schedule: policy.schedule,
+      concurrency,
+      historySamples: policy.history?.length ?? 0,
+      items: [] as ReviewItemTime[],
+      publishMs: 0,
+      elapsedMs: 0,
+    };
     // Multiple questions run in parallel. Serialize only their short lease-checked writes:
     // replacing job.state with an older snapshot would silently lose another question's draft.
     let writes = Promise.resolve();
@@ -361,7 +403,7 @@ export function createReviewHandler(generate?: typeof generateStructured): JobHa
         const next = { ...stages };
         if ('result' in update) delete next[id];
         else next[id] = update.stage;
-        const state = { ...done.state, reviewProgress: next };
+        const state = { ...done.state, reviewProgress: next, reviewTiming: timing };
         if ('result' in update) {
           await ctx.db.transaction(async (db) => {
             await checkpoint({ step: 'reviewing', state: { ...state, lastQaItemId: id } }, db);
@@ -373,16 +415,19 @@ export function createReviewHandler(generate?: typeof generateStructured): JobHa
       writes = write.catch(() => {});
       return write;
     };
-    const env = getEnv();
-    const reviewItem = async (item: Item) => {
+    const reviewItem = async (item: Item, timer: ReturnType<typeof trackItem>) => {
       signal.throwIfAborted();
-      const contextual = reviewUsesInterviewContext(archive, item);
       const responseSkill = role.roleId + '.interview.response';
       const interviewTurn =
         archive.kind === 'mock' || archive.kind === 'retake'
           ? archive.interview.state.turns.find((t) => t.seq === item.seq)
           : undefined;
-      const scope = interviewTurn?.reviewScope;
+      const { ids: scope, mode: reviewScopeMode } = reviewQuestionScope(
+        role,
+        archive.interview.state,
+        interviewTurn,
+      );
+      const contextual = reviewUsesInterviewContext(archive, item) || reviewScopeMode === 'open';
       const plan = interviewTurn && archive.interview.state.plan[interviewTurn.mainIndex];
       const pinnedCard =
         !contextual && plan && item.skillIds.some((skillId) => plan.skillIds.includes(skillId))
@@ -398,18 +443,28 @@ export function createReviewHandler(generate?: typeof generateStructured): JobHa
                 topics: [{ skillId: responseSkill, title: '面试回答' }],
               },
             ],
-            criteria: [
-              {
-                skillId: responseSkill,
-                criterionId: responseSkill + '.relevance',
-                description: '回答紧扣本题，说明自己的动机、选择或行动。',
-              },
-              {
-                skillId: responseSkill,
-                criterionId: responseSkill + '.specificity',
-                description: '用本轮原话说明具体理由或个人贡献，区分自己的行动与团队结果。',
-              },
-            ],
+            criteria:
+              reviewScopeMode === 'open'
+                ? [
+                    {
+                      skillId: responseSkill,
+                      criterionId: responseSkill + '.expression',
+                      description:
+                        '开放交流，仅依照回答原话说明表达是否清楚，不评价岗位能力，不追加问题或要求。',
+                    },
+                  ]
+                : [
+                    {
+                      skillId: responseSkill,
+                      criterionId: responseSkill + '.relevance',
+                      description: '回答紧扣本题，说明自己的动机、选择或行动。',
+                    },
+                    {
+                      skillId: responseSkill,
+                      criterionId: responseSkill + '.specificity',
+                      description: '用本轮原话说明具体理由或个人贡献，区分自己的行动与团队结果。',
+                    },
+                  ],
           }
         : scope
           ? { ...role, criteria: role.criteria.filter((c) => scope.includes(c.criterionId)) }
@@ -444,14 +499,15 @@ export function createReviewHandler(generate?: typeof generateStructured): JobHa
         generate,
         {
           checkMaterialEvidence: true,
+          reviewScopeMode,
           pinnedCard,
           progress: {
             ownerId: ctx.ownerId,
             reviewId: report.id,
-            model: env.DEEPSEEK_MODEL,
-            provider: personalKey ? 'deepseek' : env.AI_PROVIDER,
+            ...mode,
             previous: stages[item.id],
-            save: (value) => persist(item.id, { stage: z.json().parse(value) }),
+            stage: timer.stage,
+            save: (value) => timer.write(() => persist(item.id, { stage: z.json().parse(value) })),
           },
         },
       )
@@ -478,8 +534,11 @@ export function createReviewHandler(generate?: typeof generateStructured): JobHa
       try {
         while (!failed && nextItem < pending.length) {
           const item = pending[nextItem++]!;
-          const result = await reviewItem(item);
-          await persist(item.id, { result });
+          const timer = trackItem(item.seq, size(item), hasMaterial(item), queueStart);
+          timing.items.push(timer.item);
+          const result = await reviewItem(item, timer);
+          await timer.write(() => persist(item.id, { result }));
+          timer.end();
         }
       } catch (error) {
         failed = true;
@@ -489,10 +548,13 @@ export function createReviewHandler(generate?: typeof generateStructured): JobHa
     // Drain in-flight work before releasing the lease. Each verified item can be read independently.
     const results = await Promise.allSettled(Array.from({ length: concurrency }, processItems));
     for (const result of results) if (result.status === 'rejected') throw result.reason;
+    const publishing = nowMs();
     await ctx.db.transaction(async (db) => {
-      await checkpoint({ step: done.step, state: done.state }, db);
+      await checkpoint({ step: done.step, state: { ...done.state, reviewTiming: timing } }, db);
       await publishReview({ ...ctx, db }, report.id, archive);
     });
-    return done;
+    timing.publishMs = nowMs() - publishing;
+    timing.elapsedMs = nowMs() - started;
+    return { ...done, state: { ...done.state, reviewTiming: timing } };
   };
 }

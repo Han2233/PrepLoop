@@ -19,7 +19,7 @@ const draft = {
   question: '假设一份统计报表需要实时更新，你如何读取最新数据？',
   basis: null,
   questionTemplateId: null,
-  targetCriterionIds: [],
+  targetCriterionIds: ['criterion'],
 };
 const follow = {
   decision: 'follow_up',
@@ -585,6 +585,7 @@ it('rejects a newly drafted material question with inconsistent records before p
       {
         content: JSON.stringify({
           ...draft,
+          targetCriterionIds: [],
           question: '看这份记录，哪张申请单已经收到确认？',
           material: '申请单 A1：待确认。\n确认回执的关联单号：B1。',
         }),

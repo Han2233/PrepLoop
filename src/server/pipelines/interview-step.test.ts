@@ -423,7 +423,6 @@ it('preserves the answer when a broken optional probe has exhausted its repair',
   });
 });
 it('pins an eligible unseen criterion and a change of scenario in a fast session question only', async () => {
-  const { step, calls } = harness({ 'interview.question': [reply(main)] });
   const state = spokenSession();
   const practice = state.plan[0]!.practice!;
   delete practice.routeExercise;
@@ -432,6 +431,9 @@ it('pins an eligible unseen criterion and a change of scenario in a fast session
   );
   practice.criterionId = candidates.at(-1)!.criterionId;
   practice.newScenario = true;
+  const { step, calls } = harness({
+    'interview.question': [reply({ ...main, targetCriterionIds: [practice.criterionId] })],
+  });
   await step(state);
   const request = calls.mock.calls[0]![0];
   expect(request.params.reasoningEffort).toBe('low');
@@ -523,4 +525,43 @@ it('does not turn a practical timeout into a theory question or invent input', (
     basis: null,
     recovery: 'wait_timeout',
   });
+});
+
+it('binds a concrete question to a compatible alternative on the same exercise', async () => {
+  const skillId = plan[0]!.skillIds[0]!;
+  const criteria = ['说明个人职责', '解释如何复核结论'].map((description, i) => ({
+    criterionId: skillId + '.check' + (i + 1),
+    skillId,
+    description,
+  }));
+  const config = { ...role, criteria: [...role.criteria, ...criteria] };
+  const state = spokenSession();
+  const desired = [criteria[1]!.criterionId];
+  const { ctx, generate, calls } = harness({
+    'interview.question': [
+      reply({
+        ...main,
+        question: '你会怎样复核这项结论？',
+        targetCriterionIds: desired,
+      }),
+    ],
+  });
+  const next = await runInterviewStep(state, config, documents, ctx, undefined, generate);
+  expect(next.turns[0]?.targetCriterionIds).toEqual(desired);
+  const body = JSON.parse(calls.mock.calls[0]![0].messages[0]!.content);
+  expect(body.criteria.map((c: { criterionId: string }) => c.criterionId)).toEqual([
+    criteria[0]!.criterionId,
+  ]);
+  expect(body.otherCriteria.map((c: { criterionId: string }) => c.criterionId)).toEqual(desired);
+});
+
+it('requires a scoped question or an explicit open question instead of silent rubric loss', async () => {
+  const state = spokenSession();
+  delete state.plan[0]!.practice!.routeExercise;
+  const { step, calls } = harness({
+    'interview.question': [reply(main), reply({ ...main, openQuestion: true })],
+  });
+  const asked = await step(state);
+  expect(calls).toHaveBeenCalledTimes(2);
+  expect(asked.turns[0]).toMatchObject({ openQuestion: true, targetCriterionIds: [] });
 });

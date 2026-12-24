@@ -2,7 +2,8 @@ import { createHash } from 'node:crypto';
 import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { interviewIds } from '../../lib/interviews';
-import { productReviewPromptRefs } from '../agents/reviewer';
+import type { InterviewState } from '../domain/interview-state';
+import { productReviewPromptRefs, scopedReviewPromptRefs } from '../agents/reviewer';
 import { previewPriority } from '../domain/review-schedule';
 import { retryFailedJob } from '../db/repositories/jobs';
 import { AppError } from '../errors';
@@ -20,7 +21,22 @@ export const reviewPayload = interviewIds.extend({
   basis: z.string().optional(),
 });
 
-export function reviewKey(revisionId: string, rubricVersion: string) {
+export function matchingPromptRefs(state?: InterviewState) {
+  return state &&
+    !state.retake &&
+    state.session?.round !== 'hr' &&
+    state.turns.some(
+      (turn) =>
+        !turn.openQuestion &&
+        turn.reviewScope?.length === 0 &&
+        !turn.targetCriterionIds.length &&
+        state.plan[turn.mainIndex]?.practice?.routeExercise,
+    )
+    ? scopedReviewPromptRefs
+    : {};
+}
+
+export function reviewKey(revisionId: string, rubricVersion: string, state?: InterviewState) {
   // The queue key is bounded. The report still stores each full PromptRef.
   const basis = [
     rubricVersion,
@@ -29,6 +45,7 @@ export function reviewKey(revisionId: string, rubricVersion: string) {
     productReviewPromptRefs.verifyWithoutMaterial,
     productReviewPromptRefs.materialBoundary,
     productReviewPromptRefs.locateMaterial,
+    ...Object.values(matchingPromptRefs(state)),
   ];
   return (
     'review:' + revisionId + ':' + createHash('sha256').update(JSON.stringify(basis)).digest('hex')
@@ -39,8 +56,9 @@ export async function queueReview(
   ctx: ServiceContext,
   source: z.infer<typeof interviewIds> & { revisionId: string },
   rubricVersion: string,
+  state?: InterviewState,
 ) {
-  const basis = reviewKey(source.revisionId, rubricVersion);
+  const basis = reviewKey(source.revisionId, rubricVersion, state);
   // Adopt an earlier-format job unless it has already pinned different review instructions.
   const [legacy] = await ctx.db
     .select({ id: jobs.id })
@@ -221,6 +239,7 @@ export async function retryReview(
       ctx,
       { projectId, interviewId, revisionId },
       archive.interview.state.rubricVersion,
+      archive.interview.state,
     );
     return;
   }

@@ -64,30 +64,42 @@ export const materialBoundaryPrompt: ModelPrompt = {
 
 const reviewModes =
   '结果正确不证明候选人讲过推导过程。只给结论时，只评价回答实际给出的结论。复核者自行补出的步骤、方法、验证和原因不得归给候选人，需要说明时明确标为复核说明。题目只问结果时，未展开过程不扣分。' +
-  '按面试官实际问出的内容核对证据。原理正确只能说明能解释原理。项目只认本人明确讲过的参与范围，不把团队结果归给个人，也不从假设推出亲历。改变条件的追问只看这次新判断。现场实现只做可复核的静态阅读或手推，除非有真实运行证据，不说代码运行通过、已实测或有效果。题目没有要求实现时，不能因为没给代码扣分。易错点只供检查，必须有回答原话才能认定错误。';
+  '按面试官实际问出的内容核对证据。原理正确只能说明能解释原理。项目只认本人明确讲过的参与范围，不把团队结果归给个人，也不从假设推出亲历。改变条件的追问只看这次新判断。现场实现只做可复核的静态阅读或手推，除非有真实运行证据，不说代码运行通过、已实测或有效果。题目没有要求实现时，不能因为没给代码扣分。易错点只供检查，必须有回答原话才能认定错误。' +
+  '\n若 reviewScopeMode 为 match_question，原题没有指定标准。只从同题候补选择一项直接符合实际问题的标准。questionQuote 必须逐字摘录本轮提问中的连续原文，与回答引文一起核对，不得按目录追加要求。不匹配则初评留空，核验逐条撤回。若为 open，仅根据本轮原话反馈表达，不评价专业能力、不补问题、不报知识缺口。' +
+  '\n用反例检验建议：把建议应用于题设允许的边界情况，能否修复原问题且仍满足其他交付项？若会丢掉某类应保留的结果、引入新错误或依赖缺失条件，改为保留原要求的做法，或先说明必须确认的条件。';
 
 export const evidenceReviewDraftPrompt: ModelPrompt = {
   ...reviewDraftPrompt,
   id: 'review.generate.product',
-  version: '3',
+  version: '4',
   template:
     reviewDraftPrompt.template +
     '\n\n' +
     reviewModes +
     '\n' +
+    '每个适用要点按原话、实际效果、必要改法整理一次。不同结论可共用原话，引用尽量短，保留必要限定。相同结论不拆成多条。不同优点、独立错误和建议均须保留，检查所有交付项，不按条数截断。\n' +
     'materialBoundary 来自只看题面和材料的独立检查，仍须回到原文核对。缺少范围或断因证据时，把合理的排查方案与未经证实的结论分开。即使没有现场材料，也不要把同时出现、计划、类比或假设升级成已发生的事实。对“可能”保留不确定性。题面没给必要条件，不以未猜中结果扣分。可以写可核对的边界，但不要求候选人为题面补造事实。',
 };
 
 export const evidenceReviewVerifyPrompt: ModelPrompt = {
   ...reviewVerifyPrompt,
   id: 'review.verify.product',
-  version: '5',
+  version: '6',
   template:
     reviewVerifyPrompt.template +
     '\n\n' +
     reviewModes +
     '\n' +
+    '先独立确定题干的各项要求，复用同一题设和计算结果，逐项核对每个 draftId 的原话、判断与建议。再交叉检查同一事实有无矛盾结论、建议有无互相破坏。建议不成立时不得 keep，保留有依据的判断并 revise，必要时注明未确定的前提。用简短 reason 说明关键依据，涉及改法时点明检验的边界，避免反复复述整题。\n' +
     '逐句核对 claim 中是谁说过或做过什么。若结果有据但方法由复核者补出，用 revise 删去无依据的过程归因，保留有据的结果。逐项区分“候选人提出的做法”和“现场已发生的事实”。评价一个解决办法的适用条件、原理或可行性，不代表它已在现场执行。若只评价其思路且不依赖材料事实，按 candidate_only 处理。引用现场材料只能从 materials.questionMaterial.text 原样截取一段连续文字，保留空格符号，不引用摘要，不拼接。每项裁决用一两句简短理由，仅输出最终结果。证据不够时直接选择 insufficient_evidence，不必另写完整替代条目或推演。materialBoundary 是在未见候选人答案或初评时取得的证据笔记。检查最终准备发布的 claim。只有 schema 要求 evidenceCheck 时才输出。若要求该字段且结论依赖现场事实，keep 或 revise 必须用 evidenceCheck.relation=supported，并给 materialQuote 逐字指向支持该断言的现场材料。仅复述候选人提出的计划、条件或排查方向，且不确认材料才能证明的事实时，填 candidate_only。不要用 candidate_only 给根因、实测结果或历史行为背书。若有其他合理解释仍无法排除，或题面遗漏了验证条件，不肯定也不判错。选择 insufficient_evidence 并给中性说明，或 revise 为只保留确实得到支持的部分。对没有现场材料的问答同样保留“更像”“可能”“我会”等限定，不把提出假设当作已确认。',
+};
+
+export const scopedVerifyPrompt: ModelPrompt = {
+  ...evidenceReviewVerifyPrompt,
+  version: evidenceReviewVerifyPrompt.version + '-scope1',
+  template:
+    evidenceReviewVerifyPrompt.template +
+    '\n本轮没有预先指定评价点。先以本轮提问为唯一依据，判断面试官明确要听哪一件事，在 selectedTarget 填唯一直接匹配的 criterionId，并在 questionQuote 逐字摘录要求候选人回答的那一小段问句。不要凭候选人顺带提到的内容、提问背景、先前问题或初评条目的先后选择。没有直接匹配就填 null，不得扩展要求。逐个检查 draftId，只有 selectedTarget 这一个评价点允许保留或修订。不能因为提到其他相关做法而评价它。其余全部 withdraw，不能把无关条目改挂到选中项。',
 };
 
 export const locateMaterialPrompt: ModelPrompt = {

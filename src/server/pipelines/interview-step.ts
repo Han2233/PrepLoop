@@ -43,6 +43,16 @@ export function interviewMainCriteria(role: RoleConfig, state: InterviewState) {
   return [criteria[rotation % criteria.length]!];
 }
 
+// Retain one preferred target for rotation. A technical detail or a change of
+// interview angle may make a different criterion of the very same task applicable.
+export function alternateQuestionCriteria(role: RoleConfig, state: InterviewState) {
+  if (!state.session || state.session.round === 'hr') return [];
+  const primary = interviewMainCriteria(role, state);
+  return interviewTopicCriteria(role, state.plan[state.mainIndex]!).filter(
+    (criterion) => !primary.includes(criterion),
+  );
+}
+
 function stepMaterials(
   state: InterviewState,
   role: RoleConfig,
@@ -53,6 +63,7 @@ function stepMaterials(
   const hr = state.session?.round === 'hr';
   const targeted = hr || !!(topic.practice?.routeExercise || topic.practice?.personalSkillId);
   const criteria = interviewMainCriteria(role, state);
+  const alternatives = state.status === 'asking' ? alternateQuestionCriteria(role, state) : [];
   const singleJudgment = Boolean(state.session);
   const previousDecision = state.turns.at(-1)?.decision?.proposal;
   return {
@@ -89,6 +100,12 @@ function stepMaterials(
       answer,
     })),
     criteria: criteria.map(({ criterionId, description }) => ({ criterionId, description })),
+    ...(alternatives.length > 0 && {
+      otherCriteria: alternatives.map(({ criterionId, description }) => ({
+        criterionId,
+        description,
+      })),
+    }),
     // A route exercise has a narrower scope than the matched catalog skill.
     templates:
       targeted || singleJudgment
@@ -258,7 +275,7 @@ export function recoverTimedOutMain(
         /你(?:的|在|.{0,4}(?:提到|负责|做过|说过))|结合(?:你的|以往)|上一题|刚才/u.test(question)
       )
         continue;
-      const checked = mainQuestionSchema(materials).safeParse({
+      const checked = mainQuestionSchema(materials, true).safeParse({
         question,
         basis: null,
         questionTemplateId: null,
@@ -288,7 +305,7 @@ function malformed(error: unknown): error is ModelCallError & {
 function recoveryQuestion(materials: InterviewMaterials, taskBrief?: string) {
   if (materials.depth?.format === 'task') {
     if (!taskBrief || materials.practice?.newScenario || !materials.materialOpportunity) return;
-    const checked = mainQuestionSchema(materials).safeParse({
+    const checked = mainQuestionSchema(materials, true).safeParse({
       question: '看这份材料，请给出你的解答。',
       material: taskBrief,
       basis: null,
@@ -314,7 +331,7 @@ function recoveryQuestion(materials: InterviewMaterials, taskBrief?: string) {
               '做「' + subject + '」时，你怎么判断结果能不能交付？',
               '关于「' + subject + '」，什么情况会让你改变原来的做法？',
             ];
-  const schema = mainQuestionSchema(materials);
+  const schema = mainQuestionSchema(materials, true);
   for (const question of questions) {
     const checked = schema.safeParse({
       question,
