@@ -81,7 +81,7 @@ describe('lessonGenerationProgress', () => {
   it('marks where a failed or cancelled job stopped', () => {
     const failed = lessonGenerationProgress({ ...base, status: 'failed', step: 'auditing' });
     expect(failed.stages.find((s) => s.id === 'review')?.state).toBe('stopped');
-    expect(failed.activity).toBe('在“审课”这一步停了下来，已完成的步骤都已保存。');
+    expect(failed.activity).toBe('在“审课”这一步停了下来。');
     expect(states({ status: 'cancelled', step: 'review_failed' })).toContain('review:stopped');
   });
 

@@ -1,10 +1,8 @@
-/**
- * How a failed lesson job should be explained. Quality failures restart from a fresh draft; every
- * other interruption keeps the saved steps and continues from the last checkpoint.
- */
-export type LessonFailureKind = 'quality' | 'inputs_changed' | 'source_missing' | 'service';
+export type LessonFailureKind =
+  'timeout' | 'quality' | 'inputs_changed' | 'source_missing' | 'service';
 
 export function lessonFailureKind(code: string | null | undefined): LessonFailureKind {
+  if (code === 'lesson_timeout') return 'timeout';
   if (code === 'lesson_quality_review') return 'quality';
   if (code === 'lesson_inputs_changed') return 'inputs_changed';
   if (code === 'lesson_source_missing' || code === 'lesson_invalid_input') return 'source_missing';
@@ -12,6 +10,12 @@ export function lessonFailureKind(code: string | null | undefined): LessonFailur
 }
 
 export const lessonFailureCopy = {
+  timeout: {
+    step: '生成超时',
+    reason:
+      '本次生成已达到 6 分钟上限。点“继续生成”后会从上次保存的进度继续，未保存的部分会重新处理。每次最多运行 6 分钟。',
+    action: '继续生成',
+  },
   quality: {
     step: '审课未通过',
     reason:
@@ -30,7 +34,7 @@ export const lessonFailureCopy = {
   },
   service: {
     step: '生成中断',
-    reason: '生成过程中服务没有正常返回，已完成的步骤都已保存。继续生成会从中断处接着做。',
+    reason: '服务中断了。继续生成会复用已保存的进度，未保存的部分可能需要重做。',
     action: '继续生成',
   },
 } satisfies Record<LessonFailureKind, { step: string; reason: string; action: string }>;

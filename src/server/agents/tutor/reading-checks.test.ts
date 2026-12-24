@@ -125,3 +125,58 @@ it('sends a draft back for revision when the reviewer endorses a wrong item or l
     reading.comparison!.quote,
   ]);
 });
+
+it.each([
+  [2, 1, true],
+  [1, 1, false],
+  [1, 3, false],
+] as const)('normalizes only a complete audit permutation %s, %s', async (a, b, valid) => {
+  const draft = {
+    title: '比较清单',
+    objectives: ['核对来源', '比较条目'],
+    practice: [],
+    steps: ['先核对清单。', '再比较条目。'].map((body) => ({
+      title: '核对',
+      body,
+      narration: body,
+      sourceNumbers: [],
+    })),
+  };
+  const answer = {
+    reading: { opening: [], comparison: null },
+    delivery: { condition: null, spoken: null },
+    timeCheck: null,
+    checks: [a, b].map((criterion) => ({
+      criterion,
+      task: 'step-' + criterion,
+      evidence: '证据' + criterion,
+    })),
+    edits: [],
+  };
+  const response = { content: JSON.stringify(answer) };
+  const fake = new FakeLLM({ 'lesson.audit': [response, response] });
+  const review = auditLesson(
+    {
+      role: '资料编辑',
+      skill: '检查',
+      feedback: null,
+      criteria: draft.objectives,
+      requirements: [],
+      passages: [],
+    },
+    draft,
+    { evalRunId: 'unit', recordCall: () => {} },
+    undefined,
+    createModelAdapter(fake, 'fake').generateStructured,
+  );
+  if (!valid) {
+    await expect(review).rejects.toMatchObject({ code: 'invalid_schema' });
+    return;
+  }
+  const result = await review;
+  expect(result.attempt).toBe(1);
+  expect(result.output.checks.map((c) => [c.criterion, c.evidence])).toEqual([
+    [1, '证据1'],
+    [2, '证据2'],
+  ]);
+});

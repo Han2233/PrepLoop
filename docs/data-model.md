@@ -216,3 +216,7 @@
 - 复盘任务键包含资料版本对应的转写标识、规则和各提示版本摘要。原始 PromptRef 仍随报告和调用保存。若成功纠正现场引文，核验决策留存 originalMaterialQuote 和最终 evidenceCheck。invalid_material_evidence 在展示中单独标记。历史记录不覆写。
 - 分段短课载荷可含 staged，检查点新增 opening 和 openingAudit，完成时记录 openingCall 和 openingReview。旧任务沿用原流程。上述变化均在已有 JSON 字段中，无关系表迁移。
 - 本地题库台账可选 leads 保存已核实的抽象考点及公开来源，leadIds 在提案中关联同岗位的相关线索。应用只读已发布的题库快照。
+
+### O15 短课续稿
+
+短课任务 generating 检查点新增可选 pendingDraft，保存已合并的首节及后续正文和对应调用记录。仅在首节已存在且续写完成时写入。读取时仍需首节和整课的审核流程，不向用户直接展示草稿。超时用现有任务错误码记录。无需数据库迁移。

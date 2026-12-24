@@ -1,6 +1,8 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { eq } from 'drizzle-orm';
-import { expect } from 'vitest';
+import { expect, vi } from 'vitest';
+import { JobLeaseLost } from '../jobs/queue';
+import { generationParams } from '../ai/config';
 import { FakeLLM } from '../ai/fake';
 import { createModelAdapter } from '../ai/model';
 import { jobs, lessons, llmCalls, projects, users } from '../db/schema';
@@ -13,7 +15,7 @@ import { createLessonHandler } from './lesson-job';
 import { lessonProgressSchema } from '../pipelines/lesson';
 import { lessonJobType, readLesson, requestLesson, resolveLesson } from './lessons';
 import { lessonWorkspace } from './lesson-workspace';
-import { enqueueJob } from './jobs';
+import { cancelJob, enqueueJob } from './jobs';
 
 databaseTest(
   'publishes one owned lesson after a retry and keeps other users and projects isolated',
@@ -35,6 +37,24 @@ databaseTest(
     await expect(
       requestLesson(ctx, projectId, { ...source, skillId: 'backend.cache.invalidation' }),
     ).rejects.toMatchObject({ code: 'not_found' });
+    const archived = await resolveLesson(ctx, projectId, source, 1);
+    const role = await loadRoleConfig('ai_app');
+    expect(archived.basis).toBe(
+      createHash('sha256')
+        .update(
+          JSON.stringify([
+            projectId,
+            source,
+            role.version,
+            role.rubricVersion,
+            '5',
+            { ...generationParams('lesson.generate', 'json_object'), reasoningEffort: 'high' },
+            archived.input.materials,
+            archived.input.retrieval,
+          ]),
+        )
+        .digest('hex'),
+    );
     const [id, duplicate] = await Promise.all([
       requestLesson(ctx, projectId, source),
       requestLesson(ctx, projectId, source),
@@ -515,6 +535,124 @@ databaseTest(
     });
     const calls = await db.select().from(llmCalls).where(eq(llmCalls.relatedId, rejectedId));
     expect(calls.filter((c) => c.purpose === 'lesson.generate')).toHaveLength(1);
+  },
+);
+
+databaseTest(
+  'stops a stalled audit at six minutes and resumes from a saved draft only on request',
+  async ({ db }) => {
+    const [owner] = await db
+      .insert(users)
+      .values({
+        email: 'lesson-budget@example.test',
+        displayName: 'Budget',
+      })
+      .returning({ ownerId: users.id });
+    const ctx = { db, ...owner! };
+    const { id: projectId } = await createProject(ctx, randomUUID(), {
+      title: '练习',
+      roleId: 'backend',
+    });
+    const source = { kind: 'skill', skillId: 'backend.cache.invalidation' } as const;
+    const id = await requestLesson(ctx, projectId, source);
+    const next = () =>
+      db
+        .select()
+        .from(jobs)
+        .where(eq(jobs.id, id))
+        .then((rows) => rows[0]!);
+    const models = createModelAdapter(new FakeLLM(), 'fake').generateStructured;
+    const budget = new AbortController();
+    const resumed = new AbortController();
+    const native = AbortSignal.timeout.bind(AbortSignal);
+    const windows = [budget, resumed];
+    const clock = vi
+      .spyOn(AbortSignal, 'timeout')
+      .mockImplementation((ms) => (ms === 360_000 ? windows.shift()!.signal : native(ms)));
+    const waiting = Promise.withResolvers<void>();
+    const unblock = Promise.withResolvers<void>();
+    const first = createLessonHandler(async (request) => {
+      if (request.purpose === 'lesson.audit') {
+        waiting.resolve();
+        await unblock.promise;
+        request.signal?.throwIfAborted();
+      }
+      return models(request);
+    });
+    const handlers = registerJobHandlers([[lessonJobType, first]]);
+    try {
+      const running = runNextJob(db, 'slow', handlers);
+      await Promise.race([waiting.promise, running]);
+      budget.abort();
+      await running;
+      expect(await next()).toMatchObject({
+        status: 'failed',
+        attempts: 1,
+        step: 'auditing',
+        lastError: 'lesson_timeout',
+      });
+      expect(await readLesson(ctx, projectId, id)).toBeNull();
+      expect(await runNextJob(db, 'no-automatic-retry', handlers)).toBe(false);
+      expect(await requestLesson(ctx, projectId, source)).toBe(id);
+      const resumedHandler = createLessonHandler(
+        createModelAdapter(new FakeLLM({ 'lesson.plan': [], 'lesson.generate': [] }), 'fake')
+          .generateStructured,
+      );
+      await runNextJob(
+        db,
+        'resume-after-timeout',
+        registerJobHandlers([[lessonJobType, resumedHandler]]),
+      );
+      expect(windows).toHaveLength(0);
+      expect(await next()).toMatchObject({ status: 'succeeded', attempts: 1 });
+      expect(await readLesson(ctx, projectId, id)).not.toBeNull();
+    } finally {
+      unblock.resolve();
+      clock.mockRestore();
+    }
+  },
+);
+
+databaseTest(
+  'cancellation and lease loss take precedence over a concurrent lesson deadline',
+  async ({ db }) => {
+    const [owner] = await db
+      .insert(users)
+      .values({ email: 'cancel-course@example.test', displayName: 'Cancel' })
+      .returning({ ownerId: users.id });
+    const ctx = { db, ...owner! };
+    const { id: projectId } = await createProject(ctx, randomUUID(), {
+      title: '练习',
+      roleId: 'backend',
+    });
+    const id = await requestLesson(ctx, projectId, {
+      kind: 'skill',
+      skillId: 'backend.cache.invalidation',
+    });
+    const [job] = await db.select().from(jobs).where(eq(jobs.id, id));
+    const budget = new AbortController();
+    const lease = new AbortController();
+    const lost = new JobLeaseLost();
+    const clock = vi.spyOn(AbortSignal, 'timeout').mockReturnValue(budget.signal);
+    try {
+      const handler = createLessonHandler(async () => {
+        await cancelJob(ctx, id);
+        budget.abort();
+        lease.abort(lost);
+        throw new Error('Interrupted');
+      });
+      await expect(
+        handler({ ctx, job: job!, signal: lease.signal, checkpoint: async () => {} }),
+      ).rejects.toBe(lost);
+      expect(await readLesson(ctx, projectId, id)).toBeNull();
+      expect(await lessonWorkspace(ctx, projectId, id)).toMatchObject({
+        kind: 'job',
+        status: 'cancelled',
+        error: null,
+      });
+    } finally {
+      clock.mockRestore();
+    }
   },
 );
 

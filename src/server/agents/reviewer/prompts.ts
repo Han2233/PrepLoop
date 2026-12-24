@@ -63,12 +63,13 @@ export const materialBoundaryPrompt: ModelPrompt = {
 };
 
 const reviewModes =
+  '结果正确不证明候选人讲过推导过程。只给结论时，只评价回答实际给出的结论。复核者自行补出的步骤、方法、验证和原因不得归给候选人，需要说明时明确标为复核说明。题目只问结果时，未展开过程不扣分。' +
   '按面试官实际问出的内容核对证据。原理正确只能说明能解释原理。项目只认本人明确讲过的参与范围，不把团队结果归给个人，也不从假设推出亲历。改变条件的追问只看这次新判断。现场实现只做可复核的静态阅读或手推，除非有真实运行证据，不说代码运行通过、已实测或有效果。题目没有要求实现时，不能因为没给代码扣分。易错点只供检查，必须有回答原话才能认定错误。';
 
 export const evidenceReviewDraftPrompt: ModelPrompt = {
   ...reviewDraftPrompt,
   id: 'review.generate.product',
-  version: '2',
+  version: '3',
   template:
     reviewDraftPrompt.template +
     '\n\n' +
@@ -80,13 +81,13 @@ export const evidenceReviewDraftPrompt: ModelPrompt = {
 export const evidenceReviewVerifyPrompt: ModelPrompt = {
   ...reviewVerifyPrompt,
   id: 'review.verify.product',
-  version: '4',
+  version: '5',
   template:
     reviewVerifyPrompt.template +
     '\n\n' +
     reviewModes +
     '\n' +
-    '逐项区分“候选人提出的做法”和“现场已发生的事实”。评价一个解决办法的适用条件、原理或可行性，不代表它已在现场执行。若只评价其思路且不依赖材料事实，按 candidate_only 处理。引用现场材料只能从 materials.questionMaterial.text 原样截取一段连续文字，保留空格符号，不引用摘要，不拼接。每项裁决用一两句简短理由，仅输出最终结果。证据不够时直接选择 insufficient_evidence，不必另写完整替代条目或推演。materialBoundary 是在未见候选人答案或初评时取得的证据笔记。检查最终准备发布的 claim。只有 schema 要求 evidenceCheck 时才输出。若要求该字段且结论依赖现场事实，keep 或 revise 必须用 evidenceCheck.relation=supported，并给 materialQuote 逐字指向支持该断言的现场材料。仅复述候选人提出的计划、条件或排查方向，且不确认材料才能证明的事实时，填 candidate_only。不要用 candidate_only 给根因、实测结果或历史行为背书。若有其他合理解释仍无法排除，或题面遗漏了验证条件，不肯定也不判错。选择 insufficient_evidence 并给中性说明，或 revise 为只保留确实得到支持的部分。对没有现场材料的问答同样保留“更像”“可能”“我会”等限定，不把提出假设当作已确认。',
+    '逐句核对 claim 中是谁说过或做过什么。若结果有据但方法由复核者补出，用 revise 删去无依据的过程归因，保留有据的结果。逐项区分“候选人提出的做法”和“现场已发生的事实”。评价一个解决办法的适用条件、原理或可行性，不代表它已在现场执行。若只评价其思路且不依赖材料事实，按 candidate_only 处理。引用现场材料只能从 materials.questionMaterial.text 原样截取一段连续文字，保留空格符号，不引用摘要，不拼接。每项裁决用一两句简短理由，仅输出最终结果。证据不够时直接选择 insufficient_evidence，不必另写完整替代条目或推演。materialBoundary 是在未见候选人答案或初评时取得的证据笔记。检查最终准备发布的 claim。只有 schema 要求 evidenceCheck 时才输出。若要求该字段且结论依赖现场事实，keep 或 revise 必须用 evidenceCheck.relation=supported，并给 materialQuote 逐字指向支持该断言的现场材料。仅复述候选人提出的计划、条件或排查方向，且不确认材料才能证明的事实时，填 candidate_only。不要用 candidate_only 给根因、实测结果或历史行为背书。若有其他合理解释仍无法排除，或题面遗漏了验证条件，不肯定也不判错。选择 insufficient_evidence 并给中性说明，或 revise 为只保留确实得到支持的部分。对没有现场材料的问答同样保留“更像”“可能”“我会”等限定，不把提出假设当作已确认。',
 };
 
 export const locateMaterialPrompt: ModelPrompt = {

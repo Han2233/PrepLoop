@@ -3,6 +3,7 @@ import { isPersonalKeyErrorCode } from '../../lib/deepseek-key';
 import { ModelCallError } from '../ai/types';
 import { lessons } from '../db/schema';
 import { AppError } from '../errors';
+import { JobLeaseLost } from '../jobs/queue';
 import { JobFailure } from '../jobs/types';
 import type { JobHandler } from '../jobs/worker';
 import {
@@ -15,7 +16,7 @@ import {
 import { lessonJobPayload, readLesson, resolveLesson } from './lessons';
 
 export function createLessonHandler(generate?: typeof generateStructured): JobHandler {
-  return async ({ ctx, job, signal, checkpoint }) => {
+  const processLesson: JobHandler = async ({ ctx, job, signal, checkpoint }) => {
     const parsed = lessonJobPayload.safeParse(job.payload);
     if (!parsed.success) throw new JobFailure('lesson_invalid_input', false);
     const { projectId, source, basis } = parsed.data;
@@ -34,6 +35,7 @@ export function createLessonHandler(generate?: typeof generateStructured): JobHa
         parsed.data.version === 5 ? parsed.data.publicCandidates : undefined,
         parsed.data.roleVersion,
       );
+      signal.throwIfAborted();
       const inputsMatch = parsed.data.sourceHash
         ? resolved.sourceHash === parsed.data.sourceHash
         : resolved.basis === basis;
@@ -74,6 +76,7 @@ export function createLessonHandler(generate?: typeof generateStructured): JobHa
         async (step, state) => {
           // Some optional presentation fields normalize to undefined when the model sends
           // an invalid cue. The persisted checkpoint represents their absence in JSON.
+          signal.throwIfAborted();
           await checkpoint({ step, state: JSON.parse(JSON.stringify(state)) });
           stage = step;
         },
@@ -82,6 +85,7 @@ export function createLessonHandler(generate?: typeof generateStructured): JobHa
         (parsed.data.version ?? 1) >= 4,
         'staged' in parsed.data && parsed.data.staged,
       );
+      signal.throwIfAborted();
       const published = {
         ...saved,
         state: {
@@ -101,6 +105,7 @@ export function createLessonHandler(generate?: typeof generateStructured): JobHa
         },
       };
       await ctx.db.transaction(async (db) => {
+        signal.throwIfAborted();
         await checkpoint(published, db);
         await db.insert(lessons).values({
           id: job.id,
@@ -116,6 +121,7 @@ export function createLessonHandler(generate?: typeof generateStructured): JobHa
           model: call.responseModel ?? call.requestedModel,
           idempotencyKey: basis,
         });
+        signal.throwIfAborted();
       });
       return { status: 'succeeded', ...published };
     } catch (error) {
@@ -131,6 +137,29 @@ export function createLessonHandler(generate?: typeof generateStructured): JobHa
               (error.code === 'truncated' || error.code === 'invalid_schema')),
         );
       throw error;
+    }
+  };
+
+  return async (execution) => {
+    const lease = execution.signal;
+    lease.throwIfAborted();
+    // Each worker claim, including an explicit resume, starts a new deadline.
+    const deadline = AbortSignal.timeout(6 * 60_000);
+    const signal = AbortSignal.any([lease, deadline]);
+    // Release the worker even if a provider ignores cancellation. Late work cannot
+    // checkpoint or publish once the signal has fired.
+    const onAbort = Promise.withResolvers<never>();
+    const stop = () => onAbort.reject(signal.reason);
+    signal.addEventListener('abort', stop, { once: true });
+    try {
+      return await Promise.race([processLesson({ ...execution, signal }), onAbort.promise]);
+    } catch (error) {
+      lease.throwIfAborted();
+      if (error instanceof JobLeaseLost) throw error;
+      if (deadline.aborted) throw new JobFailure('lesson_timeout', false);
+      throw error;
+    } finally {
+      signal.removeEventListener('abort', stop);
     }
   };
 }

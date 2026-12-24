@@ -68,3 +68,21 @@ export function quantityError(
   }[operator];
   if (matches !== (finding.issueType === null)) return 'contradictory_quantity_check';
 }
+
+// Detect an explicit worked equation attributed to the speaker using operands
+// absent from the entire answer. A result alone never establishes the method.
+export function unsupportedDerivation({ qa, utterances }: ReviewContext, claim: string) {
+  const spoken = new Set(qa.answerUtteranceIds.flatMap((id) => numbers(utterances.get(id)!.text)));
+  const equations = /(?<![\d.])\d+(?:\.\d+)?(?:\s*[-+×÷*/−]\s*\d+(?:\.\d+)?)+\s*=/gu;
+  for (const sentence of claim.normalize('NFKC').split(/[。！？\n]/u)) {
+    const attribution = sentence.match(
+      /(?:候选人|应聘者|回答中|你)(?!没有|未|并未)[^。]{0,48}?(?:算|推导|列式|代入|写出|给出|列出|使用|采用)/u,
+    );
+    if (!attribution) continue;
+    const credited = sentence.slice(attribution.index).split(/复核说明|独立复算|系统复算/u)[0]!;
+    for (const [formula] of credited.matchAll(equations)) {
+      if (numbers(formula.replace(/[-−]/gu, ' ')).some((n) => !spoken.has(n))) return true;
+    }
+  }
+  return false;
+}

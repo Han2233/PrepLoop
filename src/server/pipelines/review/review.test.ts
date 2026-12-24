@@ -698,3 +698,32 @@ it('withholds feedback citing a nonexistent piece of material', async () => {
     validationErrors: ['invalid_material_evidence'],
   });
 });
+
+it('does not credit a reconstruction to a candidate who gave only the result', async () => {
+  const response = '还可以用21小时。';
+  const assess = async (claim: string, text = response, revise = false) => {
+    const source = {
+      ...allocation,
+      utterances: [allocation.utterances[0]!, { ...allocation.utterances[1]!, text }],
+    };
+    const finding = { ...praise, claim, evidence: [{ utteranceId: 'a', quote: response }] };
+    const decision = {
+      ...keep,
+      quantityCheck: { notApplicable: '无需另算。' },
+      ...(revise && { verdict: 'revise', replacement: finding }),
+    };
+    return (await exercise([finding], [decision], source, cards, null).result).verified[0]!;
+  };
+  const falseAttribution = '候选人按题设核算了余额：80－59＝21小时。';
+  for (const revise of [false, true]) {
+    expect(await assess(falseAttribution, response, revise)).toMatchObject({
+      verdict: 'insufficient_evidence',
+      validationErrors: ['unsupported_derivation'],
+      finding: null,
+      nextAction: null,
+    });
+  }
+  expect((await assess(falseAttribution, '80减去59，' + response)).verdict).toBe('keep');
+  expect((await assess('候选人算出了21小时。复核说明：80－59＝21。')).verdict).toBe('keep');
+  expect((await assess('候选人给出的剩余时间为21小时。')).verdict).toBe('keep');
+});

@@ -361,6 +361,11 @@ export async function resolveLesson(
   const identifiers = [projectId, source, role.version, role.rubricVersion];
   const digest = (parts: unknown[]) =>
     createHash('sha256').update(JSON.stringify(parts)).digest('hex');
+  // Jobs without a source hash authenticate the original generation settings.
+  const authorParams = (purpose: 'lesson.plan' | 'lesson.revise' | 'lesson.generate') => {
+    const params = generationParams(purpose, 'json_object');
+    return inputVersion < 4 ? { ...params, reasoningEffort: 'high' as const } : params;
+  };
   // V1 jobs predate route targets. Recompute their enqueue-time signature to authenticate the original inputs.
   const basis = digest([
     ...identifiers,
@@ -380,7 +385,7 @@ export async function resolveLesson(
             ? ['8', '5', '5', '3']
             : [
                 judgmentPrompt.version,
-                generationParams('lesson.plan', 'json_object'),
+                authorParams('lesson.plan'),
                 ...(inputVersion >= 4
                   ? [
                       choiceSolutionPrompt.version,
@@ -392,17 +397,17 @@ export async function resolveLesson(
                 transferPrompt.version,
                 generationParams('lesson.transfer', 'json_object'),
                 lessonPrompt.version,
-                lessonAuditPrompt.version,
-                lessonTimingAuditPrompt.version,
+                inputVersion < 4 ? '31' : lessonAuditPrompt.version,
+                inputVersion < 4 ? '31' : lessonTimingAuditPrompt.version,
                 lessonRevisionPrompt.version,
                 ...(inputVersion >= 4
                   ? [lessonWidgetPrompt.version, generationParams('lesson.widget', 'json_object')]
                   : []),
               ]),
           generationParams('lesson.audit', 'json_object'),
-          generationParams('lesson.revise', 'json_object'),
+          authorParams('lesson.revise'),
         ]),
-    generationParams('lesson.generate', 'json_object'),
+    authorParams('lesson.generate'),
     original.materials,
     original.retrieval,
     ...privateInputs,

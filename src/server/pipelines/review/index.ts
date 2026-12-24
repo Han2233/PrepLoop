@@ -14,7 +14,7 @@ import type { RoleConfig } from '../../content/role-config';
 import type { PublicCard } from '../../domain/public-card';
 import { reviewAction } from '../../domain/review-action';
 import { prepareReview, type ReviewInput } from './context';
-import { quantityError } from './quantity-check';
+import { quantityError, unsupportedDerivation } from './quantity-check';
 import { validateFinding } from './validate-finding';
 
 export type { ReviewInput } from './context';
@@ -159,7 +159,13 @@ export async function runReview(
         evidenceCheck.relation === 'undetermined' ||
         (evidenceCheck.relation === 'supported' &&
           !material.includes(evidenceCheck.materialQuote)));
+    const overclaim =
+      reviewOptions.product &&
+      accepted &&
+      checked.finding &&
+      unsupportedDerivation(context, checked.finding.claim);
     const validationErrors = [...checked.validationErrors];
+    if (overclaim) validationErrors.push('unsupported_derivation');
     if (materialProblem) validationErrors.push('invalid_material_evidence');
     if (missingReplay) validationErrors.push('missing_independent_replay');
     if (quantityProblem) validationErrors.push(quantityProblem);
@@ -170,17 +176,19 @@ export async function runReview(
       draftId: original.draftId,
       decision: restored ? { ...decision, ...restored } : decision,
       verdict,
-      reason: materialProblem
-        ? evidenceCheck?.relation === 'undetermined'
-          ? '题面材料不足以判断这一点，本条不计入练习结果。'
-          : '系统未能核对这条评价引用的材料，本条不计入练习结果。'
-        : quantityProblem
-          ? '这条反馈的数量关系没有通过复算，请对照本题条件和回答核实。'
-          : missingReplay
-            ? '缺少反例的独立复算，无法确认这条判断。'
-            : accepted && !finding
-              ? '引用校验未通过，无法确认这条判断。'
-              : decision.reason,
+      reason: overclaim
+        ? '系统无法确认推导步骤来自你的回答，本条不计入练习结果。'
+        : materialProblem
+          ? evidenceCheck?.relation === 'undetermined'
+            ? '题面材料不足以判断这一点，本条不计入练习结果。'
+            : '系统未能核对这条评价引用的材料，本条不计入练习结果。'
+          : quantityProblem
+            ? '这条反馈的数量关系没有通过复算，请对照本题条件和回答核实。'
+            : missingReplay
+              ? '缺少反例的独立复算，无法确认这条判断。'
+              : accepted && !finding
+                ? '引用校验未通过，无法确认这条判断。'
+                : decision.reason,
       finding,
       validationErrors,
       nextAction: type && finding ? { type, instruction: finding.suggestion! } : null,

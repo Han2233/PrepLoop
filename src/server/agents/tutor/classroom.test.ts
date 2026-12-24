@@ -254,6 +254,75 @@ it('grounds classroom explanations in the visible figure and distinguishes expec
   expect(stream.mock.calls[1]![0].messages.at(-1)!.content).not.toContain('读屏后确定下一步');
 });
 
+it('lets the grounding pass identify the current worked example without turning it into a rule for another case', async () => {
+  const example = '这批稿件只在编辑选定的四篇中调整顺序。';
+  const lesson = {
+    content: {
+      title: '选稿',
+      objectives: ['辨认范围'],
+      skillId: 'open.selection',
+      sourcePassageIds: [],
+      practice: [question],
+      steps: [
+        {
+          id: 'first',
+          title: '示例',
+          body: example,
+          narration: '编辑只动了顺序。',
+          sourcePassageIds: [],
+          check: question,
+        },
+        {
+          id: 'other',
+          title: '另一批',
+          body: '第二批可以另外增稿。',
+          narration: '另一批有自己的规则。',
+          sourcePassageIds: [],
+        },
+      ],
+    },
+    retrieval: { ...retrievalDefaults, roleId: 'open', query: '', skillIds: [], hits: [] },
+  };
+  const input = {
+    turnId: 'ab6f33c3-0175-49da-b3db-883285b501f8',
+    stepId: 'first',
+    question: '这批稿件只调整顺序，能让之前没入选的稿件被读者看到吗？',
+  };
+  const labels = { change: '调序', effect: '增加稿件' };
+  const llm = new FakeLLM({
+    'tutor.ground': [
+      { content: JSON.stringify({ relation: null }) },
+      { content: JSON.stringify({ relation: { ...labels, ruleQuote: example } }) },
+      { content: JSON.stringify({ relation: { ...labels, ruleQuote: null } }) },
+    ],
+  });
+  const calls = vi.spyOn(llm, 'complete');
+  const stream = vi.fn(
+    (_request: Parameters<typeof streamChat>[0]) => new ReadableStream<string>(),
+  );
+  const generate = createModelAdapter(llm, 'fake').generateStructured;
+  await tutorReply(ctx, lesson, [], input, undefined, stream, generate);
+  const visible = calls.mock.calls[0]![0].messages[0]!.content;
+  expect(visible).toContain(example);
+  expect(visible).not.toContain('第二批可以另外增稿');
+  expect(visible).not.toContain(question.answer);
+  expect(JSON.stringify(stream.mock.calls[0]![0].messages)).not.toContain(question.answer);
+  expect(JSON.stringify(stream.mock.calls[0]![0].messages)).not.toContain(question.explanation);
+  await tutorReply(
+    ctx,
+    lesson,
+    [],
+    { ...input, question: '换成我司的系统，能新增吗？' },
+    undefined,
+    stream,
+    generate,
+  );
+  expect(calls.mock.calls).toHaveLength(3);
+  const separate = stream.mock.calls[1]![0].messages;
+  expect(JSON.stringify(separate)).not.toContain(example);
+  expect(JSON.parse(separate.at(-1)!.content).relation.ruleQuote).toBeNull();
+});
+
 it('verifies relationship rules against the current case and keeps an earlier tutor guess out of the answer', async () => {
   const exercise = '报名页显示编号，后台会给受理回执。';
   const input = {

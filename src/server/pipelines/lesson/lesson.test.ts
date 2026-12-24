@@ -1,6 +1,7 @@
 import { expect, it, vi } from 'vitest';
 import { jobProgressSchema } from '../../jobs/types';
 import { createModelAdapter } from '../../ai/model';
+import { generationParams } from '../../ai/config';
 import { FakeLLM } from '../../ai/fake';
 import { loadRoleConfig } from '../../content/load-role-config';
 import { loadKnowledgeCards } from '../../content/load-knowledge-cards';
@@ -11,6 +12,74 @@ import { tryLocalLessonRevision } from '../../agents/tutor/local-revision';
 import { stageSentences } from '../../../lib/narration-sentences';
 import { LessonQualityError, planCheckpointSchema, prepareLesson, runLesson } from './index';
 import { ModelCallError } from '../../ai/types';
+
+it('keeps reasoning enabled and independent review at full effort while drafting efficiently', () => {
+  for (const purpose of [
+    'lesson.plan',
+    'lesson.generate',
+    'lesson.revise',
+    'lesson.widget',
+  ] as const)
+    expect(generationParams(purpose, 'json_object')).toMatchObject({
+      thinking: 'enabled',
+      reasoningEffort: 'low',
+    });
+  for (const purpose of [
+    'lesson.audit',
+    'lesson.audit_opening',
+    'lesson.check_choice',
+    'lesson.solve_choice',
+    'lesson.transfer',
+    'review.verify',
+  ] as const)
+    expect(generationParams(purpose, 'json_object')).toMatchObject({
+      thinking: 'enabled',
+      reasoningEffort: 'high',
+    });
+});
+
+it('resumes a finished continuation after the opening audit failed without regenerating the draft', async () => {
+  const role = await loadRoleConfig('backend');
+  const input = prepareLesson(
+    role,
+    await loadKnowledgeCards(role),
+    'backend.cache.invalidation',
+    null,
+  )!;
+  const recordCall = vi.fn();
+  const ctx = { evalRunId: 'unit', recordCall };
+  const model = createModelAdapter(new FakeLLM(), 'fake').generateStructured;
+  const interrupted: typeof model = async (request) => {
+    if (request.purpose === 'lesson.audit_opening') throw new ModelCallError('provider_error');
+    return model(request);
+  };
+  const saved = vi.fn<NonNullable<Parameters<typeof runLesson>[5]>>(async () => {});
+  await expect(
+    runLesson(input, ctx, undefined, interrupted, undefined, saved, [], undefined, true, true),
+  ).rejects.toMatchObject({ code: 'provider_error' });
+  const prior = recordCall.mock.calls.find(([row]) => row.purpose === 'lesson.generate')![0];
+  const latest = planCheckpointSchema.parse(JSON.parse(JSON.stringify(saved.mock.lastCall?.[1])));
+  expect(latest.openingAudit).toBeUndefined();
+  recordCall.mockClear();
+  const resumed = await runLesson(
+    input,
+    ctx,
+    undefined,
+    model,
+    latest,
+    undefined,
+    [],
+    undefined,
+    true,
+    true,
+  );
+  expect(recordCall.mock.calls.map(([row]) => row.purpose)).toEqual([
+    'lesson.audit_opening',
+    'lesson.audit',
+  ]);
+  expect(resumed.call.invocationId).toBe(prior.invocationId);
+  expect(resumed.content.steps[0]?.body).toBe(latest.opening?.output.steps[0]?.body);
+});
 
 it('resumes the audited opening when writing the continuation was interrupted', async () => {
   const role = await loadRoleConfig('backend');

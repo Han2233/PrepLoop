@@ -133,6 +133,8 @@ const openingProgress = {
   openingAudit: z.object({ output: openingAuditSchema, call: callSchema }).nullable().optional(),
 };
 export const planCheckpointSchema = z.object({
+  // The combination has been validated but has not passed independent review yet.
+  pendingDraft: authored.optional(),
   plan: planned,
   selectedHints,
   sourceSelection: selectionSchema.optional(),
@@ -292,13 +294,22 @@ export async function runLesson(
     });
   let initial = previous?.initial;
   if (!initial && staged && plan) {
-    const checkpointOpening = () =>
-      checkpoint?.('generating', {
-        plan: plan!,
-        ...(sourceSelection && { sourceSelection }),
-        ...(hints && { selectedHints: hints }),
-        ...openingProgress,
-      });
+    let pendingDraft = progress && 'pendingDraft' in progress ? progress.pendingDraft : undefined;
+    // Either parallel call can finish first. Serialize writes so a slower checkpoint
+    // cannot erase the peer's result. Neither checkpoint is a publication.
+    let writes = Promise.resolve();
+    const checkpointOpening = () => {
+      writes = writes.then(() =>
+        checkpoint?.('generating', {
+          plan: plan!,
+          ...(sourceSelection && { sourceSelection }),
+          ...(hints && { selectedHints: hints }),
+          ...openingProgress,
+          ...(pendingDraft && { pendingDraft }),
+        }),
+      );
+      return writes;
+    };
     if (!openingProgress.opening) {
       try {
         const { output, ...call } = await generateLesson(
@@ -338,10 +349,30 @@ export async function runLesson(
         }
         await checkpointOpening();
       };
-      const continueDraft = () =>
-        generateLesson(authorMaterials, ctx, signal, generate, undefined, plan.output, {
-          opening: opening.output.steps[0],
-        });
+      const continueDraft = async () => {
+        if (pendingDraft) return pendingDraft;
+        const { output, ...call } = await generateLesson(
+          authorMaterials,
+          ctx,
+          signal,
+          generate,
+          undefined,
+          plan.output,
+          {
+            opening: opening.output.steps[0],
+          },
+        );
+        pendingDraft = {
+          output: draftSchema.parse({
+            ...output,
+            steps: [...opening.output.steps, ...output.steps],
+          }),
+          call: callSchema.parse(call),
+        };
+        // With the audit already saved we can move directly to the whole-draft checkpoint.
+        if (openingProgress.openingAudit === undefined) await checkpointOpening();
+        return pendingDraft;
+      };
       // Wait for both calls to settle before returning, including on a retryable failure.
       const [reviewed, continued] = await Promise.allSettled([reviewOpening(), continueDraft()]);
       signal?.throwIfAborted();
@@ -349,14 +380,7 @@ export async function runLesson(
       if (continued.status === 'rejected') {
         if (!optionalDraftFailure(continued.reason)) throw continued.reason;
       } else {
-        const { output, ...call } = continued.value;
-        initial = {
-          output: draftSchema.parse({
-            ...output,
-            steps: [...opening.output.steps, ...output.steps],
-          }),
-          call: callSchema.parse(call),
-        };
+        initial = continued.value;
         assembledFromOpening = true;
       }
     }

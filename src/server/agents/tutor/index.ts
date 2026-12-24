@@ -432,102 +432,125 @@ export async function auditLesson(
               '\n这是学员主动加入的具体考点。检查问题里自带的假设，并逐句核对正文、图注和口播对机制的解释。凡声称某个条件会使一件事更可能、更早或一定发生，找出题设或可靠知识支持的具体动作。若条件只影响某一步的比较或选择，却被说成也改变了另一步的机会，把原话和正确的因果关系写进 edits。先逐条核对 mechanismClaims 里每个谓语；有两个先后步骤时，分别看前一步怎样取得对象、后一步怎样比较或决定。后一步所用的信息若不能解释前一步发生的概率，把原句指给作者重写。遇到未由题意或可信资料支撑的实现细节，优先删去多余断言。',
           }
         : auditInstructions,
-    schema: currentLessonAuditSchema.superRefine((audit, ctx) => {
-      for (const message of readingIssues(audit.reading, draftFields)) {
-        ctx.addIssue({ code: 'custom', path: ['reading'], message });
-      }
-      for (const message of deliveryReviewIssues(
-        audit.delivery,
-        draftFields,
-        taskFields,
-        audit.edits,
-      )) {
-        ctx.addIssue({ code: 'custom', path: ['delivery'], message });
-      }
-      const timing = audit.timeCheck;
-      if (!timing && timeFocus) {
-        ctx.addIssue({
-          code: 'custom',
-          path: ['timeCheck'],
-          message: 'Review the temporal decision named by the lesson plan.',
-        });
-      }
-      if (timing) {
-        const paths = [timing.eventAfter, timing.visibleAfter];
-        if (
-          paths.every((p) => p.coverage === 'irrelevant') ||
-          paths.some((p) =>
-            p.coverage === 'explained'
-              ? !p.line ||
-                !Object.hasOwn(evidenceLines, p.line) ||
-                (!!timeFocus && !p.line.includes('.narration/'))
-              : p.line !== null,
-          ) ||
-          (timing.verdict === 'supported' && paths.some((p) => p.coverage === 'missing'))
-        ) {
+    schema: currentLessonAuditSchema
+      .extend({
+        checks: currentLessonAuditSchema.shape.checks.length(materials.criteria.length),
+        reviews: currentLessonAuditSchema.shape.reviews
+          .unwrap()
+          .length(reviewKinds.length)
+          .optional(),
+        reading: currentLessonAuditSchema.shape.reading.extend({
+          opening: currentLessonAuditSchema.shape.reading.shape.opening.length(identifiers.length),
+        }),
+      })
+      .superRefine((audit, ctx) => {
+        for (const message of readingIssues(audit.reading, draftFields)) {
+          ctx.addIssue({ code: 'custom', path: ['reading'], message });
+        }
+        for (const message of deliveryReviewIssues(
+          audit.delivery,
+          draftFields,
+          taskFields,
+          audit.edits,
+        )) {
+          ctx.addIssue({ code: 'custom', path: ['delivery'], message });
+        }
+        const timing = audit.timeCheck;
+        if (!timing && timeFocus) {
           ctx.addIssue({
             code: 'custom',
             path: ['timeCheck'],
-            message:
-              'Identify a displayed sentence for each explained path; mark absent relevant paths missing and revise them.',
+            message: 'Review the temporal decision named by the lesson plan.',
           });
         }
-        const refs = [timing.observation.field, timing.later.field, timing.decidingEvidence.field];
+        if (timing) {
+          const paths = [timing.eventAfter, timing.visibleAfter];
+          if (
+            paths.every((p) => p.coverage === 'irrelevant') ||
+            paths.some((p) =>
+              p.coverage === 'explained'
+                ? !p.line ||
+                  !Object.hasOwn(evidenceLines, p.line) ||
+                  (!!timeFocus && !p.line.includes('.narration/'))
+                : p.line !== null,
+            ) ||
+            (timing.verdict === 'supported' && paths.some((p) => p.coverage === 'missing'))
+          ) {
+            ctx.addIssue({
+              code: 'custom',
+              path: ['timeCheck'],
+              message:
+                'Identify a displayed sentence for each explained path; mark absent relevant paths missing and revise them.',
+            });
+          }
+          const refs = [
+            timing.observation.field,
+            timing.later.field,
+            timing.decidingEvidence.field,
+          ];
+          if (
+            refs.some(
+              (ref) =>
+                !draftFields.has(ref) || !/^step-\d+\.(body|narration|diagram|caption)$/.test(ref),
+            ) ||
+            (timeFocus && !timing.later.field.endsWith('.narration')) ||
+            (timing.verdict === 'revise' &&
+              !audit.edits.some((e) => refs.some((ref) => draftFields.get(ref)?.includes(e.quote))))
+          ) {
+            ctx.addIssue({
+              code: 'custom',
+              path: ['timeCheck'],
+              message:
+                'Identify actual teaching fields, use narration for the planned later outcome, and quote one of them in a required edit.',
+            });
+          }
+        }
         if (
-          refs.some(
-            (ref) =>
-              !draftFields.has(ref) || !/^step-\d+\.(body|narration|diagram|caption)$/.test(ref),
-          ) ||
-          (timeFocus && !timing.later.field.endsWith('.narration')) ||
-          (timing.verdict === 'revise' &&
-            !audit.edits.some((e) => refs.some((ref) => draftFields.get(ref)?.includes(e.quote))))
+          audit.checks.length !== materials.criteria.length ||
+          audit.checks
+            .toSorted((a, b) => a.criterion - b.criterion)
+            .some(
+              (check, i) =>
+                check.criterion !== i + 1 ||
+                (check.task !== null && !teachingSteps.some((step) => step.id === check.task)),
+            )
         ) {
           ctx.addIssue({
             code: 'custom',
-            path: ['timeCheck'],
+            path: ['checks'],
             message:
-              'Identify actual teaching fields, use narration for the planned later outcome, and quote one of them in a required edit.',
+              'Provide one audit check in order per criterion; reference an actual teaching step.',
           });
         }
-      }
-      if (
-        audit.checks.length !== materials.criteria.length ||
-        audit.checks.some(
-          (check, i) =>
-            check.criterion !== i + 1 ||
-            (check.task !== null && !teachingSteps.some((step) => step.id === check.task)),
+        if (audit.checks.some((check) => check.task === null) && !audit.edits.length) {
+          ctx.addIssue({
+            code: 'custom',
+            path: ['edits'],
+            message: 'A missing explanation needs a concrete edit.',
+          });
+        }
+        const reviews = audit.reviews ?? [];
+        if (
+          reviews.length !== reviewKinds.length ||
+          !reviewKinds.every((kind) => reviews.some((r) => r.kind === kind)) ||
+          reviews.some(
+            (r) =>
+              !draftFields.has(r.field) ||
+              (r.kind === 'progression' && r.field.startsWith('question-')) ||
+              (r.conclusion === 'revise' &&
+                !audit.edits.some((e) => draftFields.get(r.field)?.includes(e.quote))),
+          )
         )
-      ) {
-        ctx.addIssue({
-          code: 'custom',
-          message:
-            'Provide one audit check in order per criterion; reference an actual teaching step.',
-        });
-      }
-      if (audit.checks.some((check) => check.task === null) && !audit.edits.length) {
-        ctx.addIssue({ code: 'custom', message: 'A missing explanation needs a concrete edit.' });
-      }
-      const reviews = audit.reviews ?? [];
-      if (
-        reviews.length !== reviewKinds.length ||
-        !reviewKinds.every((kind) => reviews.some((r) => r.kind === kind)) ||
-        reviews.some(
-          (r) =>
-            !draftFields.has(r.field) ||
-            (r.kind === 'progression' && r.field.startsWith('question-')) ||
-            (r.conclusion === 'revise' &&
-              !audit.edits.some((e) => draftFields.get(r.field)?.includes(e.quote))),
-        )
-      )
-        ctx.addIssue({
-          code: 'custom',
-          message:
-            'Review each requested kind once at a listed draft field. A revise verdict needs an edit quoting that field.',
-        });
-      if (!audit.edits.every((edit) => fields.some((field) => field.includes(edit.quote)))) {
-        ctx.addIssue({ code: 'custom', message: 'Quote a contiguous passage of the draft.' });
-      }
-    }),
+          ctx.addIssue({
+            code: 'custom',
+            path: ['reviews'],
+            message:
+              'Review each requested kind once at a listed draft field. A revise verdict needs an edit quoting that field.',
+          });
+        if (!audit.edits.every((edit) => fields.some((field) => field.includes(edit.quote)))) {
+          ctx.addIssue({ code: 'custom', message: 'Quote a contiguous passage of the draft.' });
+        }
+      }),
     example: sample,
     offlineOutput: () => ({ ...sample, reading }),
     messages: [
@@ -591,5 +614,7 @@ export async function auditLesson(
         instruction: (required.instruction + ' ' + edits[index]!.instruction).slice(0, 320),
       };
   }
-  return { ...result, output: { ...result.output, edits } };
+  // Each check carries its own criterion number and evidence. Never infer a missing number.
+  const checks = result.output.checks.toSorted((a, b) => a.criterion - b.criterion);
+  return { ...result, output: { ...result.output, checks, edits } };
 }

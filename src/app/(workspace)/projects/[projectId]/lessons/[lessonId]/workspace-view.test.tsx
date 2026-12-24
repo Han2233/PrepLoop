@@ -360,7 +360,7 @@ it('tells a quality review apart from an interrupted service call', async () => 
   expect(quality).toContain('重新生成');
   const service = await readStatus('lesson_provider_error');
   expect(service).toContain('生成中断');
-  expect(service).toContain('已完成的步骤都已保存');
+  expect(service).not.toContain('已完成的步骤都已保存');
   expect(service).toContain('继续生成');
   expect(service).not.toContain('审课未通过');
   expect(service).toContain('在“审课”这一步停了下来');
@@ -412,4 +412,12 @@ it('shows public reading first, then displays only the first audited section whi
   expect(audited).toContain('第一节已核验');
   expect(audited).toContain('先查看有日期的记录。');
   expect(audited).not.toContain(brief.text);
+});
+
+it('shows the attempt limit and keeps the existing resume action for a timed out course', async () => {
+  const timeout = await readStatus('lesson_timeout');
+  expect(timeout).toContain('6 分钟');
+  expect(timeout).toContain('继续生成');
+  expect(timeout).toContain('上次保存');
+  expect(timeout).not.toContain('都已保存');
 });

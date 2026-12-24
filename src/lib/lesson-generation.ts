@@ -59,7 +59,7 @@ function currentStage(s: LessonGenerationSnapshot): LessonGenerationStageId | nu
 function activity(s: LessonGenerationSnapshot, current: LessonGenerationStageId | null) {
   if (current === null) return '短课已生成。';
   const stopped = s.status === 'failed' || s.status === 'cancelled';
-  if (stopped) return `在“${labels[current]}”这一步停了下来，已完成的步骤都已保存。`;
+  if (stopped) return `在“${labels[current]}”这一步停了下来。`;
   switch (current) {
     case 'queued':
       return s.step === 'start'

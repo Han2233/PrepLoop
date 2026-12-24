@@ -12,6 +12,7 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
+    "ai:health": "tsx scripts/ai-health.ts",
     "worker": "tsx scripts/worker.ts",
     "lint": "eslint --max-warnings=0",
     "typecheck": "next typegen && tsc --noEmit",
