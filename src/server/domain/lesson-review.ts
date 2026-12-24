@@ -28,12 +28,19 @@ export function criteriaCovered(audit: { checks: readonly CriterionCheck[] }) {
 
 /**
  * After the revision budget is spent, pick the most revised draft whose own audit located every
- * criterion. Returns -1 when no reviewed draft qualifies.
+ * criterion and has no blocking findings. Returns -1 when no reviewed draft qualifies.
  */
 export function publishableDraftIndex(
-  audits: readonly ({ checks: readonly CriterionCheck[] } | undefined)[],
+  audits: readonly (
+    { checks: readonly CriterionCheck[]; edits?: readonly { severity?: string }[] } | undefined
+  )[],
 ) {
-  return audits.findLastIndex((audit) => audit !== undefined && criteriaCovered(audit));
+  return audits.findLastIndex(
+    (audit) =>
+      audit !== undefined &&
+      criteriaCovered(audit) &&
+      !audit.edits?.some((edit) => edit.severity !== 'polish'),
+  );
 }
 
 function questionText(question: PracticeItem) {

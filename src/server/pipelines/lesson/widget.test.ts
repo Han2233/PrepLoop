@@ -10,7 +10,13 @@ import {
   sampleWidgetHtml,
   sampleWidgetNarration,
 } from '../../../lib/lesson-widget-sample';
-import { lessonProgressSchema, prepareLesson, runLesson } from './index';
+import {
+  hasPublishableReview,
+  LessonQualityError,
+  lessonProgressSchema,
+  prepareLesson,
+  runLesson,
+} from './index';
 
 async function setup() {
   const role = await loadRoleConfig('backend');
@@ -61,7 +67,7 @@ async function setup() {
       requests: requests.mock.calls.map(([request]) => request),
     };
   }
-  return { plain, run };
+  return { plain, run, input, plan, draft };
 }
 
 const widgetReply = (html: string) => ({
@@ -237,4 +243,191 @@ it('leaves the widget out when a revision moves its plan to another step', async
     'step-2.widget',
   );
   expect(reworded.outcome.content.steps[1]!.widget?.html).toBe(sampleWidgetHtml);
+});
+
+const writeWidget = 'tutor.lesson.widget';
+const checkText = 'tutor.lesson.audit';
+const checkWidget = 'tutor.lesson.audit.widget';
+
+async function parallelLesson(requiresWidget = false) {
+  const { input, plan, draft } = await setup();
+  const prompts: string[] = [];
+  const model = createModelAdapter(
+    new FakeLLM({
+      'lesson.plan': [{ content: JSON.stringify({ ...plan, requiresWidget }) }],
+      'lesson.generate': [{ content: JSON.stringify(draft) }],
+    }),
+    'fake',
+  ).generateStructured;
+  const mismatch = { matches: false, reason: '说明中的总数和初始值冲突。' };
+  const rejectWidget = createModelAdapter(
+    new FakeLLM({
+      'lesson.audit': [{ content: JSON.stringify(mismatch) }],
+    }),
+    'fake',
+  ).generateStructured;
+
+  type Saved = ReturnType<typeof lessonProgressSchema.parse>;
+  let latest: Saved | undefined;
+  const run = ({
+    signal,
+    block,
+    reject = false,
+    afterSave,
+  }: {
+    signal?: AbortSignal;
+    block?: (id: string) => Promise<void>;
+    reject?: boolean;
+    afterSave?: (state: Saved, step: string) => void;
+  } = {}) => {
+    const generate: typeof model = async (request) => {
+      const id = request.prompt.id;
+      prompts.push(id);
+      await block?.(id);
+      request.signal?.throwIfAborted();
+      return reject && id === checkWidget ? rejectWidget(request) : model(request);
+    };
+    return runLesson(
+      input,
+      { evalRunId: 'unit', recordCall: vi.fn() },
+      signal,
+      generate,
+      latest,
+      async (step, state) => {
+        if (!('initial' in state)) return;
+        const saved = jobProgressSchema.parse({ step, state: JSON.parse(JSON.stringify(state)) });
+        latest = lessonProgressSchema.parse(saved.state);
+        afterSave?.(latest, step);
+      },
+      [],
+      undefined,
+      true,
+    );
+  };
+  return { prompts, run, saved: () => latest, mismatch };
+}
+
+it('runs widget generation and the text audit concurrently, then checks the combined result once', async () => {
+  const { run, prompts } = await parallelLesson();
+  const started = new Set<string>();
+  const gate = Promise.withResolvers<void>();
+  const result = await run({
+    block: async (id) => {
+      if (id !== writeWidget && id !== checkText) return;
+      started.add(id);
+      if (started.size === 2) gate.resolve();
+      await gate.promise;
+    },
+  });
+  expect(prompts.slice(-3, -1).sort()).toEqual([checkText, writeWidget]);
+  expect(prompts.at(-1)).toBe(checkWidget);
+  expect(result.widgetReview).toMatchObject({
+    draftId: result.call.invocationId,
+    output: { matches: true },
+  });
+  expect(result.content.steps[1]?.widget?.html).toBe(sampleWidgetHtml);
+});
+
+it.each([writeWidget, checkText])(
+  'resumes only %s after a timeout while its peer has been saved',
+  async (stalled) => {
+    const { run, prompts, saved } = await parallelLesson(true);
+    const deadline = new AbortController();
+    const late = Promise.withResolvers<void>();
+    const waitingForWidget = stalled === writeWidget;
+    await expect(
+      run({
+        signal: deadline.signal,
+        block: async (id) => {
+          if (id === stalled) await late.promise;
+        },
+        afterSave: (state) => {
+          if (!(waitingForWidget ? state.audit : state.widget)) return;
+          deadline.abort(new DOMException('worker deadline', 'TimeoutError'));
+          late.resolve();
+        },
+      }),
+    ).rejects.toMatchObject({ name: 'TimeoutError' });
+    const checkpoint = saved()!;
+    expect(checkpoint.detached).toBe(true);
+    expect(Boolean(checkpoint.audit)).toBe(waitingForWidget);
+    expect(Boolean(checkpoint.widget)).toBe(!waitingForWidget);
+    expect(checkpoint.widgetReview).toBeUndefined();
+    prompts.length = 0;
+    const result = await run();
+    expect(prompts).toEqual([stalled, checkWidget]);
+    if (waitingForWidget) expect(result.audit).toEqual(checkpoint.audit);
+    else expect(result.widget).toEqual(checkpoint.widget);
+    expect(result.content.steps[1]?.widget?.html).toBe(sampleWidgetHtml);
+  },
+);
+
+it('publishes the checked text without a mismatched optional widget but blocks a required one', async () => {
+  const optional = await parallelLesson();
+  const result = await optional.run({ reject: true });
+  expect(result.widgetReview?.output).toEqual(optional.mismatch);
+  expect(result.content.steps.every((step) => !step.widget)).toBe(true);
+  expect(result.content.steps[1]?.body).toBe(result.initial.output.steps[1]?.body);
+  const required = await parallelLesson(true);
+  const steps: string[] = [];
+  await expect(
+    required.run({ reject: true, afterSave: (_, step) => steps.push(step) }),
+  ).rejects.toBeInstanceOf(LessonQualityError);
+  expect(steps.at(-1)).toBe('review_failed');
+  expect(required.saved()?.widgetReview?.output).toEqual(required.mismatch);
+  expect(hasPublishableReview(required.saved()!)).toBe(false);
+});
+
+it('publishes the exact approved widget without repeating any model call after a post-save crash', async () => {
+  const { run, prompts, saved } = await parallelLesson(true);
+  await expect(
+    run({
+      afterSave: (state) => {
+        if (state.widgetReview) throw new Error('stopped after saving');
+      },
+    }),
+  ).rejects.toThrow('stopped after saving');
+  const checkpoint = saved()!;
+  expect(checkpoint.widgetReview?.output.matches).toBe(true);
+  prompts.length = 0;
+  const result = await run();
+  expect(prompts).toEqual([]);
+  expect(result.widgetReview).toEqual(checkpoint.widgetReview);
+  expect(result.widget).toEqual(checkpoint.widget);
+  expect(result.content.steps[1]?.widget?.html).toBe(sampleWidgetHtml);
+});
+
+it('retries only the final consistency check when it times out, even for an optional widget', async () => {
+  const { run, prompts, saved } = await parallelLesson();
+  const deadline = new AbortController();
+  await expect(
+    run({
+      signal: deadline.signal,
+      block: async (id) => {
+        if (id === checkWidget) deadline.abort(new DOMException('deadline', 'TimeoutError'));
+      },
+    }),
+  ).rejects.toMatchObject({ name: 'TimeoutError' });
+  expect(saved()?.audit).toBeDefined();
+  expect(saved()?.widget).toHaveProperty('widget');
+  expect(saved()?.widgetReview).toBeUndefined();
+  prompts.length = 0;
+  const result = await run();
+  expect(prompts).toEqual([checkWidget]);
+  expect(result.content.steps[1]?.widget?.html).toBe(sampleWidgetHtml);
+});
+
+it('does not carry a positive widget assessment over from a different draft', async () => {
+  const { run, prompts, saved } = await parallelLesson(true);
+  const result = await run();
+  const earlierReview = saved()!.widgetReview!;
+  expect(earlierReview.output.matches).toBe(true);
+  earlierReview.draftId = result.audit.call.invocationId;
+  prompts.length = 0;
+  await expect(run({ reject: true })).rejects.toBeInstanceOf(LessonQualityError);
+  expect(prompts).toEqual([checkWidget]);
+  expect(saved()?.widgetReview).toMatchObject({
+    draftId: result.call.invocationId,
+    output: { matches: false },
+  });
 });

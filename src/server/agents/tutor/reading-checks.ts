@@ -63,10 +63,25 @@ export function readingIssues(check: ReadingCheck, fields: ReadonlyMap<string, s
   return issues;
 }
 
+// Only run set subtraction for a positive claim about membership. A negated
+// action or a prerequisite is still checked in the independent semantic audit.
+function assertsMembership(text: string) {
+  const claim = text.replace(
+    /(?:不(?:会|应|得|能|允许)?|未|没有)(?:再|额外)?新增|不少于|不多于|[只仅](?:靠|凭|要|能|需|说明|表示|意味着|代表)/gu,
+    '',
+  );
+  return /多|少|仅|只|独有|独占|特有|额外|新增|遗漏|缺失|漏掉|差集|净增|净减/u.test(claim);
+}
+
 // An audit may endorse a sentence even when its own item lists contradict it.
 // Derive the revision independently once the model has identified the evidence.
 export function readingEdits(check: ReadingCheck, fields: ReadonlyMap<string, string>) {
-  const edits: { quote: string; instruction: string }[] = [];
+  const edits: {
+    quote: string;
+    instruction: string;
+    field: string;
+    severity: 'critical' | 'clarity';
+  }[] = [];
   const opening = fields.get('step-1.narration') ?? '';
   const positions = openingPositions(opening);
   const terms = [...positions.keys()];
@@ -85,6 +100,8 @@ export function readingEdits(check: ReadingCheck, fields: ReadonlyMap<string, st
     });
   if (missing.length)
     edits.push({
+      field: 'step-1.narration',
+      severity: 'clarity',
       quote: opening.slice(0, 220),
       instruction:
         '先用日常用语说清眼前发生什么。' +
@@ -96,7 +113,7 @@ export function readingEdits(check: ReadingCheck, fields: ReadonlyMap<string, st
     });
   const c = check.comparison;
   // Parallel end-state descriptions are not assertions that one side gained an item.
-  if (c && /多|少|仅|只|独有|独占|特有|额外|新增|遗漏|缺失|漏掉|差集|净增|净减/u.test(c.quote)) {
+  if (c && assertsMembership(c.quote)) {
     const extra = c.compared.filter((name) => !c.baseline.includes(name));
     if (
       c.claimed.some((name) => !extra.includes(name)) ||
@@ -104,6 +121,8 @@ export function readingEdits(check: ReadingCheck, fields: ReadonlyMap<string, st
     ) {
       const expected = extra.length ? extra.join('、').slice(0, 160) : '没有额外条目';
       edits.push({
+        field: c.field,
+        severity: 'critical',
         quote: c.quote,
         instruction:
           '按同一组前提逐项比较，两边共有的条目要扣除。差别为「' +

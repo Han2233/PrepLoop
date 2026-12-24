@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { preparePrompt, type ModelPrompt } from './prompt';
+import { preparePrompt, prepareStructuredPrompt, type ModelPrompt } from './prompt';
 
 // Only these application-authored refinement messages may be sent verbatim.
 const lessonRules = new Set([
@@ -113,4 +113,131 @@ export function prepareLessonSchemaRetry(
           : '\n\n上次课程稿未通过结构校验。参考最后一条消息中的字段位置和约束，保留原任务场景和约束，按原材料与完整 schema 重新生成完整 JSON 对象。只返回完整课程。'),
   });
   return { ...prepared, diagnostics: [...new Set(lines)].join('\n') };
+}
+
+export function lessonIssueCategory(issues: readonly z.core.$ZodIssue[]) {
+  if (!issues.length || issues.some((i) => i.code === 'invalid_type' && !i.path.length))
+    return 'malformed';
+  if (
+    issues.some(
+      (i) =>
+        i.path.includes('quote') ||
+        (i.code === 'custom' &&
+          lessonRules.has(i.message) &&
+          /quote|cite|literal|evidence|line id/i.test(i.message)),
+    )
+  )
+    return 'evidence';
+  return 'constraint';
+}
+
+function record(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+// Only application-defined paths can be patched. A model can supply a value, never a path.
+// Numbered references avoid replaying draft text or a failed model answer in diagnostics.
+function auditTarget(json: unknown, issue: z.core.$ZodIssue) {
+  if (!record(json)) return;
+  const path = issue.path;
+  const index = path.at(-2);
+  if (typeof index !== 'number' || !Number.isSafeInteger(index) || index < 0) return;
+  if (
+    path.length === 4 &&
+    path[0] === 'reading' &&
+    path[1] === 'opening' &&
+    path[3] === 'role' &&
+    issue.code === 'invalid_value' &&
+    record(json.reading)
+  ) {
+    const reading = json.reading;
+    const rows: unknown = reading.opening;
+    if (!Array.isArray(rows)) return;
+    const row: unknown = rows[index];
+    if (!record(row) || row.term !== '#' + (index + 1) || row.gloss !== null) return;
+    return {
+      hint:
+        '$.reading.opening[' +
+        index +
+        '].role — 重新判定 openingIdentifiers 第 ' +
+        (index + 1) +
+        ' 项。专业原理、参数、度量或缩写用 term，品牌、人名、样例字段值或编号用 label。',
+      type: z.enum(['term', 'label']),
+      example: 'term',
+      apply: (role: string) => ({
+        ...json,
+        reading: { ...reading, opening: rows.with(index, { ...row, role }) },
+      }),
+    };
+  }
+  if (
+    path.length === 3 &&
+    path[0] === 'checks' &&
+    path[2] === 'evidence' &&
+    (issue.code === 'too_small' || issue.code === 'too_big') &&
+    issue.origin === 'string'
+  ) {
+    const rows = json.checks;
+    if (!Array.isArray(rows)) return;
+    const row: unknown = rows[index];
+    if (!record(row) || row.criterion !== index + 1 || typeof row.task !== 'string') return;
+    const step = /^step-([1-9]\d?)$/.exec(row.task);
+    if (!step) return;
+    return {
+      hint:
+        '$.checks[' +
+        index +
+        '].evidence — 对照 criteria 第 ' +
+        (index + 1) +
+        ' 项和教学步骤第 ' +
+        Number(step[1]) +
+        ' 步，只写该步实际展示的事实或例子。' +
+        reason(issue) +
+        '。若该步并未示范这一点，将 value 设为 null，不得编造。',
+      type: z.string().trim().min(1).nullable(),
+      example: '此处示范的具体事实。',
+      apply: (evidence: string) => ({ ...json, checks: rows.with(index, { ...row, evidence }) }),
+    };
+  }
+}
+
+export function prepareAuditFieldRetry(
+  prompt: ModelPrompt,
+  schema: z.ZodType,
+  issues: readonly z.core.$ZodIssue[],
+  json: unknown,
+) {
+  if (issues.length !== 1) return;
+  const target = auditTarget(json, issues[0]!);
+  if (!target) return;
+  // Invalid enums can stop Zod before cross-field rules run. Probe with a temporary
+  // valid shape to detect unrelated issues; the probe is never returned or persisted.
+  if (issues[0]!.code === 'invalid_value') {
+    const probe = schema.safeParse(target.apply(target.example));
+    if (!probe.success) return { additionalIssues: probe.error.issues };
+  }
+  const envelope = z.strictObject({ value: target.type });
+  const example = { value: target.example };
+  const prepared = prepareStructuredPrompt(
+    {
+      id: prompt.id + '.field-retry',
+      version: prompt.version + '.1',
+      template:
+        prompt.template +
+        '\n\n本次仅补交最后一条消息指定的一项。保留原审课标准，依据原稿独立核验。只返回含 value 的 JSON 对象，禁止输出整份审核表、字段路径或其他内容。',
+    },
+    envelope,
+    example,
+  );
+  return {
+    ...prepared,
+    diagnostics: target.hint,
+    exampleJson: JSON.stringify(example),
+    restore: (reply: unknown) => {
+      const result = envelope.safeParse(reply);
+      return result.success && result.data.value !== null
+        ? target.apply(result.data.value)
+        : undefined;
+    },
+  };
 }

@@ -13,6 +13,7 @@ import {
   planCheckpointSchema,
   runLesson,
 } from '../pipelines/lesson';
+import { counters, lessonDiagnostics } from '../pipelines/lesson/diagnostics';
 import { lessonJobPayload, readLesson, resolveLesson } from './lessons';
 
 export function createLessonHandler(generate?: typeof generateStructured): JobHandler {
@@ -39,18 +40,24 @@ export function createLessonHandler(generate?: typeof generateStructured): JobHa
       const inputsMatch = parsed.data.sourceHash
         ? resolved.sourceHash === parsed.data.sourceHash
         : resolved.basis === basis;
-      if (!inputsMatch) throw new JobFailure('lesson_inputs_changed', false);
+      if (!inputsMatch || ((parsed.data.version ?? 1) >= 4 && resolved.basis !== basis))
+        throw new JobFailure('lesson_inputs_changed', false);
       const reviewed =
         job.step === 'review_failed' ? lessonProgressSchema.safeParse(job.state) : undefined;
       const resumed = ['auditing', 'revising', 'publishing', 'checking_practice'].includes(job.step)
         ? lessonProgressSchema.parse(job.state)
-        : // A course rejected before notes were publishable resumes when its criteria were covered.
+        : // A saved draft can only resume publication if no substantive finding remains.
           reviewed?.success && hasPublishableReview(reviewed.data)
           ? reviewed.data
           : job.step === 'generating' && job.state.plan
             ? planCheckpointSchema.parse(job.state)
             : undefined;
       if (!resumed) await checkpoint({ step: 'generating', state: {} });
+      const prior = job.state.diagnostics;
+      const counts = counters.parse(
+        resumed && prior && typeof prior === 'object' && 'counts' in prior ? prior.counts : {},
+      );
+      if (resumed) counts.resumes++;
       const {
         content,
         retrieval,
@@ -58,6 +65,8 @@ export function createLessonHandler(generate?: typeof generateStructured): JobHa
         call,
         initial,
         widget,
+        widgetReview,
+        detached,
         audit,
         finalAudit,
         revisions,
@@ -69,7 +78,13 @@ export function createLessonHandler(generate?: typeof generateStructured): JobHa
         openingReview,
       } = await runLesson(
         resolved.input,
-        { ...ctx, related: { type: 'lesson', id: job.id } },
+        {
+          ...ctx,
+          onLessonIssue: (kind) => {
+            counts[kind]++;
+          },
+          related: { type: 'lesson', id: job.id },
+        },
         signal,
         generate,
         resumed,
@@ -77,7 +92,12 @@ export function createLessonHandler(generate?: typeof generateStructured): JobHa
           // Some optional presentation fields normalize to undefined when the model sends
           // an invalid cue. The persisted checkpoint represents their absence in JSON.
           signal.throwIfAborted();
-          await checkpoint({ step, state: JSON.parse(JSON.stringify(state)) });
+          await checkpoint({
+            step,
+            state: JSON.parse(
+              JSON.stringify({ ...state, diagnostics: lessonDiagnostics(state, counts) }),
+            ),
+          });
           stage = step;
         },
         resolved.candidates,
@@ -90,6 +110,16 @@ export function createLessonHandler(generate?: typeof generateStructured): JobHa
         ...saved,
         state: {
           ...saved.state,
+          diagnostics: JSON.parse(
+            JSON.stringify(
+              lessonDiagnostics(
+                { initial, audit, revisions, widget, widgetReview, detached },
+                counts,
+              ),
+            ),
+          ),
+          ...(widgetReview && { widgetReview }),
+          ...(detached && { detached }),
           initial,
           audit,
           finalAudit,

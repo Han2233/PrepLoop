@@ -10,6 +10,7 @@ import { capacityMaximum, capacityTrace, eventTrace } from '../../../lib/interac
 import { generateStructured } from '../../ai';
 import type { CallContext } from '../../ai/call-record';
 import type { JudgmentPlan } from './judgment';
+import { auditReading, auditOutline, effectiveSeverity, needsStatistics } from './audit-scope';
 import { deliveryReviewIssues } from './delivery-review';
 import {
   openingIdentifiers,
@@ -273,6 +274,7 @@ export async function auditLesson(
   timeFocus?: JudgmentPlan['timeFocus'],
   widget?: { index: number; widget: LessonWidget },
   openingConcerns?: { name: string; reason: string }[],
+  decisionPlan?: Pick<JudgmentPlan, 'judgment' | 'demonstration'>,
 ) {
   const questions = [
     ...draft.steps.flatMap((step) => (step.check ? [step.check] : [])),
@@ -317,14 +319,7 @@ export async function auditLesson(
     title: step.title,
   }));
   const reviewKinds: ('statistics' | 'population' | 'progression')[] = [];
-  if (
-    fields.some((field) =>
-      /\b[pP]\s?(?:[1-9]\d?(?:\.\d+)?|100)\b|分位|百分位|中位数|平均|均值|占比|转化率|百分[比点]|%|％/iu.test(
-        field,
-      ),
-    )
-  )
-    reviewKinds.push('statistics', 'population');
+  if (needsStatistics(fields)) reviewKinds.push('statistics', 'population');
   if (materials.sequence) reviewKinds.push('progression');
   const reviews = reviewKinds.map((kind) => ({
     kind,
@@ -333,17 +328,7 @@ export async function auditLesson(
     reason: '此处讲解能用所给材料说明。',
   }));
   // Line identifiers let the reviewer point to a literal sentence without putting user text in the system example.
-  const evidenceLines: Record<string, string> = {};
-  for (const [field, value] of draftFields) {
-    if (!/^step-\d+\.(body|narration|caption)$/.test(field)) continue;
-    const sentences = value
-      .split(/(?<=[。！？!?])|\n+/u)
-      .map((s) => s.trim())
-      .filter(Boolean);
-    sentences.forEach((sentence, i) => {
-      evidenceLines[field + '/' + (i + 1)] = sentence;
-    });
-  }
+  const evidenceLines = auditReading(draftFields);
   const narration = 'step-1.narration';
   const identifiers = openingIdentifiers(draftFields.get(narration) ?? '');
   const interactiveReadings = draft.steps.flatMap((step, i): object[] => {
@@ -434,6 +419,16 @@ export async function auditLesson(
         : auditInstructions,
     schema: currentLessonAuditSchema
       .extend({
+        edits: currentLessonAuditSchema.shape.edits.overwrite((rows) =>
+          rows.map((edit) => {
+            if (!edit.quote.startsWith('@')) return edit;
+            const line = edit.quote.slice(1);
+            const field = line.split('/')[0]!;
+            const quote = Object.hasOwn(evidenceLines, line) ? evidenceLines[line] : undefined;
+            if (!quote || quote.length > 220 || (edit.field && edit.field !== field)) return edit;
+            return { ...edit, field, quote };
+          }),
+        ),
         checks: currentLessonAuditSchema.shape.checks.length(materials.criteria.length),
         reviews: currentLessonAuditSchema.shape.reviews
           .unwrap()
@@ -547,7 +542,15 @@ export async function auditLesson(
             message:
               'Review each requested kind once at a listed draft field. A revise verdict needs an edit quoting that field.',
           });
-        if (!audit.edits.every((edit) => fields.some((field) => field.includes(edit.quote)))) {
+        if (
+          !audit.edits.every(
+            (edit) =>
+              !/^@step-\d+\./u.test(edit.quote) &&
+              (edit.field
+                ? draftFields.get(edit.field)?.includes(edit.quote)
+                : fields.some((field) => field.includes(edit.quote))),
+          )
+        ) {
           ctx.addIssue({ code: 'custom', message: 'Quote a contiguous passage of the draft.' });
         }
       }),
@@ -570,15 +573,21 @@ export async function auditLesson(
             ...(materials.teachingBasis && { teachingBasis: materials.teachingBasis }),
           },
           teachingSteps,
-          draft,
+          draft: auditOutline(draft),
+          ...(decisionPlan && {
+            decisionPlan: {
+              judgment: decisionPlan.judgment,
+              demonstration: decisionPlan.demonstration,
+            },
+          }),
           priorEdits,
           ...(openingConcerns?.length && { openingConcerns }),
           timeFocus,
           evidenceLines,
           ...(materials.personalGoal && {
-            mechanismClaims: Object.fromEntries(
-              Object.entries(evidenceLines).filter(([, s]) =>
-                /更可能|更有可能|更容易|更大机会|优先被|一定成功|一定会|必然会/.test(s),
+            mechanismClaims: Object.keys(evidenceLines).filter((key) =>
+              /更可能|更有可能|更容易|更大机会|优先被|一定成功|一定会|必然会/.test(
+                evidenceLines[key]!,
               ),
             ),
           }),
@@ -604,12 +613,25 @@ export async function auditLesson(
     ctx,
     signal,
   });
-  const edits = [...result.output.edits];
+  const { delivery, reviews: verdicts, timeCheck } = result.output;
+  const hardCheck =
+    timeCheck?.verdict === 'revise' ||
+    !!verdicts?.some((r) => r.conclusion === 'revise') ||
+    delivery.condition?.fromBasis !== delivery.condition?.fromRestatement ||
+    delivery.spoken?.gloss === null ||
+    result.output.checks.some((c) => c.task === null);
+  const edits = result.output.edits.map((edit) =>
+    edit.severity ? { ...edit, severity: effectiveSeverity(edit, hardCheck) } : edit,
+  );
   for (const required of readingEdits(result.output.reading, draftFields)) {
-    const index = edits.findIndex((edit) => edit.quote === required.quote);
+    const index = edits.findIndex(
+      (edit) => edit.quote === required.quote && (!edit.field || edit.field === required.field),
+    );
     if (index < 0) edits.push(required);
     else
       edits[index] = {
+        ...required,
+        severity: 'critical',
         quote: required.quote,
         instruction: (required.instruction + ' ' + edits[index]!.instruction).slice(0, 320),
       };

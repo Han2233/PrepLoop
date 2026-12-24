@@ -13,6 +13,7 @@ import type { KnowledgeCard } from '../../content/knowledge-card';
 import type { RoleConfig } from '../../content/role-config';
 import type { PublicCard } from '../../domain/public-card';
 import { reviewAction } from '../../domain/review-action';
+import { reviewStages, type ReviewProgress, type ReviewStages } from './checkpoint';
 import { prepareReview, type ReviewInput } from './context';
 import { quantityError, unsupportedDerivation } from './quantity-check';
 import { validateFinding } from './validate-finding';
@@ -27,7 +28,7 @@ export async function runReview(
   ctx: CallContext,
   signal?: AbortSignal,
   generate?: typeof generateStructured,
-  options?: { checkMaterialEvidence: boolean; pinnedCard?: PublicCard },
+  options?: { checkMaterialEvidence: boolean; pinnedCard?: PublicCard; progress?: ReviewProgress },
 ) {
   signal?.throwIfAborted();
   const context = prepareReview(input, role, cards, options?.pinnedCard);
@@ -45,13 +46,19 @@ export async function runReview(
     };
 
   const material = options?.checkMaterialEvidence ? context.qa.questionMaterial : undefined;
+  const stage = reviewStages(
+    context,
+    options?.checkMaterialEvidence ? options.progress : undefined,
+  );
   const rawBoundary = material
-    ? await reviewMaterialBoundary(
-        context.qa.questionUtteranceIds.map((id) => context.utterances.get(id)!.text),
-        material,
-        ctx,
-        signal,
-        generate,
+    ? await stage('boundary', () =>
+        reviewMaterialBoundary(
+          context.qa.questionUtteranceIds.map((id) => context.utterances.get(id)!.text),
+          material,
+          ctx,
+          signal,
+          generate,
+        ),
       )
     : undefined;
   const { output: boundaryOutput, ...boundaryCall } = rawBoundary ?? {};
@@ -64,12 +71,8 @@ export async function runReview(
       : undefined;
   const reviewOptions = { product: options?.checkMaterialEvidence ?? false, materialBoundary };
 
-  const { output: proposals, ...draftCall } = await generateReviewDraft(
-    materials,
-    ctx,
-    signal,
-    generate,
-    reviewOptions,
+  const { output: proposals, ...draftCall } = await stage('draft', () =>
+    generateReviewDraft(materials, ctx, signal, generate, reviewOptions),
   );
   const draft = proposals.findings.map((proposal, index) => ({
     draftId: index + 1,
@@ -77,17 +80,19 @@ export async function runReview(
     ...validateFinding(context, proposal),
   }));
   signal?.throwIfAborted();
-  const { output: verification, ...verifyCall } = await verifyReviewDraft(
-    materials,
-    draft.map(({ draftId, proposal, validationErrors }) => ({
-      draftId,
-      proposal,
-      validationErrors,
-    })),
-    ctx,
-    signal,
-    generate,
-    reviewOptions,
+  const { output: verification, ...verifyCall } = await stage('verification', () =>
+    verifyReviewDraft(
+      materials,
+      draft.map(({ draftId, proposal, validationErrors }) => ({
+        draftId,
+        proposal,
+        validationErrors,
+      })),
+      ctx,
+      signal,
+      generate,
+      reviewOptions,
+    ),
   );
   signal?.throwIfAborted();
   const decisions = new Map(verification.decisions.map((d) => [d.draftId, d]));
@@ -108,16 +113,18 @@ export async function runReview(
           : [];
       })
     : [];
-  let located: Awaited<ReturnType<typeof locateMaterialCitations>> | undefined;
+  let located: ReviewStages['citations'] | undefined;
   if (material && claims.length) {
     const deadline = AbortSignal.timeout(12000);
     try {
-      located = await locateMaterialCitations(
-        material,
-        claims,
-        ctx,
-        signal ? AbortSignal.any([signal, deadline]) : deadline,
-        generate,
+      located = await stage('citations', () =>
+        locateMaterialCitations(
+          material,
+          claims,
+          ctx,
+          signal ? AbortSignal.any([signal, deadline]) : deadline,
+          generate,
+        ),
       );
     } catch (error) {
       signal?.throwIfAborted();

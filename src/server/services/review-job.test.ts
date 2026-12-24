@@ -804,9 +804,17 @@ databaseTest(
         idempotencyKey: randomUUID(),
         payload,
       });
+      await db
+        .update(jobs)
+        .set({ state: { reviewProgress: { obsolete: 'private' } } })
+        .where(eq(jobs.id, id));
       expect(await runNextJob(db, 'review', handlers)).toBe(true);
       expect(await db.select().from(jobs).where(eq(jobs.id, id))).toMatchObject([
-        { status: 'failed', lastError: code },
+        {
+          status: 'failed',
+          lastError: code,
+          state: expect.not.objectContaining({ reviewProgress: expect.anything() }),
+        },
       ]);
     }
     expect(await db.select().from(reviews)).toHaveLength(0);
@@ -1244,3 +1252,71 @@ databaseTest('keeps the question public-bank version in review and retake', asyn
     expect.objectContaining(expected),
   );
 });
+
+databaseTest(
+  'resumes two interrupted verifications without repeating drafts or material checks',
+  async ({ db }) => {
+    const { ctx, other, source, first, follow, job } = await archive(db, '绘图前后的两段样本。');
+    await db.update(jobs).set({ maxAttempts: 1 }).where(eq(jobs.id, job.id));
+    const unverified = {
+      claim: '仅供核实的初评',
+      skillId: first.skillIds[0],
+      criterionId: 'example',
+      issueType: null,
+      evidence: [],
+      passageIds: [],
+      suggestion: null,
+    };
+    const reply = { content: JSON.stringify({ findings: [unverified] }) };
+    const { generateStructured } = createModelAdapter(
+      new FakeLLM({ 'review.generate': [reply, reply] }),
+      'test-model',
+    );
+    const trace: string[] = [];
+    let stop = true;
+    const run = () =>
+      runNextJob(
+        db,
+        'review',
+        registerJobHandlers([
+          [
+            reviewJobType,
+            createReviewHandler(async (input) => {
+              trace.push(input.prompt.id);
+              if (stop && input.prompt.id === 'review.verify.product')
+                throw new Error('interrupted');
+              return generateStructured(input);
+            }),
+          ],
+        ]),
+      );
+    const current = async () => (await db.select().from(jobs).where(eq(jobs.id, job.id)))[0]!;
+    await run();
+    const interrupted = await current();
+    expect(interrupted.state.reviewProgress).toMatchObject({
+      [first.id]: {
+        boundary: { output: { observable: [] } },
+        draft: { output: { findings: [unverified] } },
+      },
+      [follow.id]: { draft: { output: { findings: [unverified] } } },
+    });
+    expect(JSON.stringify(interrupted.state)).not.toContain('合成简历初版');
+    expect(await latestReportId(ctx, source.projectId, source.interviewId)).toBeNull();
+    expect(await readReviewPreview(ctx, source.projectId, source.interviewId)).toEqual({
+      checked: 0,
+      total: 3,
+      items: [],
+    });
+    expect(await readReviewPreview(other, source.projectId, source.interviewId)).toBeNull();
+    expect(await db.select().from(findingTable)).toHaveLength(0);
+    await retryFailedJob(ctx, reviewJobType, job.id);
+    trace.length = 0;
+    stop = false;
+    await run();
+    expect(trace).toEqual(['review.verify.product', 'review.verify.product']);
+    expect(await latestReportId(ctx, source.projectId, source.interviewId)).toBe(
+      interrupted.state.reviewId,
+    );
+    expect((await current()).state).not.toHaveProperty('reviewProgress');
+  },
+);

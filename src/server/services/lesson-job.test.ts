@@ -317,6 +317,14 @@ databaseTest(
     await run(
       new FakeLLM({
         'lesson.audit': Array.from({ length: 3 }, () => ({ content: JSON.stringify(rejecting) })),
+        'lesson.revise': [1, 2].map((n) => ({
+          content: JSON.stringify({
+            ...draft,
+            steps: draft.steps.map((s, i) =>
+              i === 1 ? { ...s, body: s.body + '第' + n + '次修改。' } : s,
+            ),
+          }),
+        })),
       }),
     );
     const [rejected] = await db.select().from(jobs).where(eq(jobs.id, id));
@@ -456,7 +464,7 @@ databaseTest(
 );
 
 databaseTest(
-  'publishes a covered course with audit notes, including one rejected before this rule',
+  'rechecks a previously rejected course instead of publishing unclassified findings',
   async ({ db }) => {
     const [owner] = await db
       .insert(users)
@@ -489,7 +497,7 @@ databaseTest(
       edits: [{ quote: draftTitle, instruction: '补充删除缓存前已读到旧值的读请求。' }],
     });
 
-    // A course rejected under the previous rule is published on retry from its saved drafts.
+    // Covering all criteria alone must not make an old, unresolved finding publishable.
     const rejectedId = await requestLesson(ctx, projectId, source);
     await run(new FakeLLM({ 'lesson.audit': [{ content: '{}' }, { content: '{}' }] }));
     const [paused] = await db.select().from(jobs).where(eq(jobs.id, rejectedId));
@@ -508,6 +516,9 @@ databaseTest(
     const [rejected] = await db.select().from(jobs).where(eq(jobs.id, rejectedId));
     expect(rejected).toMatchObject({ status: 'failed', step: 'review_failed' });
     const progress = lessonProgressSchema.parse(rejected!.state);
+    expect(progress.revisions).toHaveLength(1);
+    expect(progress.revisions![0]!.draft.output).toEqual(progress.initial.output);
+    expect(progress.revisions![0]!.audit).toBeUndefined();
     const covered = <T extends { output: object }>(pass: T) => ({
       ...pass,
       output: { ...pass.output, checks: audit(title, 'step-1').checks },
@@ -518,23 +529,25 @@ databaseTest(
         state: {
           ...rejected!.state,
           audit: covered(progress.audit!),
-          revisions: progress.revisions!.map((pass) => ({ ...pass, audit: covered(pass.audit!) })),
+          revisions: progress.revisions!.map((pass) => ({
+            ...pass,
+            audit: covered(pass.audit ?? progress.audit!),
+          })),
         },
       })
       .where(eq(jobs.id, rejectedId));
     expect(await requestLesson(ctx, projectId, source)).toBe(rejectedId);
-    await run(new FakeLLM({ 'lesson.generate': [], 'lesson.audit': [], 'lesson.revise': [] }));
+    await run(new FakeLLM());
     const lesson = await readLesson(ctx, projectId, rejectedId);
-    expect(lesson?.content.reviewNotes).toEqual([
-      { quote: title, instruction: '补充删除缓存前已读到旧值的读请求。' },
-    ]);
+    expect(lesson?.content.title).toBe(title);
+    expect(lesson?.content.reviewNotes).toBeUndefined();
     const [published] = await db.select().from(jobs).where(eq(jobs.id, rejectedId));
     expect(published).toMatchObject({
       status: 'succeeded',
-      state: { finalAudit: { output: { edits: [{ quote: title }] } } },
+      state: { finalAudit: { output: { edits: [] } } },
     });
     const calls = await db.select().from(llmCalls).where(eq(llmCalls.relatedId, rejectedId));
-    expect(calls.filter((c) => c.purpose === 'lesson.generate')).toHaveLength(1);
+    expect(calls.filter((c) => c.purpose === 'lesson.generate')).toHaveLength(2);
   },
 );
 
@@ -604,7 +617,13 @@ databaseTest(
         registerJobHandlers([[lessonJobType, resumedHandler]]),
       );
       expect(windows).toHaveLength(0);
-      expect(await next()).toMatchObject({ status: 'succeeded', attempts: 1 });
+      expect(await next()).toMatchObject({
+        status: 'succeeded',
+        attempts: 1,
+        state: {
+          diagnostics: { counts: { resumes: 1 }, rounds: [{ strategy: 'initial', missing: 0 }] },
+        },
+      });
       expect(await readLesson(ctx, projectId, id)).not.toBeNull();
     } finally {
       unblock.resolve();
@@ -919,5 +938,42 @@ databaseTest(
     expect(
       calls.filter((call) => call.promptRef.startsWith('tutor.lesson.continuation.public-bank@')),
     ).toHaveLength(1);
+  },
+);
+
+databaseTest(
+  'invalidates the policy even with identical lesson materials before reusing a checkpoint',
+  async ({ db }) => {
+    const [owner] = await db
+      .insert(users)
+      .values({ email: 'policy@example.test', displayName: 'Policy' })
+      .returning({ ownerId: users.id });
+    const ctx = { db, ...owner! };
+    const { id: projectId } = await createProject(ctx, randomUUID(), {
+      title: '练习',
+      roleId: 'ai_app',
+    });
+    const id = await requestLesson(ctx, projectId, {
+      kind: 'skill',
+      skillId: 'ai_app.rag.retrieval',
+    });
+    const [job] = await db.select().from(jobs).where(eq(jobs.id, id));
+    expect(job!.payload.sourceHash).toBeTruthy();
+    await db
+      .update(jobs)
+      .set({ payload: { ...job!.payload, basis: '0'.repeat(64) } })
+      .where(eq(jobs.id, id));
+    const model = vi.fn(async () => {
+      throw Error('Must not call the model');
+    });
+    await runNextJob(
+      db,
+      'changed',
+      registerJobHandlers([[lessonJobType, createLessonHandler(model)]]),
+    );
+    expect(model).not.toHaveBeenCalled();
+    const [rejected] = await db.select().from(jobs).where(eq(jobs.id, id));
+    expect(rejected).toMatchObject({ status: 'failed', lastError: 'lesson_inputs_changed' });
+    expect(await readLesson(ctx, projectId, id)).toBeNull();
   },
 );

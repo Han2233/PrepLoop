@@ -63,3 +63,4 @@
 | [0041](0041-progressive-generation.md) | 等待期间提供已核对内容、并行生成与失败恢复 | 已实施，待内容复核和真人体验 |
 | [0042](0042-interview-depth-and-verification.md) | 候补主问、岗位基础、题库维护和分步核验 | 已实施，待真人体验 |
 | [0043](0043-ai-reliability.md) | 短课超时与续写、答疑上下文、复盘过程归因和测评 | 已实施，待真人体验 |
+| [0044](0044-lesson-audits-and-review-recovery.md) | 短课审稿范围与长复盘按题续跑 | 已实施，待跨岗位盲看与真人验收 |

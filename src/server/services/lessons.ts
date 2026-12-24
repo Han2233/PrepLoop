@@ -3,10 +3,13 @@ import { createHash } from 'node:crypto';
 import { and, desc, eq, isNotNull } from 'drizzle-orm';
 import { z } from 'zod';
 import { lessonSchema, lessonSourceSchema, type LessonSource } from '../../lib/lesson';
+import { getEnv } from '../env';
+import { readDeepSeekKeySuffix } from '../db/repositories/deepseek-keys';
 import { generationParams } from '../ai/config';
 import {
   lessonAuditPrompt,
   lessonPrompt,
+  lessonOpeningAuditPrompt,
   personalLessonVersion,
   publicLessonVersion,
   lessonRevisionPrompt,
@@ -19,6 +22,9 @@ import {
   transferPrompt,
 } from '../agents/tutor/judgment';
 import { sourceSelectionPrompt } from '../agents/tutor/select-sources';
+import { lessonPatchPrompt } from '../agents/tutor/local-revision';
+import { widgetReviewPrompt } from '../agents/tutor/widget-review';
+import { lessonOpeningPrompt } from '../agents/tutor/prompts';
 import { lessonWidgetPrompt } from '../agents/tutor/widget';
 import { findPublicLessonSources } from '../retrieval/search-knowledge-cards';
 import {
@@ -384,7 +390,7 @@ export async function resolveLesson(
           ...(inputVersion === 2
             ? ['8', '5', '5', '3']
             : [
-                judgmentPrompt.version,
+                inputVersion < 4 ? '8' : judgmentPrompt.version,
                 authorParams('lesson.plan'),
                 ...(inputVersion >= 4
                   ? [
@@ -396,12 +402,24 @@ export async function resolveLesson(
                   : []),
                 transferPrompt.version,
                 generationParams('lesson.transfer', 'json_object'),
-                lessonPrompt.version,
+                inputVersion < 4 ? '31' : lessonPrompt.version,
                 inputVersion < 4 ? '31' : lessonAuditPrompt.version,
                 inputVersion < 4 ? '31' : lessonTimingAuditPrompt.version,
-                lessonRevisionPrompt.version,
+                inputVersion < 4 ? '27' : lessonRevisionPrompt.version,
                 ...(inputVersion >= 4
-                  ? [lessonWidgetPrompt.version, generationParams('lesson.widget', 'json_object')]
+                  ? [
+                      (await readDeepSeekKeySuffix(ctx)) ? 'deepseek' : getEnv().AI_PROVIDER,
+                      getEnv().DEEPSEEK_MODEL,
+                      lessonOpeningAuditPrompt.version,
+                      generationParams('lesson.opening', 'json_object'),
+                      generationParams('lesson.audit_opening', 'json_object'),
+                      lessonOpeningPrompt.version,
+                      lessonPatchPrompt.version,
+                      generationParams('lesson.patch', 'json_object'),
+                      widgetReviewPrompt.version,
+                      lessonWidgetPrompt.version,
+                      generationParams('lesson.widget', 'json_object'),
+                    ]
                   : []),
               ]),
           generationParams('lesson.audit', 'json_object'),
@@ -412,7 +430,7 @@ export async function resolveLesson(
     original.retrieval,
     ...privateInputs,
   ]);
-  // An already authored draft can finish under a newer audit budget without silently switching its sources.
+  // Check inputs separately from the policy signature (also used by older queued jobs).
   const sourceHash = digest([
     ...identifiers,
     input.materials,

@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { lessonSchema } from '../../../lib/lesson';
-import { tryLocalLessonRevision } from '../../agents/tutor/local-revision';
+import { reviewWidget, widgetReviewSchema } from '../../agents/tutor/widget-review';
+import { localRevisionBlocker, tryLocalLessonRevision } from '../../agents/tutor/local-revision';
 import { auditLesson, generateLesson, type LessonMaterials } from '../../agents/tutor';
 import { auditOpening, openingAuditSchema } from '../../agents/tutor/opening';
 import {
@@ -24,7 +25,12 @@ import {
   type PublicLessonSources,
 } from '../../retrieval/retrieval-snapshot';
 import { searchKnowledgeCards, tokenize } from '../../retrieval/search-knowledge-cards';
-import { draftQuotes, locateReviewNotes, publishableDraftIndex } from '../../domain/lesson-review';
+import {
+  criteriaCovered,
+  draftQuotes,
+  locateReviewNotes,
+  publishableDraftIndex,
+} from '../../domain/lesson-review';
 import { widgetReviewText } from '../../domain/lesson-widget';
 import { generateWidget } from '../../agents/tutor/widget';
 import { ModelCallError } from '../../ai/types';
@@ -156,6 +162,7 @@ const revisionPass = z.object({
   draft: authored,
   audit: audited.optional(),
   local: z.literal(true).optional(),
+  reason: z.string().max(40).optional(),
 });
 const maxRevisions = 2;
 
@@ -171,6 +178,10 @@ export const lessonProgressSchema = z.object({
   solution: z.object({ output: choiceSolutionSchema, call: callSchema }).optional(),
   initial: authored,
   widget: widgetAttempt.optional(),
+  detached: z.literal(true).optional(),
+  widgetReview: z
+    .object({ output: widgetReviewSchema, call: callSchema, draftId: z.uuid() })
+    .optional(),
   revised: authored.optional(),
   audit: audited.optional(),
   revisions: z.array(revisionPass).max(maxRevisions).optional(),
@@ -187,8 +198,19 @@ function optionalDraftFailure(error: unknown) {
   );
 }
 
-/** A spent review budget can still publish when one reviewed draft covered every criterion. */
+// An optional question can be removed without losing any of the default teaching.
+function optionalQuestionOnly(draft: LessonProgress['initial']['output'], quote: string) {
+  return (
+    !draftQuotes(
+      { ...draft, practice: [], steps: draft.steps.map((s) => ({ ...s, check: undefined })) },
+      quote,
+    ) && draftQuotes(draft, quote)
+  );
+}
+
+/** Never revive a draft with a known or unclassified defect in its teaching. */
 export function hasPublishableReview(progress: LessonProgress) {
+  if (progress.plan?.output.requiresWidget) return false;
   const audits = [
     progress.audit,
     ...(progress.revisions ?? []).map((pass) =>
@@ -216,6 +238,8 @@ export async function runLesson(
 ) {
   const previous = progress && 'initial' in progress ? progress : undefined;
   let widget = previous?.widget;
+  let detached = previous?.detached;
+  let widgetReview = previous?.widgetReview;
   let plan = progress?.plan;
   // A previously checkpointed legacy course can finish using the draft it actually authored.
   if (!plan && !previous) {
@@ -286,6 +310,8 @@ export async function runLesson(
   ) =>
     checkpoint?.(step, {
       ...(widget && { widget }),
+      ...(detached && { detached }),
+      ...(widgetReview && { widgetReview }),
       ...(assembledFromOpening && openingProgress),
       ...state,
       ...(plan && { plan }),
@@ -400,7 +426,28 @@ export async function runLesson(
   // One widget per lesson, written by a separate call for the step the author planned it on.
   const plannedAt = initial.output.steps.findIndex((step) => step.widgetPlan);
   const widgetStep = initial.output.steps[plannedAt];
-  if (!widget && plan?.output.visualExperiment === 'widget' && widgetStep?.widgetPlan) {
+  const openingConcerns = Object.entries(openingProgress.openingAudit?.output ?? {})
+    .filter(([, check]) => !check.ok)
+    .map(([name, check]) => ({ name, reason: check.reason }));
+  let audit = previous?.audit;
+  const initialDraft = initial;
+  const initialReview = async (linked?: Parameters<typeof auditLesson>[7]) => {
+    const { output, ...call } = await auditLesson(
+      teaching,
+      initialDraft.output,
+      ctx,
+      signal,
+      generate,
+      undefined,
+      plan?.output.timeFocus,
+      linked,
+      assembledFromOpening ? openingConcerns : undefined,
+      plan?.output,
+    );
+    return { output, call: callSchema.parse(call) };
+  };
+  const buildWidget = async () => {
+    if (widget || plan?.output.visualExperiment !== 'widget' || !widgetStep?.widgetPlan) return;
     try {
       widget = await generateWidget(
         teaching,
@@ -422,7 +469,42 @@ export async function runLesson(
         throw error;
       widget = { rejected: 'generation_failed' };
     }
-    await save('auditing', { initial, widget });
+  };
+  if (
+    localRevision &&
+    !audit &&
+    !widget &&
+    plan?.output.visualExperiment === 'widget' &&
+    widgetStep?.widgetPlan
+  )
+    detached = true;
+  if (detached) {
+    let writes = Promise.resolve();
+    const persist = () => {
+      writes = writes.then(() =>
+        save('auditing', { initial: initialDraft, ...(audit && { audit }) }),
+      );
+      return writes;
+    };
+    const results = await Promise.allSettled([
+      (async () => {
+        if (!widget) {
+          await buildWidget();
+          await persist();
+        }
+      })(),
+      (async () => {
+        if (!audit) {
+          audit = await initialReview();
+          await persist();
+        }
+      })(),
+    ]);
+    signal?.throwIfAborted();
+    for (const r of results) if (r.status === 'rejected') throw r.reason;
+  } else if (!widget) {
+    await buildWidget();
+    if (widget) await save('auditing', { initial, widget });
   }
   const generated = widget && 'widget' in widget ? widget.widget : undefined;
   const widgetText = generated && widgetReviewText(generated);
@@ -445,23 +527,8 @@ export async function runLesson(
     const index = widgetIndex(draft);
     return generated && index >= 0 ? { index, widget: generated } : undefined;
   };
-  const openingConcerns = Object.entries(openingProgress.openingAudit?.output ?? {})
-    .filter(([, check]) => !check.ok)
-    .map(([name, check]) => ({ name, reason: check.reason }));
-  let audit = previous?.audit;
   if (!audit) {
-    const { output, ...call } = await auditLesson(
-      teaching,
-      initial.output,
-      ctx,
-      signal,
-      generate,
-      undefined,
-      plan?.output.timeFocus,
-      reviewedWidget(initial.output),
-      assembledFromOpening ? openingConcerns : undefined,
-    );
-    audit = { output, call: callSchema.parse(call) };
+    audit = await initialReview(reviewedWidget(initial.output));
     const edits = teachingEdits({ draft: initial, audit });
     await save(edits.length ? 'revising' : 'publishing', {
       initial,
@@ -475,7 +542,10 @@ export async function runLesson(
   let finalEdits = teachingEdits({ draft: initial, audit });
   const revisions: z.infer<typeof revisionPass>[] =
     previous?.revisions ?? (previous?.revised ? [{ draft: previous.revised }] : []);
-  for (let index = 0; finalEdits.length; index++) {
+  const hasBlocker = () =>
+    !criteriaCovered(finalAudit.output) ||
+    finalEdits.some((e) => e.severity !== 'polish' && !optionalQuestionOnly(final.output, e.quote));
+  for (let index = 0; hasBlocker(); index++) {
     if (index >= maxRevisions) {
       const passes = [
         { draft: initial, audit },
@@ -490,7 +560,7 @@ export async function runLesson(
         await save('review_failed', { initial, audit, revisions });
         throw new LessonQualityError('The course still requires corrections.');
       }
-      // Every criterion is taught; the remaining comments are published as notes, not a veto.
+      // Only independently reviewed, covered drafts without blocking edits qualify.
       final = chosen.draft;
       finalAudit = chosen.audit;
       finalEdits = teachingEdits(chosen);
@@ -498,18 +568,26 @@ export async function runLesson(
     }
     let pass = revisions[index];
     if (!pass) {
-      const patched =
-        localRevision && index === 0
-          ? await tryLocalLessonRevision(
-              authorMaterials,
-              final.output,
-              { ...finalAudit.output, edits: finalEdits },
-              ctx,
-              signal,
-              generate,
-              plan?.output,
-            )
-          : undefined;
+      const prior = index === 1 ? audit.output.edits : [];
+      const repeatedLocal =
+        revisions[index - 1]?.local &&
+        finalEdits.some((edit) => prior.some((p) => p.instruction === edit.instruction));
+      const blocker = !localRevision
+        ? 'legacy'
+        : repeatedLocal
+          ? 'repeat_local'
+          : localRevisionBlocker(final.output, { ...finalAudit.output, edits: finalEdits });
+      const patched = !blocker
+        ? await tryLocalLessonRevision(
+            authorMaterials,
+            final.output,
+            { ...finalAudit.output, edits: finalEdits },
+            ctx,
+            signal,
+            generate,
+            plan?.output,
+          )
+        : undefined;
       const { output, ...call } =
         patched ??
         (await generateLesson(
@@ -523,11 +601,22 @@ export async function runLesson(
           },
           plan?.output,
         ));
-      pass = { draft: { output, call: callSchema.parse(call) }, ...(patched && { local: true }) };
+      pass = {
+        draft: { output, call: callSchema.parse(call) },
+        ...(patched
+          ? { local: true as const, reason: 'located' }
+          : { reason: blocker ?? 'patch_rejected' }),
+      };
       revisions.push(pass);
       await save('auditing', { initial, audit, revisions });
     }
+    const unchanged = JSON.stringify(final.output) === JSON.stringify(pass.draft.output);
     final = pass.draft;
+    if (unchanged && !pass.audit) {
+      // The audited text is identical. Repeating that exact review cannot certify a fix.
+      await save('review_failed', { initial, audit, revisions });
+      throw new LessonQualityError('Revision did not change the rejected draft.');
+    }
     if (!pass.audit) {
       const { output, ...call } = await auditLesson(
         teaching,
@@ -538,6 +627,8 @@ export async function runLesson(
         finalEdits,
         plan?.output.timeFocus,
         reviewedWidget(final.output),
+        undefined,
+        plan?.output,
       );
       pass.audit = { output, call: callSchema.parse(call) };
       await save(teachingEdits(pass).length ? 'revising' : 'publishing', {
@@ -551,6 +642,30 @@ export async function runLesson(
     finalEdits = teachingEdits({ draft: final, audit: finalAudit });
   }
   const { output, call } = final;
+  if (detached && generated && widgetIndex(output) >= 0 && final === initial) {
+    if (widgetReview?.draftId !== call.invocationId) {
+      const result = await reviewWidget(
+        teaching,
+        output,
+        widgetIndex(output),
+        generated,
+        ctx,
+        signal,
+        generate,
+      );
+      widgetReview = {
+        output: result.output,
+        call: callSchema.parse(result),
+        draftId: call.invocationId,
+      };
+      await save('publishing', { initial, audit, revisions });
+    }
+    if (!widgetReview.output.matches) widgetDropped = true;
+  }
+  if (plan?.output.requiresWidget && widgetIndex(output) < 0) {
+    await save('review_failed', { initial, audit, revisions });
+    throw new LessonQualityError('The required interactive demonstration is not verified.');
+  }
   const review = locateReviewNotes(output, finalEdits);
   const question = review.practiceDisputed
     ? undefined
@@ -672,6 +787,8 @@ export async function runLesson(
     call,
     initial,
     widget,
+    widgetReview,
+    detached,
     audit,
     finalAudit,
     revisions,

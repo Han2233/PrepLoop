@@ -9,7 +9,11 @@ import {
   type CallContext,
 } from './call-record';
 import { generationParams, type LlmPurpose } from './config';
-import { prepareLessonSchemaRetry } from './lesson-schema-retry';
+import {
+  lessonIssueCategory,
+  prepareAuditFieldRetry,
+  prepareLessonSchemaRetry,
+} from './lesson-schema-retry';
 import { preparePrompt, prepareStructuredPrompt, type ModelPrompt } from './prompt';
 import { ModelCallError, type ChatMessage, type ModelRequest, type ModelTransport } from './types';
 
@@ -32,23 +36,29 @@ function requireComplete(reason: string | null, hasText: boolean) {
   if (!hasText) throw new ModelCallError('empty_content');
 }
 
-function parseOutput<S extends z.ZodType>(content: string, schema: S) {
+function parseOutput<S extends z.ZodType>(
+  content: string,
+  schema: S,
+  restore?: (reply: unknown) => unknown,
+) {
   let json: unknown;
   try {
     json = JSON.parse(content);
   } catch {
     throw new ModelCallError('invalid_json');
   }
+  if (restore) json = restore(json);
   if (json === null || typeof json !== 'object' || Array.isArray(json)) {
     return {
       success: false as const,
+      json,
       issues: [
-        { code: 'invalid_type', expected: 'object', path: [], message: '' },
+        { code: 'invalid_type', expected: 'object', path: restore ? ['value'] : [], message: '' },
       ] satisfies z.core.$ZodIssue[],
     };
   }
   const parsed = schema.safeParse(json);
-  return parsed.success ? parsed : { success: false as const, issues: parsed.error.issues };
+  return parsed.success ? parsed : { success: false as const, issues: parsed.error.issues, json };
 }
 
 const retryable = new Set<ModelCallError['code']>([
@@ -103,6 +113,7 @@ export function createModelAdapter(
       offlineOutput: input.offlineOutput,
     };
     const invocationId = randomUUID();
+    let restoreAudit: ((reply: unknown) => unknown) | undefined;
     for (let attempt = 1; ; attempt++) {
       if (signal?.aborted) throw new ModelCallError('cancelled');
       await ctx.beforeCall?.(purpose);
@@ -111,22 +122,21 @@ export function createModelAdapter(
       if (signal?.aborted) throw new ModelCallError('cancelled');
       const row = newAttempt(transport.provider, request, promptRef, ctx, invocationId, attempt);
       let output: z.output<S>;
-      let interviewIssues: readonly z.core.$ZodIssue[] = [];
+      let issues: readonly z.core.$ZodIssue[] = [];
       try {
         const frame = await transport.complete(request, signal);
         observeFrame(row, frame);
         signal?.throwIfAborted();
         const content = frame.content ?? '';
         requireComplete(row.finishReason, Boolean(content.trim()));
-        const parsed = parseOutput(content, schema);
+        const parsed = parseOutput(content, schema, restoreAudit);
         if (!parsed.success) {
-          interviewIssues = parsed.issues;
+          issues = parsed.issues;
           if (
             ctx.onInterviewIssue &&
             (purpose === 'interview.question' || purpose === 'interview.follow_up')
           )
-            for (const kind of new Set(interviewIssues.map(interviewIssue)))
-              ctx.onInterviewIssue(kind);
+            for (const kind of new Set(issues.map(interviewIssue))) ctx.onInterviewIssue(kind);
           if (
             attempt === 1 &&
             (purpose === 'lesson.generate' ||
@@ -135,15 +145,18 @@ export function createModelAdapter(
               purpose === 'lesson.opening' ||
               purpose === 'lesson.audit_opening')
           ) {
-            const retry = prepareLessonSchemaRetry(
-              prompt,
-              prepared.system,
-              schema,
-              parsed.issues,
-              purpose,
-            );
+            const candidate =
+              purpose === 'lesson.audit'
+                ? prepareAuditFieldRetry(prompt, schema, issues, parsed.json)
+                : undefined;
+            if (candidate?.additionalIssues) issues = [...issues, ...candidate.additionalIssues];
+            const field = candidate && 'restore' in candidate ? candidate : undefined;
+            const retry =
+              field ?? prepareLessonSchemaRetry(prompt, prepared.system, schema, issues, purpose);
+            restoreAudit = field?.restore;
             request = {
               ...request,
+              ...(field && { exampleJson: field.exampleJson, offlineOutput: undefined }),
               system: retry.system,
               messages: [...messages, { role: 'user', content: retry.diagnostics }],
             };
@@ -155,11 +168,15 @@ export function createModelAdapter(
       } catch (cause) {
         const error = callError(cause, signal);
         await finishAttempt(ctx, row, error);
+        if (purpose.startsWith('lesson.') && retryable.has(error.code))
+          ctx.onLessonIssue?.(
+            attempt === 1 && restoreAudit ? 'field' : lessonIssueCategory(issues),
+          );
         if (attempt === 1 && retryable.has(error.code)) {
           if (purpose === 'interview.question' || purpose === 'interview.follow_up') {
             const hints = [
               ...new Set(
-                interviewIssues.flatMap(({ path }) => {
+                issues.flatMap(({ path }) => {
                   const field = path[0];
                   if (typeof field !== 'string') return [];
                   const hint = interviewRetryHints.get(field);
@@ -173,7 +190,7 @@ export function createModelAdapter(
             const repeated =
               purpose === 'interview.question' &&
               prompt.id.startsWith('interview.question.session') &&
-              interviewIssues.some((issue) => interviewIssue(issue) === 'repeat');
+              issues.some((issue) => interviewIssue(issue) === 'repeat');
             if (repeated)
               hints.push(
                 '这个案例已经问过。不用原练习中的数字、代号或选项。保留当前考点，另设一个完整的小场景，例如出现了两份相冲突的记录，问对方如何做一个决定。不要只改数值或换个措辞。',

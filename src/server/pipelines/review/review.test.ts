@@ -727,3 +727,134 @@ it('does not credit a reconstruction to a candidate who gave only the result', a
   expect((await assess('候选人算出了21小时。复核说明：80－59＝21。')).verdict).toBe('keep');
   expect((await assess('候选人给出的剩余时间为21小时。')).verdict).toBe('keep');
 });
+
+it('resumes from each durable product stage with the original calls and checks verification coverage again', async () => {
+  const fake = new FakeLLM({
+    'review.generate': [{ content: JSON.stringify({ findings: [proposal] }) }],
+    'review.verify': [
+      { content: JSON.stringify({ observable: [], unknown: null }) },
+      {
+        content: JSON.stringify({
+          decisions: [{ ...keep, evidenceCheck: { relation: 'candidate_only' } }],
+        }),
+      },
+      {
+        content: JSON.stringify({
+          decisions: [{ draftId: 1, verdict: 'withdraw', reason: '证据不足。' }],
+        }),
+      },
+    ],
+  });
+  const { generateStructured } = createModelAdapter(fake, 'fake');
+  const calls = vi.fn();
+  const source = { ...input, questionMaterial: '先保存扣减，再追加积分。' };
+  let previous: unknown;
+  let stop = true;
+  const resume = () =>
+    runReview(
+      source,
+      role,
+      cards,
+      { evalRunId: 'unit', recordCall: calls },
+      undefined,
+      generateStructured,
+      {
+        checkMaterialEvidence: true,
+        progress: {
+          reviewId: 'report',
+          ownerId: 'owner',
+          provider: 'fake',
+          model: 'fake',
+          previous,
+          save: async (value) => {
+            previous = structuredClone(value);
+            if (stop) throw new Error('worker stopped');
+          },
+        },
+      },
+    );
+  for (let i = 1; i <= 3; i++) {
+    await expect(resume()).rejects.toThrow('worker stopped');
+    expect(calls).toHaveBeenCalledTimes(i);
+  }
+  stop = false;
+  const result = await resume();
+  expect(calls).toHaveBeenCalledTimes(3);
+  expect(result.calls.map((c) => c.invocationId)).toEqual(
+    calls.mock.calls.map(([c]) => c.invocationId),
+  );
+  expect(result.verified[0]?.verdict).toBe('keep');
+  // A syntactically valid but incomplete verification must never release the draft.
+  if (!previous || typeof previous !== 'object') throw new Error('missing progress');
+  const broken = structuredClone(previous);
+  if (!('verification' in broken)) throw new Error('missing verification');
+  Object.assign(broken.verification as object, { output: { decisions: [] } });
+  previous = broken;
+  const corrected = await resume();
+  expect(calls).toHaveBeenCalledTimes(4);
+  expect(corrected.verified[0]?.verdict).toBe('withdraw');
+  expect(corrected.findings).toEqual([]);
+});
+
+it('discards stale product stages for a different input, source, rubric, model or owner and keeps evaluation independent', async () => {
+  const { generateStructured } = createModelAdapter(new FakeLLM(), 'fake');
+  const calls = vi.fn();
+  const source = { ...input, questionMaterial: '样本 A 与样本 B' };
+  const identity = { reviewId: 'review', ownerId: 'user', provider: 'fake', model: 'fake' };
+  let previous: unknown;
+  const run = (qa: ReviewInput = source, scope = identity, config = role, product = true) =>
+    runReview(
+      qa,
+      config,
+      cards,
+      { evalRunId: 'test', recordCall: calls },
+      undefined,
+      generateStructured,
+      {
+        checkMaterialEvidence: product,
+        progress: {
+          ...scope,
+          previous,
+          save: async (value) => {
+            previous = value;
+          },
+        },
+      },
+    );
+  await run();
+  expect(calls).toHaveBeenCalledTimes(3);
+  const original = previous;
+  const changed = [
+    () => run({ ...source, questionMaterial: '样本 A 与样本 C' }),
+    () => run({ ...source, resume: { id: 'updated', text: '合成资料' } }),
+    ...['a', 'q'].map(
+      (id) => () =>
+        run({
+          ...source,
+          utterances: source.utterances.map((u) =>
+            u.utteranceId === id ? { ...u, text: u.text + '。' } : u,
+          ),
+        }),
+    ),
+    () => run(source, { ...identity, model: 'another' }),
+    () => run(source, { ...identity, provider: 'another' }),
+    () => run(source, { ...identity, ownerId: 'another' }),
+    () => run(source, { ...identity, reviewId: 'another' }),
+    () =>
+      run(source, identity, {
+        ...role,
+        criteria: role.criteria.map((c) => ({ ...c, description: c.description + '。' })),
+      }),
+  ];
+  for (const rerun of changed) {
+    previous = original;
+    calls.mockClear();
+    await rerun();
+    expect(calls).toHaveBeenCalledTimes(3);
+  }
+  previous = original;
+  calls.mockClear();
+  await run(source, identity, role, false);
+  expect(calls).toHaveBeenCalledTimes(2);
+  expect(previous).toBe(original);
+});

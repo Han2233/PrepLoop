@@ -786,9 +786,13 @@ it('withholds a choice when the blind reviewer independently selects a different
   }
 });
 
-it('publishes the most revised draft that covers every criterion and keeps remaining comments as notes', async () => {
-  const role = await loadRoleConfig('backend');
-  const input = prepareLesson(role, [], 'backend.cache.invalidation', null)!;
+it('keeps optional editorial notes but fails closed on unclassified findings and missing teaching', async () => {
+  const input = prepareLesson(
+    await loadRoleConfig('backend'),
+    [],
+    'backend.cache.invalidation',
+    null,
+  )!;
   const ctx = { evalRunId: 'unit', recordCall: vi.fn() };
   const full = await runLesson(
     input,
@@ -797,85 +801,40 @@ it('publishes the most revised draft that covers every criterion and keeps remai
     createModelAdapter(new FakeLLM(), 'fake').generateStructured,
   );
   const draft = full.initial.output;
-  const second = draft.steps[1]!;
+  const edits = [
+    { quote: draft.steps[1]!.body.slice(0, 8), instruction: '这句语气可以更自然。' },
+    { quote: draft.title, instruction: '标题措辞可以更简洁。' },
+  ];
   const commented = {
     ...full.audit.output,
-    edits: [
-      { quote: second.body.slice(0, 8), instruction: '补充删除缓存前已读到旧值的读请求。' },
-      { quote: draft.title, instruction: '标题说清本课的对象。' },
-    ],
+    edits: edits.map((e) => ({ ...e, severity: 'polish' })),
   };
   const missing = {
     ...commented,
     checks: full.audit.output.checks.map((check) => ({ ...check, task: null })),
   };
-  const recording = vi.fn();
-  const checkpoints: string[] = [];
-  const result = await runLesson(
-    input,
-    { ...ctx, recordCall: recording },
-    undefined,
-    createModelAdapter(
-      new FakeLLM({
-        'lesson.audit': [commented, commented, missing].map((audit) => ({
-          content: JSON.stringify(audit),
-        })),
-      }),
-      'fake',
-    ).generateStructured,
-    undefined,
-    async (step, state) => {
-      jobProgressSchema.parse({ step, state });
-      checkpoints.push(step);
-    },
-  );
-  expect(recording.mock.calls.map(([r]) => r.purpose)).toEqual([
-    'lesson.plan',
-    'lesson.generate',
-    'lesson.audit',
-    'lesson.revise',
-    'lesson.audit',
-    'lesson.revise',
-    'lesson.audit',
-  ]);
-  expect(checkpoints).not.toContain('review_failed');
-  // The last draft dropped a criterion, so the first revision is published with its own notes.
-  expect(result.finalAudit.call.invocationId).toBe(result.revisions[0]!.audit!.call.invocationId);
-  expect(result.content.reviewNotes).toEqual([
-    { stepId: 'step-2', ...commented.edits[0] },
-    commented.edits[1],
-  ]);
-  expect(lessonSchema.parse(result.content)).toEqual(result.content);
-  const resumed = await runLesson(
-    input,
-    ctx,
-    undefined,
-    createModelAdapter(
-      new FakeLLM({ 'lesson.generate': [], 'lesson.audit': [], 'lesson.revise': [] }),
-      'fake',
-    ).generateStructured,
-    {
-      plan: result.plan,
-      initial: result.initial,
-      audit: result.audit,
-      revisions: result.revisions,
-    },
-  );
-  expect(resumed.content).toEqual(result.content);
-
-  await expect(
+  const run = (audit: unknown) =>
     runLesson(
       input,
       ctx,
       undefined,
       createModelAdapter(
         new FakeLLM({
-          'lesson.audit': Array.from({ length: 3 }, () => ({ content: JSON.stringify(missing) })),
+          'lesson.audit': Array.from({ length: 3 }, () => ({ content: JSON.stringify(audit) })),
         }),
         'fake',
       ).generateStructured,
-    ),
-  ).rejects.toBeInstanceOf(LessonQualityError);
+      undefined,
+      async (step, state) => {
+        jobProgressSchema.parse({ step, state });
+      },
+    );
+  const result = await run(commented);
+  expect(result.revisions).toHaveLength(0);
+  expect(result.content.reviewNotes).toEqual([{ stepId: 'step-2', ...edits[0] }, edits[1]]);
+  expect(lessonSchema.parse(result.content)).toEqual(result.content);
+  await expect(run({ ...commented, edits })).rejects.toBeInstanceOf(LessonQualityError);
+  await expect(run(missing)).rejects.toBeInstanceOf(LessonQualityError);
 });
 
 it('withholds an optional question that remaining audit comments dispute', async () => {
@@ -1067,4 +1026,133 @@ it('gives the patch author explicit narration limits and rejects extra stage cue
   expect(constraints).toEqual({ sentences: 1, maxLength: 95 });
   expect(attempt).toBeUndefined();
   expect(draft.steps[0]!.narration).toBe(quote);
+});
+
+it('blocks unresolved material errors even when every criterion has a teaching step', async () => {
+  const input = prepareLesson(await loadRoleConfig('ai_app'), [], 'ai_app.rag.retrieval', null)!;
+  const ctx = { evalRunId: 'unit', recordCall: vi.fn() };
+  const base = await runLesson(
+    input,
+    ctx,
+    undefined,
+    createModelAdapter(new FakeLLM(), 'fake').generateStructured,
+  );
+  const issue = {
+    quote: base.initial.output.title,
+    instruction: '原文把相关当因果。',
+    severity: 'critical',
+  };
+  const wrong = { ...base.audit.output, edits: [issue] };
+  const run = async (severity: string, instruction: string) =>
+    runLesson(
+      input,
+      ctx,
+      undefined,
+      createModelAdapter(
+        new FakeLLM({
+          'lesson.audit': Array.from({ length: 3 }, () => ({
+            content: JSON.stringify({ ...wrong, edits: [{ ...issue, severity, instruction }] }),
+          })),
+        }),
+        'fake',
+      ).generateStructured,
+      { initial: base.initial },
+      undefined,
+      [],
+      undefined,
+      true,
+    );
+  await expect(run('critical', issue.instruction)).rejects.toBeInstanceOf(LessonQualityError);
+  await expect(run('polish', '应补充结论的前提和适用条件。')).rejects.toBeInstanceOf(
+    LessonQualityError,
+  );
+  const styled = await run('polish', '标题语气可以更自然。');
+  expect(styled.revisions).toHaveLength(0);
+});
+
+it('anchors two independent repairs to their own draft and rechecks the entire course twice', async () => {
+  const input = prepareLesson(
+    await loadRoleConfig('backend'),
+    [],
+    'backend.cache.invalidation',
+    null,
+  )!;
+  const ctx = { evalRunId: 'unit', recordCall: vi.fn() };
+  const base = await runLesson(
+    input,
+    ctx,
+    undefined,
+    createModelAdapter(new FakeLLM(), 'fake').generateStructured,
+  );
+  const draft = base.initial.output;
+  draft.steps[0]!.body = '条件不充分。只看样本日期。';
+  draft.steps[1]!.body = '两组相同。';
+  const issue = (field: string, line: number, instruction: string) => ({
+    content: JSON.stringify({
+      ...base.audit.output,
+      edits: [{ quote: '@' + field + '/' + line, field, instruction, severity: 'critical' }],
+    }),
+  });
+  const calls = vi.fn();
+  const result = await runLesson(
+    input,
+    { ...ctx, recordCall: calls },
+    undefined,
+    createModelAdapter(
+      new FakeLLM({
+        'lesson.audit': [
+          issue('step-1.body', 2, '补充样本范围。'),
+          issue('step-2.body', 1, '指明分组依据。'),
+          { content: JSON.stringify(base.audit.output) },
+        ],
+        'lesson.patch': ['先看样本范围。', '两组按地区划分。'].map((value) => ({
+          content: JSON.stringify({ replacements: [value] }),
+        })),
+        'lesson.revise': [],
+      }),
+      'fake',
+    ).generateStructured,
+    { initial: base.initial },
+    undefined,
+    [],
+    undefined,
+    true,
+  );
+  expect(calls.mock.calls.map(([c]) => c.purpose)).toEqual([
+    'lesson.audit',
+    'lesson.patch',
+    'lesson.audit',
+    'lesson.patch',
+    'lesson.audit',
+  ]);
+  expect(result.content.steps[0]?.body).toBe('条件不充分。先看样本范围。');
+  expect(result.content.steps[1]?.body).toBe('两组按地区划分。');
+  expect(result.revisions.map((p) => p.reason)).toEqual(['located', 'located']);
+  expect(result.audit.output.edits[0]?.quote).toBe('只看样本日期。');
+});
+
+it('rejects nonexistent sentence ids or an id attributed to the wrong field', async () => {
+  const input = prepareLesson(await loadRoleConfig('ai_app'), [], 'ai_app.rag.retrieval', null)!;
+  const ctx = { evalRunId: 'unit', recordCall: vi.fn() };
+  const base = await runLesson(
+    input,
+    ctx,
+    undefined,
+    createModelAdapter(new FakeLLM(), 'fake').generateStructured,
+  );
+  const outputs = ['@step-1.body/999', '@step-2.body/1'].map((quote) => ({
+    content: JSON.stringify({
+      ...base.audit.output,
+      edits: [{ field: 'step-1.body', quote, instruction: '核实。' }],
+    }),
+  }));
+  await expect(
+    runLesson(
+      input,
+      ctx,
+      undefined,
+      createModelAdapter(new FakeLLM({ 'lesson.audit': outputs }), 'fake').generateStructured,
+      { initial: base.initial },
+    ),
+  ).rejects.toMatchObject({ code: 'invalid_schema' });
 });

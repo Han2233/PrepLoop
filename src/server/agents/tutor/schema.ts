@@ -137,6 +137,8 @@ const timeCheckSchema = z
   .nullable();
 
 const auditEdit = z.strictObject({
+  field: z.string().trim().min(1).max(64).optional(),
+  severity: z.enum(['critical', 'clarity', 'polish']).optional(),
   quote: z.string().trim().min(1).max(220),
   instruction: z.string().trim().min(1).max(320),
 });

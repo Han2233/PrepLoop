@@ -180,3 +180,39 @@ it.each([
     [2, '证据2'],
   ]);
 });
+
+it('distinguishes conditional statements from a claim about an extra member of a set', () => {
+  const compare = (quote: string, claim: string) =>
+    readingEdits(
+      {
+        opening: [],
+        comparison: {
+          field: 'step-1.body',
+          quote,
+          baseline: [],
+          compared: ['乙'],
+          claimed: [claim],
+          scope: 'all',
+        },
+      },
+      new Map([['step-1.body', quote]]),
+    );
+  for (const line of [
+    '只靠本地标记，打开后不会新增条目。',
+    '仅凭一次观察，无法证明用户会再次购买。',
+    '比较两套流程，重试时不应再新增一条报名。',
+    '只要人数不少于两人，活动就能开展。',
+  ]) {
+    expect(compare(line, line), line).toEqual([]);
+  }
+  for (const line of [
+    '丙只在第二份名单中出现。',
+    '相比上一批多出丙。',
+    '仅第二版保留丙。',
+    '未新增甲，但新增了丙。',
+    '另一版独有丙。',
+    '漏掉了丙。',
+  ]) {
+    expect(compare(line, '丙'), line).toHaveLength(1);
+  }
+});

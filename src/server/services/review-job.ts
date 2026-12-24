@@ -16,9 +16,11 @@ import {
 } from '../db/repositories/reviews';
 import { findings, learningTasks, qaItems, reviews, skillObservations } from '../db/schema';
 import { buildDemonstratedObservation, locateAnswerEvidence } from '../domain/skill-status';
-import { JobFailure } from '../jobs/types';
+import { JobFailure, type JobData } from '../jobs/types';
 import type { JobHandler } from '../jobs/worker';
-import { runReview, type ReviewInput } from '../pipelines/review';
+import { getEnv } from '../env';
+import { readDeepSeekKeySuffix } from '../db/repositories/deepseek-keys';
+import { runReview, type ReviewInput, type ReviewResult } from '../pipelines/review';
 import type { ServiceContext } from './context';
 import { queueActionPlan } from './action-plans';
 import { reviewKey, reviewPayload } from './reviews';
@@ -251,11 +253,21 @@ async function resolveRetakeTasks(
 
 export function createReviewHandler(generate?: typeof generateStructured): JobHandler {
   return async ({ ctx, job, signal, checkpoint }) => {
+    const obsolete = async (
+      code: 'review_invalid_input' | 'review_source_missing' | 'review_version_changed',
+    ): Promise<never> => {
+      if (job.state.reviewProgress) {
+        const state = { ...job.state };
+        delete state.reviewProgress;
+        await checkpoint({ step: 'obsolete', state });
+      }
+      throw new JobFailure(code, false);
+    };
     const parsed = reviewPayload.safeParse(job.payload);
-    if (!parsed.success) throw new JobFailure('review_invalid_input', false);
+    if (!parsed.success) return obsolete('review_invalid_input');
     const { projectId, interviewId, revisionId, basis } = parsed.data;
     const archive = await readReviewArchive(ctx, parsed.data);
-    if (!archive) throw new JobFailure('review_source_missing', false);
+    if (!archive) return obsolete('review_source_missing');
     const {
       roleId,
       roleVersion: roleConfigVersion,
@@ -282,7 +294,7 @@ export function createReviewHandler(generate?: typeof generateStructured): JobHa
         ),
       );
     if (completed) return outcome(completed.id);
-    if (key !== current) throw new JobFailure('review_version_changed', false);
+    if (key !== current) return obsolete('review_version_changed');
     const { resumeId, jdId } = archive.interview;
     const [role, resume, jd] = await Promise.all([
       readProjectRole(
@@ -294,14 +306,14 @@ export function createReviewHandler(generate?: typeof generateStructured): JobHa
       resumeId ? readDocument(ctx, projectId, 'resume', resumeId) : null,
       jdId ? readDocument(ctx, projectId, 'job_description', jdId) : null,
     ]);
-    if ((resumeId && !resume) || (jdId && !jd))
-      throw new JobFailure('review_source_missing', false);
+    if ((resumeId && !resume) || (jdId && !jd)) return obsolete('review_source_missing');
     if (
       role.roleId !== roleId ||
       role.version !== roleConfigVersion ||
       role.rubricVersion !== rubricVersion
     )
-      throw new JobFailure('review_version_changed', false);
+      return obsolete('review_version_changed');
+    let stages = z.record(z.uuid(), z.json()).catch({}).parse(job.state.reviewProgress);
     const report = await ctx.db.transaction(async (db) => {
       const row = await reserveReview(
         { ...ctx, db },
@@ -319,14 +331,19 @@ export function createReviewHandler(generate?: typeof generateStructured): JobHa
           idempotencyKey: current,
         },
       );
-      await checkpoint({ step: 'reviewing', state: { reviewId: row.id, basis: current } }, db);
+      if (job.state.reviewId !== row.id || job.state.basis !== current) stages = {};
+      await checkpoint(
+        { step: 'reviewing', state: { reviewId: row.id, basis: current, reviewProgress: stages } },
+        db,
+      );
       return row;
     });
     const done = outcome(report.id);
     if (report.status === 'completed') return done;
-    const [saved, cards] = await Promise.all([
+    const [saved, cards, personalKey] = await Promise.all([
       savedReviewItems(ctx, report.id),
       loadKnowledgeCards(role),
+      readDeepSeekKeySuffix(ctx),
     ]);
     const reviewed = new Set(saved.map((q) => q.qaItemId));
     const lengths = new Map(archive.speech.map(({ id, text }) => [id, text.trim().length]));
@@ -335,6 +352,28 @@ export function createReviewHandler(generate?: typeof generateStructured): JobHa
       job.attempts,
       (item) => item.answerUtteranceIds.reduce((sum, id) => sum + (lengths.get(id) ?? 0), 0),
     );
+    // Multiple questions run in parallel. Serialize only their short lease-checked writes:
+    // replacing job.state with an older snapshot would silently lose another question's draft.
+    let writes = Promise.resolve();
+    const persist = (id: string, update: { stage: JobData[string] } | { result: ReviewResult }) => {
+      const write = writes.then(async () => {
+        signal.throwIfAborted();
+        const next = { ...stages };
+        if ('result' in update) delete next[id];
+        else next[id] = update.stage;
+        const state = { ...done.state, reviewProgress: next };
+        if ('result' in update) {
+          await ctx.db.transaction(async (db) => {
+            await checkpoint({ step: 'reviewing', state: { ...state, lastQaItemId: id } }, db);
+            await saveReviewItem({ ...ctx, db }, report.id, update.result);
+          });
+        } else await checkpoint({ step: 'reviewing', state });
+        stages = next;
+      });
+      writes = write.catch(() => {});
+      return write;
+    };
+    const env = getEnv();
     const reviewItem = async (item: Item) => {
       signal.throwIfAborted();
       const contextual = reviewUsesInterviewContext(archive, item);
@@ -403,7 +442,18 @@ export function createReviewHandler(generate?: typeof generateStructured): JobHa
         { ...ctx, related: { type: 'review', id: report.id } },
         signal,
         generate,
-        { checkMaterialEvidence: true, pinnedCard },
+        {
+          checkMaterialEvidence: true,
+          pinnedCard,
+          progress: {
+            ownerId: ctx.ownerId,
+            reviewId: report.id,
+            model: env.DEEPSEEK_MODEL,
+            provider: personalKey ? 'deepseek' : env.AI_PROVIDER,
+            previous: stages[item.id],
+            save: (value) => persist(item.id, { stage: z.json().parse(value) }),
+          },
+        },
       )
         .then((result) =>
           contextual && result.status === 'reviewed'
@@ -429,14 +479,7 @@ export function createReviewHandler(generate?: typeof generateStructured): JobHa
         while (!failed && nextItem < pending.length) {
           const item = pending[nextItem++]!;
           const result = await reviewItem(item);
-          signal.throwIfAborted();
-          await ctx.db.transaction(async (db) => {
-            await checkpoint(
-              { step: 'reviewing', state: { ...done.state, lastQaItemId: item.id } },
-              db,
-            );
-            await saveReviewItem({ ...ctx, db }, report.id, result);
-          });
+          await persist(item.id, { result });
         }
       } catch (error) {
         failed = true;

@@ -18,8 +18,7 @@ export const lessonFailureCopy = {
   },
   quality: {
     step: '审课未通过',
-    reason:
-      '修改两轮后，审课仍认为这节课没有讲到全部路线要求，所以没有发布。重新生成会从新的初稿开始。',
+    reason: '讲解、考点覆盖或互动演示仍有问题，这节课暂未发布。重新生成会从新的初稿开始。',
     action: '重新生成',
   },
   inputs_changed: {

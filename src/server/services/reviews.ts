@@ -73,7 +73,8 @@ async function currentReviewJob(
       id: jobs.id,
       status: jobs.status,
       lastError: jobs.lastError,
-      state: jobs.state,
+      // Polling and preview never load private draft checkpoints.
+      reviewId: sql<string | null>`${jobs.state}->>'reviewId'`,
       payload: jobs.payload,
     })
     .from(jobs)
@@ -110,7 +111,7 @@ export async function readReviewPreview(
   const { db, ownerId } = ctx;
   const job = await currentReviewJob(ctx, projectId, interviewId);
   if (!job || job.status === 'succeeded' || job.status === 'cancelled') return null;
-  const reviewId = z.uuid().safeParse(job.state.reviewId);
+  const reviewId = z.uuid().safeParse(job.reviewId);
   if (!reviewId.success) return null;
   const source = reviewPayload.safeParse(job.payload);
   if (!source.success) return null;
