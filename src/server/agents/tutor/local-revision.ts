@@ -77,6 +77,36 @@ function editableFields(draft: LessonDraft) {
   return fields;
 }
 
+// A quotation is a write boundary. If the reviewer also asks for another
+// surface to change, we need its own anchor or a revision of the whole draft.
+function needsRelatedEdits(locations: Location[]) {
+  const surfaces: [RegExp, Target['field']][] = [
+    [/正文|讲义|body/u, 'body'],
+    [/口播|旁白|narration/u, 'narration'],
+    [/图注|caption/u, 'caption'],
+    [/图(?!注)|节点|diagram/u, 'diagram'],
+  ];
+  return locations.some(({ instruction, target }) => {
+    const touched = (index: number, field: string) =>
+      locations.some((l) => l.target.index === index && l.target.field === field);
+    for (const clause of instruction.split(/[。；;！]/u)) {
+      if (
+        !/同步(?:修改|改|修正|修订|补|更正|纠正|调整|更新)|(?:同时|一并|一起)(?:修改|改|补|修正|更正|调整|更新)|一并改为/u.test(
+          clause,
+        )
+      )
+        continue;
+      const refs = [...clause.matchAll(/step-(\d+)\.(body|caption|narration|diagram)/gu)];
+      if (refs.some((ref) => !touched(Number(ref[1]) - 1, ref[2]!))) return true;
+      const labels = clause.replace(/step-\d+\.\w+/gu, '');
+      if (
+        surfaces.some(([pattern, field]) => pattern.test(labels) && !touched(target.index, field))
+      )
+        return true;
+    }
+    return false;
+  });
+}
 function locateEdits(source: LessonDraft, audit: LessonAudit) {
   if (audit.checks.some((check) => check.task === null)) return 'missing_coverage';
   if (!audit.edits.length) return 'no_edits';
@@ -120,6 +150,7 @@ function locateEdits(source: LessonDraft, audit: LessonAudit) {
       return 'overlap';
     locations.push({ target, offset, quote, instruction });
   }
+  if (needsRelatedEdits(locations)) return 'linked_fields';
   return { draft, locations };
 }
 

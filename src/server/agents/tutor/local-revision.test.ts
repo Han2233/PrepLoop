@@ -190,3 +190,19 @@ it('validates the whole batch before accepting any changed text', async () => {
   }
   expect(draft).toEqual(before);
 });
+
+it('widens the revision when another required teaching surface has no anchored change', async () => {
+  const one = {
+    ...edit('可以归功于新排序。', 'step-1.narration'),
+    instruction: '改为仍需核实，同步修正正文和流程图的结论。',
+  };
+  const { result, recordCall } = attempt([one], ['还要核实。'], draft);
+  expect(await result).toBeUndefined();
+  expect(recordCall).not.toHaveBeenCalled();
+  const all = attempt(
+    [one, edit('对比首屏点击率。', 'step-1.body'), edit('已证明', 'step-1.diagram')],
+    ['还要核实。', '比较时要控制样本。', '待核实'],
+    draft,
+  );
+  expect((await all.result)?.output.steps[0]?.narration).toContain('还要核实');
+});
