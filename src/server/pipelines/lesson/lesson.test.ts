@@ -926,7 +926,7 @@ it('applies a local patch to uniquely located teaching text and independently au
   ]);
 });
 
-it.each(['ambiguous', 'rejected', 'not-cleared'] as const)(
+it.each(['ambiguous', 'rejected', 'not-cleared', 'same-field'] as const)(
   'falls back to the full revision and does not publish an unchecked local patch when %s',
   async (reason) => {
     const role = await loadRoleConfig('backend');
@@ -948,9 +948,19 @@ it.each(['ambiguous', 'rejected', 'not-cleared'] as const)(
       steps: base.initial.output.steps.map((step) => ({ ...step, body: next })),
     };
     const response = (output: unknown) => ({ content: JSON.stringify(output) });
+    const repeated = reason === 'not-cleared' || reason === 'same-field';
     const edit = (quote: string) => ({
       ...base.audit.output,
-      edits: [{ quote, instruction: '同时核对编号字段、记录时间和相关的其他步骤。' }],
+      edits: [
+        {
+          quote,
+          ...(reason === 'same-field' && { field: 'step-1.body', severity: 'critical' }),
+          instruction:
+            reason === 'same-field' && quote === local
+              ? '不同时间的数不能直接比较。'
+              : '同时核对编号字段、记录时间和相关的其他步骤。',
+        },
+      ],
     });
     const recordCall = vi.fn();
     const result = await runLesson(
@@ -962,7 +972,7 @@ it.each(['ambiguous', 'rejected', 'not-cleared'] as const)(
           'lesson.patch': [response({ replacements: reason === 'rejected' ? [] : [local] })],
           'lesson.audit': [
             response(edit(original)),
-            ...(reason === 'not-cleared' ? [response(edit(local))] : []),
+            ...(repeated ? [response(edit(local))] : []),
             response(base.audit.output),
           ],
           'lesson.revise': [response(corrected)],
@@ -977,13 +987,11 @@ it.each(['ambiguous', 'rejected', 'not-cleared'] as const)(
     );
     expect(result.content.steps[0]?.body).toBe(next);
     expect(result.finalAudit.output.edits).toEqual([]);
-    expect(result.revisions.filter((pass) => pass.local)).toHaveLength(
-      reason === 'not-cleared' ? 1 : 0,
-    );
+    expect(result.revisions.filter((pass) => pass.local)).toHaveLength(repeated ? 1 : 0);
     expect(recordCall.mock.calls.map(([r]) => r.purpose)).toEqual([
       'lesson.audit',
       ...(reason === 'ambiguous' ? [] : ['lesson.patch']),
-      ...(reason === 'not-cleared' ? ['lesson.audit'] : []),
+      ...(repeated ? ['lesson.audit'] : []),
       'lesson.revise',
       'lesson.audit',
     ]);

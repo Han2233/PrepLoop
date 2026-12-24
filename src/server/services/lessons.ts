@@ -414,6 +414,7 @@ export async function resolveLesson(
                       generationParams('lesson.opening', 'json_object'),
                       generationParams('lesson.audit_opening', 'json_object'),
                       lessonOpeningPrompt.version,
+                      'revision-scope-v2',
                       lessonPatchPrompt.version,
                       generationParams('lesson.patch', 'json_object'),
                       widgetReviewPrompt.version,

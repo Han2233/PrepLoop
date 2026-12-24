@@ -568,10 +568,21 @@ export async function runLesson(
     }
     let pass = revisions[index];
     if (!pass) {
+      // A second critical finding in the field just patched may be worded
+      // differently. Let the author reconcile it with the rest of the lesson.
       const prior = index === 1 ? audit.output.edits : [];
       const repeatedLocal =
         revisions[index - 1]?.local &&
-        finalEdits.some((edit) => prior.some((p) => p.instruction === edit.instruction));
+        finalEdits.some((edit) =>
+          prior.some(
+            (p) =>
+              p.instruction === edit.instruction ||
+              (edit.severity === 'critical' &&
+                p.severity === 'critical' &&
+                edit.field !== undefined &&
+                p.field === edit.field),
+          ),
+        );
       const blocker = !localRevision
         ? 'legacy'
         : repeatedLocal
