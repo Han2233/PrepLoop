@@ -23,6 +23,7 @@ export {
   lessonStepAnswers,
   lessonMessages,
   lessonProgress,
+  lessonPractice,
   practiceAttempts,
 } from './lessons';
 

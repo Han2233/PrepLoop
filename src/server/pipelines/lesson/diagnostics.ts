@@ -1,9 +1,10 @@
 import { z } from 'zod';
-import { lessonIssueLocation } from '../../ai/lesson-schema-retry';
+import { lessonAuditAttempt, lessonIssueLocation } from '../../ai/lesson-schema-retry';
 import { targetLines } from '../../agents/tutor/audit-links';
 import type { lessonProgressSchema, planCheckpointSchema } from './index';
 
 export const counters = z.object({
+  audits: z.array(lessonAuditAttempt).max(48).default([]),
   schemaAt: z.partialRecord(lessonIssueLocation, z.int().nonnegative()).default({}),
   resumes: z.number().int().nonnegative().default(0),
   malformed: z.number().int().nonnegative().default(0),
@@ -26,6 +27,16 @@ export function lessonDiagnostics(
   let prior: string[] = [];
   return {
     counts,
+    unresolved: unresolvedReason(versions.at(-1)?.audit),
+    practice: {
+      plan: state.plan ? (state.plan.output.variation ? 'proposed' : 'no_variation') : 'unknown',
+      authored: !!(
+        state.initial.output.practice.length || state.initial.output.steps.some((s) => s.check)
+      ),
+      transfer: state.transfer?.output.verdict,
+      reason: state.transfer?.output.reasonCode,
+      choice: state.choiceCheck?.output.verdict,
+    },
     widget: state.widget ? ('widget' in state.widget ? 'generated' : 'rejected') : 'none',
     parallel: !!state.detached,
     widgetMatches: state.widgetReview?.output.matches,
@@ -53,6 +64,10 @@ export function lessonDiagnostics(
           },
         }),
         ...(audit && {
+          comparison: audit.comparison && {
+            original: audit.comparison.primary.output.edits.map((e) => e.severity),
+            alternate: audit.comparison.other.output.edits.map((e) => e.severity),
+          },
           missing: audit.output.checks.filter((c) => c.task === null).length,
           checks: (audit.output.reviews ?? []).map((r) => r.kind),
           moreIssues: audit.output.moreIssues ?? false,
@@ -95,4 +110,19 @@ export function lessonDiagnostics(
       };
     }),
   };
+}
+
+// Flag the kind of evidence still needed. Do not infer correctness or
+// attribute a learner weakness from an unfinished review.
+function unresolvedReason(audit: z.infer<typeof lessonProgressSchema>['audit']) {
+  if (!audit) return 'incomplete';
+  if (audit.proof?.problems.some((p) => p.problem === 'unsupported')) return 'missing_source';
+  if (
+    audit.output.moreIssues ||
+    audit.output.checks.some((c) => c.task === null) ||
+    audit.output.rechecks?.some((r) => r.outcome === 'uncertain' || r.outcome === 'open') ||
+    audit.output.edits.some((e) => e.severity !== 'polish')
+  )
+    return 'missing_proof';
+  return undefined;
 }

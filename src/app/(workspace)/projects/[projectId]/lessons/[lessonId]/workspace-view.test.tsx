@@ -26,6 +26,8 @@ vi.mock('@/components/interviews/quick-practice', () => ({
   ),
 }));
 vi.mock('./actions', () => ({
+  linkedPracticeAction: vi.fn(),
+  lessonChoiceAction: vi.fn(),
   submitLessonAnswer: vi.fn(),
   completeAction: vi.fn(),
   practiceAction: vi.fn(),
@@ -110,6 +112,7 @@ async function readPage(
     practiceAnswer = '',
     practiceEnabled = false,
     noQuestions = false,
+    linked = undefined as Parameters<typeof LessonContent>[0]['linked'],
     retry = false,
     completed = false,
     retake = undefined as { reviewId: string; qaItemId: string } | undefined,
@@ -133,6 +136,7 @@ async function readPage(
     selected,
     practiceAnswer,
     practiceEnabled,
+    linked,
     retake,
     view: {
       kind: 'ready',
@@ -207,7 +211,7 @@ it('lets readers finish at the last lecture step, including courses with no exer
   expect(html).toContain('完成学习');
   expect(html).toMatch(/回看第 .*1.* 步图示/);
   expect(html).toContain(course.content.steps[1]!.body);
-  expect(html).not.toContain('role="switch"');
+  expect(html).toContain('aria-label="本课练习"');
   expect(html).toContain('查看路线中的学习目标');
   expect(html).not.toContain('对照路线里的原练习');
   expect(html).not.toContain('课后练习');
@@ -228,13 +232,13 @@ it('offers the original interview question when the lesson comes from reviewed f
     completed: true,
     retake: { reviewId: 'review-1', qaItemId: 'question-1' },
   });
-  expect(html).toContain('回答原来的面试题');
+  expect(html).toContain('再答原题');
   expect(html).not.toContain('练一道相关题');
 });
 
 it('opens an old practice bookmark with the switch off without exposing any questions', async () => {
   const html = await readPage({ selected: 'practice', practiceAnswer: '1' });
-  expect(html).toContain('打开本页的「课堂练习」');
+  expect(html).toContain('打开本页的「本课练习」');
   expect(html).toContain('完成学习');
   expect(html).not.toContain(question.prompt);
   expect(html).not.toContain(question.answer);
@@ -420,4 +424,77 @@ it('shows the attempt limit and keeps the existing resume action for a timed out
   expect(timeout).toContain('继续生成');
   expect(timeout).toContain('上次保存');
   expect(timeout).not.toContain('都已保存');
+});
+
+it('offers recall before completion even when the optional variation was removed', async () => {
+  const html = await readPage({ selected: 'step-2', noQuestions: true });
+  expect(html).toContain('自己答一次');
+  expect(html).toContain('完成学习');
+});
+
+it('keeps the lesson, criteria and prior examples out of a closed-book answer', async () => {
+  const html = await readPage({ selected: 'practice', practiceAnswer: 'self', noQuestions: true });
+  expect(html).toContain(course.content.target.exercise);
+  expect(html).toContain('提交自测');
+  expect(html).not.toContain(course.content.target.criteria[0]);
+  expect(html).not.toContain(step.body);
+  expect(html).not.toContain(step.narration);
+});
+
+it('offers immediate recall or a specific reason when the learner turns practice on', async () => {
+  const mode = { noQuestions: true, practiceEnabled: true };
+  expect(await readPage(mode)).toContain('原题自测');
+  expect(await readPage({ ...mode, legacy: true })).toContain('没有保存原题');
+  expect(await readPage({ ...mode, practiceEnabled: false })).not.toContain('原题自测');
+});
+
+it('keeps an optional variant off the client until verified and hides its answer until deliberate reveal', async () => {
+  const linked = {
+    digest: 'a'.repeat(64),
+    intent: { enabled: false, source: 'lesson' as const },
+    stale: false,
+    invalidVariant: false,
+    item: undefined,
+    pending: false,
+    hasKey: true,
+    reason: 'ambiguous' as const,
+  };
+  const mode = { selected: 'practice', practiceAnswer: 'self', noQuestions: true, linked };
+  const failed = await readPage(mode);
+  expect(failed).toContain('重新出一道变式题');
+  expect(failed).not.toContain('换个条件练');
+  expect(failed).toContain('提交自测');
+  const item = {
+    kind: 'single_choice' as const,
+    prompt: '现在释放了两个时段，能确定谁最早到达吗？',
+    options: ['能', '不能'],
+    answer: '不能',
+    explanation: '缺少到达时间。',
+  };
+  const ready = { ...mode, linked: { ...linked, reason: undefined, item } };
+  expect(await readPage(ready)).toContain('换个条件练');
+  const html = await readPage({ ...ready, practiceAnswer: 'variant' });
+  expect(html).toContain(item.prompt);
+  expect(html).not.toContain(item.explanation);
+  expect(vi.mocked(CoursePractice).mock.lastCall?.[0].question.solution).toBeUndefined();
+  expect(await readPage({ ...ready, practiceAnswer: 'show-variant' })).toContain(item.explanation);
+});
+
+it('keeps completion first for an explicit listen-only learner even on a remedial lesson', async () => {
+  const html = await readPage({
+    selected: 'step-2',
+    retake: { reviewId: 'review-1', qaItemId: 'question-1' },
+    linked: {
+      digest: 'b'.repeat(64),
+      intent: { source: 'lesson', enabled: false },
+      stale: false,
+      invalidVariant: false,
+      pending: false,
+      item: undefined,
+      hasKey: false,
+      reason: undefined,
+    },
+  });
+  expect(html).toContain('再答原题');
+  expect(html.indexOf('完成学习')).toBeLessThan(html.indexOf('再答原题'));
 });

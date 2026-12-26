@@ -31,6 +31,7 @@ export const generationConfig = {
   'review.direct_baseline': reviewParams,
   'lesson.select_sources': { reasoningEffort: 'low', maxTokens: 4096 },
   'lesson.plan': { reasoningEffort: 'low', maxTokens: 8192 },
+  'lesson.extra_practice': { reasoningEffort: 'high', maxTokens: 8192 },
   'lesson.check_choice': { reasoningEffort: 'high', maxTokens: 8192 },
   'lesson.solve_choice': { reasoningEffort: 'high', maxTokens: 8192 },
   'lesson.transfer': { reasoningEffort: 'high', maxTokens: 8192 },

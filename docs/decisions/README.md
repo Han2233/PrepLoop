@@ -67,3 +67,4 @@
 | [0045](0045-lesson-checks-and-review-scope.md) | 短课逐项复核、面试评价范围与复盘调度 | 已实施，待人工复核 |
 | [0046](0046-lesson-delivery-and-review.md) | 短课逐项审查、按要求复盘和提前交付 | 分支试验，待盲看和放量验收 |
 | [0047](0047-lesson-evidence-and-verification.md) | 短课依据、可复算示例、口播与反例核验 | 分支试验，保持整审，待质量与性能验收 |
+| [0048](0048-lesson-practice-and-audit.md) | 原题自测、独立出题、整审补交和可恢复审核 | 分支试验，未替换默认审核 |

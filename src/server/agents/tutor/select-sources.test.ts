@@ -74,3 +74,13 @@ it('does not add an unrelated excerpt on a single shared bigram', () => {
   ];
   expect(sourceCandidates(rows, plan)).toEqual([]);
 });
+
+it('does not discard a credential rejection as an empty reference list', async () => {
+  const { ModelCallError } = await import('../../ai/types');
+  const rejected = new ModelCallError('provider_error', 402);
+  await expect(
+    selectLessonSources(target, candidates, ctx, undefined, async () => {
+      throw rejected;
+    }),
+  ).rejects.toBe(rejected);
+});

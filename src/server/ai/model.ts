@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { z } from 'zod';
+import { auditRetention, lostAuditFinding, prepareAuditGroupRetry } from './audit-group-retry';
 import {
   accountCallError,
   callError,
@@ -10,6 +11,9 @@ import {
 } from './call-record';
 import { generationParams, type LlmPurpose } from './config';
 import {
+  auditRules,
+  type LessonAuditAttempt,
+  type LessonIssueLocation,
   lessonIssueCategory,
   lessonIssueLocations,
   prepareAuditFieldRetry,
@@ -39,9 +43,11 @@ function requireComplete(reason: string | null, hasText: boolean) {
 
 // A personal key can be added or removed between attempts. Never mix
 // offline and paid output under the same lesson identity.
-function checkLessonProvider(ctx: CallContext, transport: ModelTransport) {
+function checkTransport(ctx: CallContext, transport: ModelTransport) {
   if (ctx.expectedLessonProvider && ctx.expectedLessonProvider !== transport.provider)
     throw new ModelCallError('lesson_provider_changed');
+  const blocked = transport.credentialFailure?.();
+  if (blocked) throw accountCallError(ctx, blocked);
 }
 
 function parseOutput<S extends z.ZodType>(
@@ -121,6 +127,13 @@ export function createModelAdapter(
       offlineOutput: input.offlineOutput,
     };
     const invocationId = randomUUID();
+    const auditMode = prompt.id.endsWith('.grouped')
+      ? 'grouped'
+      : prompt.id.endsWith('.tightened')
+        ? 'tightened'
+        : 'original';
+    let retryScope: LessonAuditAttempt['scope'] = 'whole';
+    let conflict: LessonIssueLocation | undefined;
     let restoreAudit: ((reply: unknown) => unknown) | undefined;
     for (let attempt = 1; ; attempt++) {
       if (signal?.aborted) throw new ModelCallError('cancelled');
@@ -128,10 +141,24 @@ export function createModelAdapter(
       if (signal?.aborted) throw new ModelCallError('cancelled');
       const transport = await resolveTransport(ctx);
       if (signal?.aborted) throw new ModelCallError('cancelled');
-      checkLessonProvider(ctx, transport);
+      checkTransport(ctx, transport);
       const row = newAttempt(transport.provider, request, promptRef, ctx, invocationId, attempt);
       let output: z.output<S>;
       let issues: readonly z.core.$ZodIssue[] = [];
+      const traceAudit = (outcome: LessonAuditAttempt['outcome']) => {
+        if (purpose === 'lesson.audit')
+          ctx.onLessonAuditAttempt?.({
+            invocationId,
+            attempt: attempt === 1 ? 1 : 2,
+            latencyMs: row.latencyMs,
+            mode: auditMode,
+            scope: attempt === 1 ? 'whole' : retryScope,
+            ...(outcome === 'retry' && { retryScope }),
+            outcome,
+            rules: auditRules(issues, row.errorCode),
+            locations: lessonIssueLocations(issues),
+          });
+      };
       try {
         const frame = await transport.complete(request, signal);
         observeFrame(row, frame);
@@ -140,7 +167,9 @@ export function createModelAdapter(
         requireComplete(row.finishReason, Boolean(content.trim()));
         const parsed = parseOutput(content, schema, restoreAudit);
         if (!parsed.success) {
-          issues = parsed.issues;
+          issues = conflict
+            ? [{ code: 'custom', message: '', params: { rule: 'conflict' }, path: [conflict] }]
+            : parsed.issues;
           if (
             ctx.onInterviewIssue &&
             (purpose === 'interview.question' || purpose === 'interview.follow_up')
@@ -163,14 +192,51 @@ export function createModelAdapter(
                 : undefined;
             if (candidate?.additionalIssues) issues = [...issues, ...candidate.additionalIssues];
             const field = candidate && 'restore' in candidate ? candidate : undefined;
+            const group =
+              purpose === 'lesson.audit' && !field && !candidate?.additionalIssues
+                ? prepareAuditGroupRetry(prompt, schema, example, issues, parsed.json)
+                : undefined;
+            const partial = field ?? group;
+            const retention =
+              purpose === 'lesson.audit' && !partial
+                ? auditRetention(parsed.json, issues)
+                : undefined;
             const retry =
-              field ?? prepareLessonSchemaRetry(prompt, prepared.system, schema, issues, purpose);
-            restoreAudit = field?.restore;
+              partial ??
+              prepareLessonSchemaRetry(
+                prompt,
+                prepared.system,
+                schema,
+                issues,
+                purpose,
+                !!retention,
+              );
+            retryScope = field ? 'field' : group ? 'group' : 'whole';
+            restoreAudit =
+              purpose === 'lesson.audit'
+                ? (reply) => {
+                    const merged = partial
+                      ? partial.restore(reply)
+                      : retention
+                        ? retention.restore(reply)
+                        : reply;
+                    conflict = lostAuditFinding(parsed.json, merged, issues);
+                    return conflict ? undefined : merged;
+                  }
+                : partial?.restore;
             request = {
               ...request,
-              ...(field && { exampleJson: field.exampleJson, offlineOutput: undefined }),
+              ...(partial && { exampleJson: partial.exampleJson, offlineOutput: undefined }),
               system: retry.system,
-              messages: [...messages, { role: 'user', content: retry.diagnostics }],
+              messages: [
+                ...messages,
+                {
+                  role: 'user',
+                  content: retention
+                    ? retry.diagnostics + '\n' + retention.note
+                    : retry.diagnostics,
+                },
+              ],
             };
             promptRef = retry.promptRef;
           }
@@ -180,13 +246,20 @@ export function createModelAdapter(
       } catch (cause) {
         const error = callError(cause, signal);
         await finishAttempt(ctx, row, error);
+        traceAudit(
+          error.code === 'cancelled'
+            ? 'cancelled'
+            : attempt === 1 && retryable.has(error.code)
+              ? 'retry'
+              : 'failed',
+        );
         if (
           purpose.startsWith('lesson.') &&
           error.code !== 'truncated' &&
           retryable.has(error.code)
         )
           ctx.onLessonIssue?.(
-            attempt === 1 && restoreAudit ? 'field' : lessonIssueCategory(issues),
+            attempt === 1 && retryScope === 'field' ? 'field' : lessonIssueCategory(issues),
             lessonIssueLocations(issues),
           );
         if (attempt === 1 && retryable.has(error.code)) {
@@ -243,6 +316,7 @@ export function createModelAdapter(
         throw accountCallError(ctx, error);
       }
       await finishAttempt(ctx, row);
+      traceAudit('accepted');
       const { cacheHitInputTokens, cacheMissInputTokens, outputTokens, reasoningTokens } = row;
       return {
         output,
@@ -278,7 +352,7 @@ export function createModelAdapter(
       if (signal.aborted) throw new ModelCallError('cancelled');
       const transport = await resolveTransport(ctx);
       if (signal.aborted) throw new ModelCallError('cancelled');
-      checkLessonProvider(ctx, transport);
+      checkTransport(ctx, transport);
       const row = newAttempt(transport.provider, request, promptRef, ctx);
       let failure: ModelCallError | undefined = new ModelCallError('cancelled');
       let hasText = false;

@@ -1,4 +1,5 @@
 import { expect, it, vi } from 'vitest';
+import { ModelCallError } from '../../ai/types';
 import { FakeLLM } from '../../ai/fake';
 import { createModelAdapter } from '../../ai/model';
 import type { LessonMaterials } from './index';
@@ -256,3 +257,22 @@ it('checks legacy sentence numbers even when an edit already covers the same fie
   expect(await result).toBeUndefined();
   expect(recordCall).not.toHaveBeenCalled();
 });
+
+it.each([401, 402, 403])(
+  'never falls back to rewriting after credential failure %s',
+  async (status) => {
+    const cause = new ModelCallError('provider_error', status);
+    await expect(
+      tryLocalLessonRevision(
+        materials,
+        draft,
+        { checks, edits: [edit('所有老用户')] },
+        { evalRunId: 'trial', recordCall: vi.fn() },
+        undefined,
+        async () => {
+          throw cause;
+        },
+      ),
+    ).rejects.toBe(cause);
+  },
+);

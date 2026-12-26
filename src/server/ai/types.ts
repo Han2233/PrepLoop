@@ -39,6 +39,7 @@ export interface ModelFrame {
 
 export interface ModelTransport {
   provider: 'fake' | 'deepseek';
+  credentialFailure?: () => ModelCallError | undefined;
   complete(request: ModelRequest, signal?: AbortSignal): Promise<ModelFrame>;
   stream(request: ModelRequest, signal: AbortSignal): AsyncIterable<ModelFrame>;
 }
@@ -64,6 +65,16 @@ export class ModelCallError extends Error {
     super('Model call failed (' + code + ').');
     this.name = 'ModelCallError';
   }
+}
+
+export function isCredentialFailure(
+  error: unknown,
+): error is ModelCallError & { httpStatus: 401 | 402 | 403 } {
+  return (
+    error instanceof ModelCallError &&
+    error.code === 'provider_error' &&
+    (error.httpStatus === 401 || error.httpStatus === 402 || error.httpStatus === 403)
+  );
 }
 
 const identifier = /^[A-Za-z][A-Za-z0-9_]{0,47}$/;

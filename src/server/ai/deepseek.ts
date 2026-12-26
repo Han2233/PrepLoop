@@ -1,4 +1,5 @@
 import OpenAI from 'openai';
+import { credentialCircuit } from './credential-circuit';
 import { z } from 'zod';
 import {
   errorCauseCode,
@@ -80,9 +81,21 @@ function providerFailure(error: unknown) {
 export class DeepSeekTransport implements ModelTransport {
   readonly provider = 'deepseek';
   private readonly client: OpenAI;
+  private readonly circuit: ReturnType<typeof credentialCircuit>;
+
+  credentialFailure() {
+    return this.circuit.failure();
+  }
+
+  private asFailure(cause: unknown) {
+    const error = providerFailure(cause);
+    this.circuit.reject(error);
+    return error;
+  }
 
   constructor(settings: { apiKey?: string; baseURL: string }, fetcher?: typeof fetch) {
     if (!settings.apiKey) throw new Error('DEEPSEEK_API_KEY is required for DeepSeek.');
+    this.circuit = credentialCircuit(settings.baseURL, settings.apiKey);
     this.client = new OpenAI({
       ...settings,
       organization: null,
@@ -96,16 +109,19 @@ export class DeepSeekTransport implements ModelTransport {
   }
 
   async complete(request: ModelRequest, signal?: AbortSignal): Promise<ModelFrame> {
+    const verified =
+      request.purpose === 'account.verify_key' ? this.circuit.startVerification() : undefined;
     const raw = await this.client.chat.completions
       .create(
         { ...body(request), stream: false },
         request.purpose.startsWith('lesson.') ? { signal, timeout: 300_000 } : { signal },
       )
       .catch((error: unknown) => {
-        throw providerFailure(error);
+        throw this.asFailure(error);
       });
     const value = completion.safeParse(raw);
     if (!value.success) throw new ModelCallError('invalid_response');
+    verified?.();
     const choice = value.data.choices[0];
     return {
       ...metadata(value.data),
@@ -135,7 +151,7 @@ export class DeepSeekTransport implements ModelTransport {
         };
       }
     } catch (error) {
-      throw providerFailure(error);
+      throw this.asFailure(error);
     }
   }
 }

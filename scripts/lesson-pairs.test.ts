@@ -219,3 +219,49 @@ it('rejects identifying fields, impossible measurements and contradictory assign
   expect(() => trial([], [{ ...check, prompt: 'unwanted' }])).toThrow();
   expect(() => lessonPairs({ courses: [], checks: [], comment: 'unwanted' })).toThrow();
 });
+
+it('separates recall and observed transfer while charging unopened preparation and failed tasks', () => {
+  const practice = {
+    recall: true,
+    variation: false,
+    submitted: true,
+    transferPassed: null,
+    extraCostUsd: 0,
+    preparedUnopened: false,
+  };
+  const { after: stats, paired } = trial([
+    { ...before, interruption: 'network' },
+    { ...after, practice, interruption: 'none' },
+    { ...before, rep: 1, interruption: 'none' },
+    {
+      ...after,
+      rep: 1,
+      interruption: 'none',
+      practice: { ...practice, variation: true, transferPassed: false, extraCostUsd: 1 },
+    },
+    { ...after, rep: 2, practice: { ...practice, submitted: false, preparedUnopened: true } },
+    {
+      ...after,
+      rep: 3,
+      status: 'failed',
+      practice: { ...practice, recall: false, submitted: false },
+    },
+  ]).courses.main;
+  expect(stats.practice).toMatchObject({
+    recall: 3,
+    variation: 1,
+    submitted: 2,
+    unopened: 1,
+    passed: 0,
+    tested: 1,
+    costPerUsableUsd: 5 / 3,
+  });
+  expect(paired.withoutProviderInterruptions).toEqual({
+    classified: 2,
+    matched: 1,
+    beforeDone: 1,
+    afterDone: 1,
+  });
+  expect(trial([after]).courses.main.after.practice.costPerUsableUsd).toBeNull();
+  expect(() => trial([{ ...after, practice: { ...practice, transferPassed: true } }])).toThrow();
+});

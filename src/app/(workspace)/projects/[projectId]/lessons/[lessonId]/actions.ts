@@ -2,12 +2,17 @@
 
 import {
   courseTarget,
+  linkedQuestion,
+  linkedPracticeTarget,
+  type LinkedPracticeTarget,
+  type LinkedQuestion,
   practiceSubmission,
   type CourseTarget,
   type PracticeSubmission,
 } from '@/lib/classroom';
 import { z } from 'zod';
-import { savePractice, completeLesson } from '@/server/services/classroom';
+import { setLessonChoice } from '@/server/services/lesson-practice';
+import { saveLinkedPractice, savePractice, completeLesson } from '@/server/services/classroom';
 import { revalidatePath } from 'next/cache';
 import {
   lessonPath,
@@ -88,6 +93,44 @@ export async function progressAction(target: CourseTarget, stepId: string) {
   if (!ids.success || !step.success) return { error: '课程不存在。' };
   try {
     await recordLessonProgress(ctx, ids.data, step.data);
+    return { saved: true };
+  } catch (error) {
+    return { error: publicError(error).message };
+  }
+}
+
+export async function lessonChoiceAction(
+  target: CourseTarget,
+  _state: { error?: string },
+  form: FormData,
+) {
+  const ctx = await requireOwner();
+  const ids = courseTarget.safeParse(target);
+  const choice = z.enum(['on', 'off', 'inherit']).safeParse(form.get('practice'));
+  if (!ids.success || !choice.success) return { error: '请重新选择本课练习方式。' };
+  try {
+    await setLessonChoice(ctx, ids.data, choice.data === 'inherit' ? null : choice.data === 'on');
+    revalidatePath(lessonPath(ids.data.projectId, ids.data.lessonId));
+    return {};
+  } catch (error) {
+    return { error: publicError(error).message };
+  }
+}
+
+export async function linkedPracticeAction(
+  target: LinkedPracticeTarget,
+  kind: LinkedQuestion,
+  submission: PracticeSubmission,
+) {
+  const ctx = await requireOwner();
+  const ids = linkedPracticeTarget.safeParse(target);
+  const mode = linkedQuestion.safeParse(kind);
+  const input = practiceSubmission.safeParse(submission);
+  if (!ids.success || !input.success || !mode.success) return { error: '请检查题目和回答。' };
+  try {
+    await saveLinkedPractice(ctx, ids.data, mode.data, input.data);
+    revalidatePath(lessonPath(ids.data.projectId, ids.data.lessonId));
+    revalidatePath('/projects/' + ids.data.projectId);
     return { saved: true };
   } catch (error) {
     return { error: publicError(error).message };

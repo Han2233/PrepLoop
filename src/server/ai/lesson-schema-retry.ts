@@ -95,6 +95,22 @@ function declaredFields(node: unknown, fields: Set<string>) {
   for (const child of Object.values(node)) declaredFields(child, fields);
 }
 
+export function lessonRetryDiagnostics(schema: z.ZodType, issues: readonly z.core.$ZodIssue[]) {
+  const fields = new Set<string>();
+  declaredFields(z.toJSONSchema(schema, { io: 'input' }), fields);
+  const lines = issues.slice(0, 5).map((issue) => {
+    let path = '$';
+    for (const part of issue.path.slice(0, 12)) {
+      if (typeof part === 'number' && Number.isSafeInteger(part) && part >= 0)
+        path += '[' + part + ']';
+      else if (typeof part === 'string' && fields.has(part)) path += '.' + part;
+      else break;
+    }
+    return path + ' — ' + reason(issue);
+  });
+  return [...new Set(lines)].join('\n');
+}
+
 export function prepareLessonSchemaRetry(
   prompt: ModelPrompt,
   originalSystem: string,
@@ -109,25 +125,17 @@ export function prepareLessonSchemaRetry(
     | 'lesson.audit'
     | 'lesson.opening'
     | 'lesson.audit_opening',
+  retain = false,
 ) {
-  const fields = new Set<string>();
-  declaredFields(z.toJSONSchema(schema, { io: 'input' }), fields);
-  const lines = issues.slice(0, 5).map((issue) => {
-    let path = '$';
-    for (const part of issue.path.slice(0, 12)) {
-      if (typeof part === 'number' && Number.isSafeInteger(part) && part >= 0)
-        path += '[' + part + ']';
-      else if (typeof part === 'string' && fields.has(part)) path += '.' + part;
-      else break;
-    }
-    return path + ' — ' + reason(issue);
-  });
   const spokenRetry = purpose === 'lesson.audit' && lessonIssueLocations(issues).includes('spoken');
   const prepared = preparePrompt({
     id: prompt.id + '.schema-retry',
-    version: prompt.version + (spokenRetry ? '.2' : '.1'),
+    version: prompt.version + (spokenRetry ? '.2' : '.1') + (retain ? '.1' : ''),
     template:
       originalSystem +
+      (retain
+        ? '\n本轮完整重交对上面的 JSON Schema 仅有一项扩展。edits 的每一项可按原结构填写，或使用 {"type":"object","required":["retain"],"properties":{"retain":{"type":"integer","minimum":1,"maximum":3}},"additionalProperties":false} 引用一条已保留的原意见。只可引用给定编号，不能重复。程序还原后按原规则验收。'
+        : '') +
       (spokenRetry
         ? '\n本次重审仅对 delivery.spoken 的 gloss 增加一种精确引用方式。若一句完整口播已清楚解释术语，可用 @step-1.narration/2 这样的实际口播原句编号代替逐字摘录。只能引用首次使用之前、同句或紧接的同一步下一句，不能把只出现该词的句子当作解释。没有解释仍填 null，并按原要求给出修改意见。每步都须有一个数组，仅在首次使用的步骤列出该词。'
         : '') +
@@ -137,7 +145,7 @@ export function prepareLessonSchemaRetry(
           ? '\n\n上次草稿未通过结构校验。参考最后一条消息中的字段位置和约束，保留原任务场景和条件，按 schema 重新生成完整 JSON 对象，只返回当前要求的部分。'
           : '\n\n上次课程稿未通过结构校验。参考最后一条消息中的字段位置和约束，保留原任务场景和约束，按原材料与完整 schema 重新生成完整 JSON 对象。只返回完整课程。'),
   });
-  return { ...prepared, diagnostics: [...new Set(lines)].join('\n') };
+  return { ...prepared, diagnostics: lessonRetryDiagnostics(schema, issues) };
 }
 
 export const lessonIssueLocation = z.enum([
@@ -157,6 +165,64 @@ export const lessonIssueLocation = z.enum([
   'other',
 ]);
 export type LessonIssueLocation = z.infer<typeof lessonIssueLocation>;
+
+const auditRule = z.enum([
+  'invalid_type',
+  'unrecognized_keys',
+  'invalid_value',
+  'invalid_union',
+  'too_small',
+  'too_big',
+  'invalid_reference',
+  'duplicate_reference',
+  'coverage',
+  'conflict',
+  'constraint',
+  'invalid_json',
+  'empty_content',
+  'truncated',
+  'other',
+]);
+const retryScope = z.enum(['whole', 'field', 'group']);
+export const lessonAuditAttempt = z.strictObject({
+  invocationId: z.uuid(),
+  attempt: z.union([z.literal(1), z.literal(2)]),
+  latencyMs: z.int().nonnegative(),
+  mode: z.enum(['original', 'tightened', 'grouped']),
+  scope: retryScope,
+  retryScope: retryScope.optional(),
+  outcome: z.enum(['accepted', 'retry', 'failed', 'cancelled']),
+  rules: z.array(auditRule),
+  locations: z.array(lessonIssueLocation),
+});
+export type LessonAuditAttempt = z.infer<typeof lessonAuditAttempt>;
+
+export function auditRules(issues: readonly z.core.$ZodIssue[], errorCode: string | null) {
+  if (!issues.length) {
+    const code = auditRule.safeParse(errorCode);
+    return code.success ? [code.data] : [];
+  }
+  return [
+    ...new Set(
+      issues.map((issue) => {
+        if (issue.code === 'custom') {
+          const rule = auditRule.safeParse(issue.params?.rule);
+          if (rule.success) return rule.data;
+          if (lessonRules.has(issue.message)) {
+            if (/require an edit|blocking|needs a concrete edit|needs an edit/u.test(issue.message))
+              return 'conflict';
+            if (/cite|quote|line id|literal|fields/iu.test(issue.message))
+              return 'invalid_reference';
+            if (/each|once|criterion|evidence/iu.test(issue.message)) return 'coverage';
+          }
+          return 'constraint';
+        }
+        const rule = auditRule.safeParse(issue.code);
+        return rule.success ? rule.data : 'other';
+      }),
+    ),
+  ];
+}
 
 // Only application-owned identifiers reach diagnostics. A model can put
 // arbitrary personal information into a property name or a custom message.

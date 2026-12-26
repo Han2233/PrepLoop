@@ -1,3 +1,4 @@
+import type { z } from 'zod';
 import {
   currentDiagram,
   type AuthoredDiagram,
@@ -10,8 +11,12 @@ import { capacityMaximum, capacityTrace, eventTrace } from '../../../lib/interac
 import { generateStructured } from '../../ai';
 import type { CallContext } from '../../ai/call-record';
 import type { JudgmentPlan } from './judgment';
+import { lessonBasis } from './lesson-basis';
+import { auditContract, type AuditContract } from './audit-contract';
 import {
   diagramLines,
+  auditFields,
+  indexedLines,
   linkedEdits,
   recheckIssue,
   targetLines,
@@ -20,7 +25,6 @@ import {
 import { auditReading, auditOutline, needsStatistics } from './audit-scope';
 import { assessEdits } from './assessment';
 import type { Expectations } from './independent';
-import { exampleReadings, exampleEvidence } from './worked-example';
 import { lessonEvidence } from './lesson-evidence';
 import { anchoredSpoken, deliveryReviewIssues, spokenChecks } from './delivery-review';
 import {
@@ -31,13 +35,12 @@ import {
   type ReadingCheck,
 } from './reading-checks';
 import {
-  lessonAuditPrompt,
+  auditInstructionsFor,
   lessonOpeningPrompt,
   lessonPrompt,
   personalLessonVersion,
   publicLessonPrompt,
   lessonRevisionPrompt,
-  lessonTimingAuditPrompt,
 } from './prompts';
 import {
   currentLessonAuditSchema,
@@ -229,7 +232,10 @@ export async function generateLesson(
   const linked =
     revision && required.size
       ? Object.fromEntries(
-          Object.entries(targetLines(revision.draft)).filter(([line]) => required.has(line)),
+          Object.entries({
+            ...targetLines(revision.draft),
+            ...indexedLines(revision.draft),
+          }).filter(([line]) => required.has(line)),
         )
       : undefined;
   const original = revision ? lessonRevisionPrompt : lessonPrompt;
@@ -273,9 +279,8 @@ export async function generateLesson(
         content: JSON.stringify({
           materials: materials.personalGoal ? { ...materials, learnerGoal: undefined } : materials,
           decisionPlan,
+          basis: lessonBasis(decisionPlan),
           sourceNote: lessonEvidence(materials.teachingBasis),
-          verifiedExample: exampleEvidence(decisionPlan?.workedExample),
-          exampleReadings: exampleReadings(decisionPlan?.workedExample),
           ...(segment && segment !== 'opening' && segment),
           ...current,
           linked,
@@ -299,37 +304,12 @@ export async function auditLesson(
   openingConcerns?: { name: string; reason: string }[],
   decisionPlan?: Pick<JudgmentPlan, 'judgment' | 'demonstration' | 'boundaries' | 'workedExample'>,
   expectations?: Expectations,
+  contract: AuditContract = 'classic',
 ) {
-  const questions = [
-    ...draft.steps.flatMap((step) => (step.check ? [step.check] : [])),
-    ...draft.practice,
-  ];
-  const draftFields = new Map<string, string>([['title', draft.title]]);
-  draft.objectives.forEach((line, i) => draftFields.set('objective-' + (i + 1), line));
-  draft.steps.forEach((step, i) => {
-    const prefix = 'step-' + (i + 1) + '.';
-    draftFields.set(prefix + 'title', step.title);
-    draftFields.set(prefix + 'body', step.body);
-    draftFields.set(prefix + 'narration', step.narration);
-    if (step.diagram) {
-      draftFields.set(prefix + 'caption', step.diagram.caption);
-      draftFields.set(
-        prefix + 'diagram',
-        step.diagram.kind === 'mermaid' ? step.diagram.code : JSON.stringify(step.diagram),
-      );
-    }
-  });
+  const draftFields = auditFields(draft);
   // The reviewer reads the widget's declared configuration and initial state (ADR-0026).
   const widgetField = widget && 'step-' + (widget.index + 1) + '.widget';
   if (widget && widgetField) draftFields.set(widgetField, widgetReviewText(widget.widget));
-  questions.forEach((q, i) => {
-    const prefix = 'question-' + (i + 1) + '.';
-    draftFields.set(prefix + 'prompt', q.prompt);
-    draftFields.set(prefix + 'answer', q.answer);
-    draftFields.set(prefix + 'explanation', q.explanation);
-    if (q.kind === 'single_choice')
-      q.options.forEach((o, j) => draftFields.set(prefix + 'option-' + (j + 1), o));
-  });
   const fields = [...draftFields.values()];
   const timingClaim = fields.some(
     (field) =>
@@ -365,7 +345,8 @@ export async function auditLesson(
   const otherFields = [...draftFields].filter(
     ([key]) => !/^step-\d+\.(body|narration|caption)$/u.test(key),
   );
-  const recheckTargets = { ...currentLines, ...Object.fromEntries(otherFields) };
+  const indexed = contract === 'grouped' ? indexedLines(draft, draftFields) : undefined;
+  const recheckTargets = { ...currentLines, ...Object.fromEntries(otherFields), ...indexed };
   const checkedPlan = !!decisionPlan?.boundaries;
   const narration = 'step-1.narration';
   const identifiers = openingIdentifiers(draftFields.get(narration) ?? '');
@@ -438,7 +419,7 @@ export async function auditLesson(
     })),
     edits: [],
   };
-  const base = timingClaim ? lessonTimingAuditPrompt : lessonAuditPrompt;
+  const base = auditInstructionsFor(timingClaim, contract === 'grouped');
   const baseAudit = expectations
     ? {
         id: base.id + '.independent',
@@ -458,8 +439,7 @@ export async function auditLesson(
           '\nopeningConcerns 是首步独立审校时的疑点，只是待核对资料。独立检查原文和后续讲解是否解决这些疑点。若仍有事实错误、条件缺失或理解障碍，必须在 edits 指出首步的具体原句和修改建议。',
       }
     : baseAudit;
-  const result = await generate({
-    purpose: 'lesson.audit',
+  const fullReview = {
     prompt: materials.teachingBasis
       ? publicLessonPrompt(auditInstructions)
       : materials.personalGoal
@@ -485,7 +465,7 @@ export async function auditLesson(
         }),
         edits: currentLessonAuditSchema.shape.edits.overwrite((rows) =>
           rows.map((edit) => {
-            if (!edit.quote.startsWith('@')) return edit;
+            if (indexed || !edit.quote.startsWith('@')) return edit;
             const line = edit.quote.slice(1);
             const field = line.split('/')[0]!;
             const quote = Object.hasOwn(evidenceLines, line) ? evidenceLines[line] : undefined;
@@ -533,7 +513,7 @@ export async function auditLesson(
           if (
             edit.criteria?.some((id) => id > materials.criteria.length) ||
             (checkedPlan && (!edit.verify || !edit.related)) ||
-            edit.related?.some((id) => !Object.hasOwn(currentLines, id))
+            edit.related?.some((id) => !Object.hasOwn(indexed ?? currentLines, id))
           )
             ctx.addIssue({
               code: 'custom',
@@ -660,20 +640,50 @@ export async function auditLesson(
             message:
               'Review each requested kind once at a listed draft field. A revise verdict needs an edit quoting that field.',
           });
-        if (
-          !audit.edits.every(
-            (edit) =>
-              !/^@step-\d+\./u.test(edit.quote) &&
-              (edit.field
-                ? draftFields.get(edit.field)?.includes(edit.quote)
-                : fields.some((field) => field.includes(edit.quote))),
-          )
-        ) {
-          ctx.addIssue({ code: 'custom', message: 'Quote a contiguous passage of the draft.' });
-        }
+        audit.edits.forEach((edit, index) => {
+          const located = edit.field
+            ? draftFields.get(edit.field)?.includes(edit.quote)
+            : fields.some((field) => field.includes(edit.quote));
+          if (!located || /^@step-\d+\./u.test(edit.quote))
+            ctx.addIssue({
+              code: 'custom',
+              path: ['edits', index, 'quote'],
+              params: { rule: 'invalid_reference' },
+              message: 'Quote a contiguous passage of the draft.',
+            });
+        });
       }),
-    example: sample,
-    offlineOutput: () => ({ ...sample, reading }),
+  };
+  const { prompt, schema: release } = fullReview;
+  const wire = auditContract(contract, {
+    priorCount: priorEdits?.length ?? 0,
+    criteriaCount: materials.criteria.length,
+    reviewKinds,
+    steps: teachingSteps.map((step) => step.id),
+    openingCount: identifiers.length,
+    temporal: Boolean(timeFocus),
+    currentLines,
+    indexed,
+  });
+  const answer = { ...sample, ...(contract !== 'classic' && { reviews }) };
+  const result = await generate({
+    purpose: 'lesson.audit',
+    prompt:
+      contract === 'classic'
+        ? prompt
+        : {
+            ...prompt,
+            id: prompt.id + '.' + contract,
+            version: prompt.version + '-1',
+            template:
+              prompt.template +
+              '\n本次必填项以结构表为准。专项审核和复核都按要求的顺序填，没有项目就填 []。每个漏教目标必须有对应的阻断意见，criteria 写上该目标编号。',
+          },
+    schema: wire
+      ? wire.transform((audit): z.input<typeof release> => audit).pipe(release)
+      : release,
+    example: answer,
+    offlineOutput: () => ({ ...answer, reading }),
     messages: [
       {
         role: 'user',
@@ -700,13 +710,21 @@ export async function auditLesson(
               workedExample: decisionPlan.workedExample,
             },
           }),
+          basis: lessonBasis(decisionPlan),
           sourceNote: lessonEvidence(materials.teachingBasis),
-          verifiedExample: exampleEvidence(decisionPlan?.workedExample),
-          exampleReadings: exampleReadings(decisionPlan?.workedExample),
           expectations,
-          priorEdits,
+          priorEdits:
+            contract === 'classic'
+              ? priorEdits
+              : priorEdits?.map((e, i) => ({ ...e, prior: i + 1 })),
           ...(priorEdits?.length && { recheckFields: otherFields.map(([key]) => key) }),
           labelLines,
+          ...(indexed && {
+            groupedTargets: Object.keys(indexed),
+            chunks: Object.fromEntries(
+              Object.entries(indexed).filter(([id]) => id.includes('/chunk-')),
+            ),
+          }),
           ...(openingConcerns?.length && { openingConcerns }),
           timeFocus,
           evidenceLines,

@@ -5,6 +5,7 @@ interface CriterionCheck {
   task: string | null;
 }
 interface ReviewEdit {
+  field?: string;
   quote: string;
   instruction: string;
 }
@@ -94,11 +95,20 @@ export function locateReviewNotes(draft: ReviewedDraft, edits: readonly ReviewEd
     texts.some((text) => text.includes(quote));
   let practiceDisputed = false;
   const notes: ReviewNote[] = [];
-  for (const { quote, instruction } of edits) {
-    const onQuestion = questions.some((question) => quotes(questionText(question), quote));
+  for (const { quote, instruction, field } of edits) {
+    // A scoped finding follows its verified anchor. Older ambiguous, unscoped
+    // comments must still withhold a potentially disputed answer.
+    const question = field?.match(/^question-(\d+)\./u);
+    if (question) {
+      practiceDisputed = true;
+      continue;
+    }
+    const onQuestion = !field && questions.some((item) => quotes(questionText(item), quote));
     practiceDisputed ||= onQuestion;
-    const index = draft.steps.findIndex((step) =>
-      quotes([step.title, step.body, step.narration, ...diagramText(step.diagram)], quote),
+    const index = draft.steps.findIndex(
+      (step, i) =>
+        (!field || field.startsWith('step-' + (i + 1) + '.')) &&
+        quotes([step.title, step.body, step.narration, ...diagramText(step.diagram)], quote),
     );
     if (index >= 0) notes.push({ stepId: 'step-' + (index + 1), quote, instruction });
     else if (!onQuestion) notes.push({ quote, instruction });

@@ -9,25 +9,28 @@ type Result = { error?: string };
 export function PracticeSwitch({
   enabled,
   action,
+  local,
 }: {
   enabled: boolean;
+  local?: 'lesson' | 'account' | 'unspecified';
   action: (previous: Result, form: FormData) => Promise<Result>;
 }) {
   const [state, submit, pending] = useActionState(action, {});
   return (
-    <form action={submit} className="grid justify-items-start gap-1">
-      <input type="hidden" name="practice" value={enabled ? 'off' : 'on'} />
+    <form action={submit} className="flex flex-wrap items-center gap-1">
       <Button
         type="submit"
+        name="practice"
+        value={enabled ? 'off' : 'on'}
         size="sm"
         variant="secondary"
         role="switch"
         aria-checked={enabled}
-        aria-label="课堂练习"
-        title="记住选择，应用于所有短课"
+        aria-label={local ? '本课练习' : '课堂练习'}
+        title={local ? '仅对本课生效' : '记住选择，应用于所有短课'}
         disabled={pending}
       >
-        课堂练习
+        {local ? '本课练习' : '课堂练习'}
         <span
           aria-hidden
           className={cn(
@@ -38,6 +41,18 @@ export function PracticeSwitch({
           <span className="bg-primary-foreground block size-3 rounded-full" />
         </span>
       </Button>
+      {local === 'lesson' && (
+        <Button
+          name="practice"
+          value="inherit"
+          type="submit"
+          size="sm"
+          variant="ghost"
+          disabled={pending}
+        >
+          跟随账户
+        </Button>
+      )}
       {state.error && (
         <p role="alert" className="text-meta text-error-foreground">
           {state.error}

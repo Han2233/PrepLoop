@@ -137,3 +137,26 @@ export const practiceAttempts = pgTable(
     }),
   ],
 );
+
+// Extra practice never rewrites a published lesson. The first verified variant is immutable.
+export const lessonPractice = pgTable(
+  'lesson_practice',
+  {
+    ownerId: ownerIdColumn(),
+    lessonId: uuid().notNull(),
+    enabled: boolean(),
+    digest: text().notNull(),
+    variant: jsonb(),
+    requestId: uuid(),
+    startedAt: timestamp({ withTimezone: true }),
+    reason: text(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.ownerId, t.lessonId] }),
+    foreignKey({
+      name: 'lesson_practice_lesson_fk',
+      columns: [t.ownerId, t.lessonId],
+      foreignColumns: [lessons.ownerId, lessons.id],
+    }),
+  ],
+);

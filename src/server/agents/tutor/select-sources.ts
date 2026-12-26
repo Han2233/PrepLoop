@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { generateStructured } from '../../ai';
 import type { CallContext } from '../../ai/call-record';
-import { ModelCallError } from '../../ai/types';
+import { isCredentialFailure, ModelCallError } from '../../ai/types';
 import type { RetrievalHit } from '../../retrieval/retrieval-snapshot';
 import { tokenize } from '../../retrieval/search-knowledge-cards';
 import type { JudgmentPlan } from './judgment';
@@ -110,6 +110,11 @@ export async function selectLessonSources(
     return { passages: result.output.passages, call: result };
   } catch (error) {
     signal?.throwIfAborted();
+    if (
+      isCredentialFailure(error) ||
+      (error instanceof ModelCallError && error.code === 'lesson_provider_changed')
+    )
+      throw error;
     if (error instanceof ModelCallError) return { passages: [], call: null };
     throw error;
   }

@@ -1,4 +1,4 @@
-import { lessonClock } from './lesson-timing';
+import { lessonClock, leaseMs } from './lesson-timing';
 import type { generateStructured } from '../ai';
 import { isPersonalKeyErrorCode } from '../../lib/deepseek-key';
 import { ModelCallError } from '../ai/types';
@@ -12,6 +12,7 @@ import {
   hasPublishableReview,
   lessonPreview,
   LessonQualityError,
+  PracticeDeferred,
   lessonProgressSchema,
   planCheckpointSchema,
   runLesson,
@@ -22,6 +23,7 @@ import { lessonPrepJobType, lessonJobPayload, readLesson, resolveLesson } from '
 
 export function createLessonHandler(generate?: typeof generateStructured): JobHandler {
   const processLesson: JobHandler = async ({ ctx, job, signal, checkpoint }) => {
+    const practiceDeadline = AbortSignal.timeout(leaseMs - 10000);
     const parsed = lessonJobPayload.safeParse(job.payload);
     if (!parsed.success) throw new JobFailure('lesson_invalid_input', false);
     const { projectId, source, basis } = parsed.data;
@@ -84,6 +86,7 @@ export function createLessonHandler(generate?: typeof generateStructured): JobHa
       );
       const {
         content,
+        practiceOutcome,
         retrieval,
         sourceSelection,
         reference,
@@ -107,6 +110,19 @@ export function createLessonHandler(generate?: typeof generateStructured): JobHa
           ...ctx,
           expectedLessonProvider: resolved.provider,
           onLessonAttempt: timing.record,
+          onLessonAuditAttempt: (event) => {
+            counts.audits.push(event);
+            if (counts.audits.length > 48) counts.audits.shift();
+          },
+          beforeCall: (purpose) => {
+            if (!timing.canStart(purpose)) {
+              if (
+                ['lesson.transfer', 'lesson.solve_choice', 'lesson.check_choice'].includes(purpose)
+              )
+                throw new PracticeDeferred();
+              throw new JobFailure('lesson_timeout', false);
+            }
+          },
           onLessonIssue: (kind, locations) => {
             counts[kind]++;
             for (const at of locations) counts.schemaAt[at] = (counts.schemaAt[at] ?? 0) + 1;
@@ -148,20 +164,31 @@ export function createLessonHandler(generate?: typeof generateStructured): JobHa
         'staged' in parsed.data && parsed.data.staged,
         getEnv().LESSON_INDEPENDENT_CHECK === 'true',
         getEnv().LESSON_CLAIM_CHECK === 'true',
+        getEnv().LESSON_AUDIT_SHADOW,
+        practiceDeadline,
       ).catch(async (error: unknown) => {
         // Preserve only the previous validated checkpoint and anonymous
         // counters. A failed response must never replace reviewed data.
-        if (error instanceof ModelCallError && !signal.aborted) {
+        if (
+          (error instanceof ModelCallError ||
+            error instanceof JobFailure ||
+            (error instanceof AppError && isPersonalKeyErrorCode(error.code))) &&
+          !signal.aborted
+        ) {
           const prior = lastValid.state.diagnostics;
           const diagnostics =
             prior && typeof prior === 'object' && !Array.isArray(prior) ? prior : {};
+          const blocked = counts.audits.some(
+            (a) => a.outcome === 'failed' && a.rules.includes('conflict'),
+          );
           await checkpoint({
-            step: lastValid.step,
+            step: blocked ? 'review_failed' : lastValid.step,
             state: {
               ...lastValid.state,
               diagnostics: { ...diagnostics, counts, timing: timing.snapshot() },
             },
           });
+          if (blocked) throw new LessonQualityError('Conflicting audit retry.');
         }
         throw error;
       });
@@ -173,9 +200,20 @@ export function createLessonHandler(generate?: typeof generateStructured): JobHa
           diagnostics: JSON.parse(
             JSON.stringify({
               ...lessonDiagnostics(
-                { initial, audit, revisions, widget, widgetReview, detached },
+                {
+                  initial,
+                  audit,
+                  revisions,
+                  widget,
+                  widgetReview,
+                  detached,
+                  plan,
+                  transfer,
+                  choiceCheck,
+                },
                 counts,
               ),
+              practiceOutcome,
               timing: timing.snapshot(),
             }),
           ),
@@ -239,7 +277,7 @@ export function createLessonHandler(generate?: typeof generateStructured): JobHa
     const lease = execution.signal;
     lease.throwIfAborted();
     // Each worker claim, including an explicit resume, starts a new deadline.
-    const deadline = AbortSignal.timeout(6 * 60_000);
+    const deadline = AbortSignal.timeout(leaseMs);
     const signal = AbortSignal.any([lease, deadline]);
     // Release the worker even if a provider ignores cancellation. Late work cannot
     // checkpoint or publish once the signal has fired.

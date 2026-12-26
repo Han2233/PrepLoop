@@ -76,6 +76,14 @@ export async function writeLessonPracticePreference(
 ) {
   await db
     .insert(interviewSettings)
-    .values({ ownerId, ...defaultInterviewSettings, lessonPracticeEnabled })
-    .onConflictDoUpdate({ target: interviewSettings.ownerId, set: { lessonPracticeEnabled } });
+    .values({
+      ownerId,
+      ...defaultInterviewSettings,
+      lessonPracticeEnabled,
+      lessonPracticeChosen: true,
+    })
+    .onConflictDoUpdate({
+      target: interviewSettings.ownerId,
+      set: { lessonPracticeEnabled, lessonPracticeChosen: true },
+    });
 }

@@ -14,8 +14,8 @@ import {
 import { exampleIssues } from '../../agents/tutor/worked-example';
 import { deriveExpectations, referenceSchema } from '../../agents/tutor/independent';
 import { lessonAuditPrompt, lessonTimingAuditPrompt } from '../../agents/tutor/prompts';
-import { assessmentSchema } from '../../agents/tutor/assessment';
-import { retainedChecks } from '../../agents/tutor/audit-links';
+import { callSchema, reviewRecord, compareReviews, type Shadow } from './parallel-audit';
+import { retainedChecks, linkedEdits } from '../../agents/tutor/audit-links';
 import { lessonSchema } from '../../../lib/lesson';
 import { reviewWidget, widgetReviewSchema } from '../../agents/tutor/widget-review';
 import { localRevisionBlocker, tryLocalLessonRevision } from '../../agents/tutor/local-revision';
@@ -31,7 +31,7 @@ import {
   planJudgment,
   transferSchema,
 } from '../../agents/tutor/judgment';
-import { draftSchema, lessonAuditSchema, openingDraftSchema } from '../../agents/tutor/schema';
+import { draftSchema, type LessonAudit, openingDraftSchema } from '../../agents/tutor/schema';
 import type { generateStructured } from '../../ai';
 import type { CallContext } from '../../ai/call-record';
 import type { KnowledgeCard } from '../../content/knowledge-card';
@@ -54,7 +54,7 @@ import {
 } from '../../domain/lesson-review';
 import { widgetReviewText } from '../../domain/lesson-widget';
 import { generateWidget } from '../../agents/tutor/widget';
-import { ModelCallError } from '../../ai/types';
+import { ModelCallError, isCredentialFailure } from '../../ai/types';
 import { lessonWidgetSchema, usableCues } from '../../../lib/lesson-widget';
 import { splitSentences } from '../../../lib/narration-sentences';
 
@@ -142,23 +142,13 @@ import { materialHintSchema, type MaterialHint } from '../../../lib/personal-mat
 import { matchMaterialHints } from '../../agents/planner/personal-materials';
 
 // The actual calls retain their full usage and model metadata in llm_calls.
-const callSchema = z.object({
-  invocationId: z.uuid(),
-  attempt: z.int().positive(),
-  promptRef: z.string(),
-  responseModel: z.string().nullable(),
-  requestedModel: z.string(),
-});
-
 const planned = z.object({ output: judgmentPlanSchema, call: callSchema });
 const selectedHints = z.array(materialHintSchema).max(2).optional();
 const selectionSchema = z.object({ passages: selectedPassagesSchema, call: callSchema.nullable() });
 const authored = z.object({ output: draftSchema, call: callSchema });
-const audited = z.object({
+const audited = reviewRecord.extend({
   proof: proofSchema.optional(),
-  output: lessonAuditSchema,
-  call: callSchema,
-  assessments: z.array(assessmentSchema).max(5).optional(),
+  comparison: z.object({ primary: reviewRecord, other: reviewRecord }).optional(),
 });
 const stamp = z.string().regex(/^[a-f0-9]{64}$/);
 const openingProgress = {
@@ -196,6 +186,7 @@ const revisionPass = z.object({
 const maxRevisions = 2;
 
 export class LessonQualityError extends Error {}
+export class PracticeDeferred extends Error {}
 
 export const lessonProgressSchema = z.object({
   pendingVerification: z
@@ -203,7 +194,8 @@ export const lessonProgressSchema = z.object({
       draftId: z.uuid(),
       listening: proofSchema.shape.listening.optional(),
       proof: proofSchema.optional(),
-      whole: audited.optional(),
+      whole: reviewRecord.optional(),
+      comparison: reviewRecord.optional(),
     })
     .optional(),
   ...openingProgress,
@@ -276,12 +268,12 @@ function optionalDraftFailure(error: unknown) {
 // An optional question can be removed without losing any of the default teaching.
 function optionalQuestionOnly(
   draft: LessonProgress['initial']['output'],
-  edit: z.infer<typeof lessonAuditSchema>['edits'][number],
+  edit: LessonAudit['edits'][number],
 ) {
   const { field, quote } = edit;
   // A specific teaching location wins over a coincidental textual match.
   // JSON-escaped diagram labels may not be found by plain substring search.
-  if (field && !field.startsWith('question-')) return false;
+  if (field) return /^question-[1-9]\d*\./u.test(field);
   return (
     !draftQuotes(
       { ...draft, practice: [], steps: draft.steps.map((s) => ({ ...s, check: undefined })) },
@@ -336,30 +328,36 @@ export async function runLesson(
   staged = false,
   independent = false,
   verified = false,
+  shadow: Shadow = 'off',
+  practiceDeadline?: AbortSignal,
 ) {
   // Bind partial and complete checks to one owner/job, immutable materials
   // and policy. The digest is an invalidation key, never an authorization.
-  const scope = verified
-    ? lessonDigest([
-        'lesson-check-v1',
-        'ownerId' in ctx ? ctx.ownerId : ctx.evalRunId,
-        ctx.related,
-        ctx.expectedLessonProvider,
-        input,
-        candidates,
-        publicCandidates,
-        localRevision,
-        staged,
-        independent,
-        listeningPrompt,
-        challengePrompt,
-        lessonAuditPrompt,
-        lessonTimingAuditPrompt,
-        lessonEvidenceVersion,
-        getEnv().DEEPSEEK_MODEL,
-        Object.entries(generationConfig).filter(([key]) => key.startsWith('lesson.')),
-      ])
-    : undefined;
+  const comparing = shadow !== 'off';
+  const scope =
+    verified || comparing
+      ? lessonDigest([
+          'lesson-check-v2',
+          verified,
+          shadow,
+          'ownerId' in ctx ? ctx.ownerId : ctx.evalRunId,
+          ctx.related,
+          ctx.expectedLessonProvider,
+          input,
+          candidates,
+          publicCandidates,
+          localRevision,
+          staged,
+          independent,
+          listeningPrompt,
+          challengePrompt,
+          lessonAuditPrompt,
+          lessonTimingAuditPrompt,
+          lessonEvidenceVersion,
+          getEnv().DEEPSEEK_MODEL,
+          Object.entries(generationConfig).filter(([key]) => key.startsWith('lesson.')),
+        ])
+      : undefined;
   if (
     progress &&
     (scope || progress.verification) &&
@@ -378,10 +376,12 @@ export async function runLesson(
     };
   }
   if (
-    verified &&
+    (verified || comparing) &&
     progress &&
     'initial' in progress &&
-    [progress.audit, ...(progress.revisions ?? []).map((r) => r.audit)].some((a) => a && !a.proof)
+    [progress.audit, ...(progress.revisions ?? []).map((r) => r.audit)].some(
+      (a) => a && ((verified && !a.proof) || (comparing && !a.comparison)),
+    )
   )
     progress = undefined;
   if (
@@ -642,11 +642,11 @@ export async function runLesson(
   type Review = z.infer<typeof audited>;
   const checkedAudit = async (
     draft: z.infer<typeof authored>,
-    whole: () => Promise<Review>,
+    whole: (mode: 'classic' | 'tightened' | 'grouped') => Promise<Review>,
     current: () => LessonProgress,
     prior?: LessonProof,
   ): Promise<Review> => {
-    if (!verified) return whole();
+    if (!verified && !comparing) return whole('classic');
     const draftId = draft.call.invocationId;
     const pending: NonNullable<LessonProgress['pendingVerification']> =
       pendingVerification?.draftId === draftId ? pendingVerification : { draftId };
@@ -661,12 +661,18 @@ export async function runLesson(
     const settled = await Promise.allSettled([
       (async () => {
         if (!pending.whole) {
-          pending.whole = await whole();
+          pending.whole = await whole('classic');
           await persist();
         }
       })(),
       (async () => {
-        if (!pending.proof) {
+        if (shadow !== 'off' && !pending.comparison) {
+          pending.comparison = await whole(shadow);
+          await persist();
+        }
+      })(),
+      (async () => {
+        if (verified && !pending.proof) {
           pending.proof = await checkClaims(
             teaching,
             draft.output,
@@ -687,14 +693,15 @@ export async function runLesson(
     ]);
     signal?.throwIfAborted();
     for (const result of settled) if (result.status === 'rejected') throw result.reason;
-    const merged = mergeClaims(pending.whole!, pending.proof!, draft.output);
+    const review = comparing ? compareReviews(pending.whole!, pending.comparison!) : pending.whole!;
+    const merged = verified ? mergeClaims(review, pending.proof!, draft.output) : review;
     pendingVerification = undefined;
     return merged;
   };
   const initialReview = async (linked?: Parameters<typeof auditLesson>[7]) =>
     checkedAudit(
       initialDraft,
-      async () => {
+      async (mode) => {
         const { output, assessments, ...call } = await auditLesson(
           teaching,
           initialDraft.output,
@@ -707,6 +714,7 @@ export async function runLesson(
           assembledFromOpening ? openingConcerns : undefined,
           plan?.output,
           reference?.output.expectations,
+          mode,
         );
         return { output, assessments, call: callSchema.parse(call) };
       },
@@ -733,6 +741,7 @@ export async function runLesson(
       // A failed widget leaves the step static; cancellation and account errors still stop the job.
       if (
         !(error instanceof ModelCallError) ||
+        isCredentialFailure(error) ||
         error.code === 'cancelled' ||
         error.code === 'lesson_provider_changed' ||
         signal?.aborted
@@ -920,7 +929,7 @@ export async function runLesson(
     if (!pass.audit) {
       pass.audit = await checkedAudit(
         final,
-        async () => {
+        async (mode) => {
           const { output, assessments, ...call } = await auditLesson(
             teaching,
             final.output,
@@ -933,6 +942,7 @@ export async function runLesson(
             undefined,
             plan?.output,
             reference?.output.expectations,
+            mode,
           );
           return { output, assessments, call: callSchema.parse(call) };
         },
@@ -982,7 +992,9 @@ export async function runLesson(
     await save('review_failed', { initial, audit, revisions });
     throw new LessonQualityError('The required interactive demonstration is not verified.');
   }
-  const review = locateReviewNotes(output, finalEdits);
+  const related = linkedEdits(output, finalEdits);
+  if (!related) throw new LessonQualityError('Unresolved review location.');
+  const review = locateReviewNotes(output, related);
   const question = review.practiceDisputed
     ? undefined
     : (output.practice[0] ?? output.steps.find((s) => s.check)?.check);
@@ -993,59 +1005,91 @@ export async function runLesson(
     question?.kind === 'single_choice' &&
     transfer?.output.verdict === 'keep' &&
     (!solution || transfer.output.selectedOption === undefined);
-  if (question && plan?.output.variation && (!transfer || needsChoiceCheck)) {
-    await save('checking_practice', { initial, audit, revisions, ...(solution && { solution }) });
-    if (question.kind === 'single_choice' && !solution) {
-      const result = await solveChoice(question.prompt, ctx, signal, generate);
-      solution = { output: result.output, call: callSchema.parse(result) };
-      await save('checking_practice', { initial, audit, revisions, ...(solution && { solution }) });
-    }
-    const result = await checkTransfer(
-      {
-        judgment: plan.output.judgment,
-        learnerGoal: input.materials.learnerGoal,
-        exercise: input.materials.exercise,
-        criteria: input.materials.criteria,
-        sequence: input.materials.sequence,
-        blindSolution: solution?.output,
-      },
-      output,
-      question,
-      ctx,
-      signal,
-      generate,
-    );
-    transfer = { output: result.output, call: callSchema.parse(result) };
-    await save('checking_practice', {
-      initial,
-      audit,
-      revisions,
-      transfer,
-      ...(solution && { solution }),
-    });
-  }
-  const selectedOption = transfer?.output.selectedOption;
-  const agreesWithKey =
-    question?.kind !== 'single_choice' ||
-    (selectedOption != null && question.options[selectedOption - 1] === question.answer);
   let choiceCheck = previous?.choiceCheck;
-  if (
-    question?.kind === 'single_choice' &&
-    solution &&
-    transfer?.output.verdict === 'keep' &&
-    agreesWithKey &&
-    !choiceCheck
-  ) {
-    const result = await checkChoice(
-      question.prompt,
-      question.answer,
-      solution.output,
-      ctx,
-      signal,
-      generate,
+  const answerMatches = () => {
+    const option = transfer?.output.selectedOption;
+    return (
+      question?.kind !== 'single_choice' ||
+      (option != null && question.options[option - 1] === question.answer)
     );
-    choiceCheck = { output: result.output, call: callSchema.parse(result) };
+  };
+  let deferred = false;
+  const practiceSignal =
+    practiceDeadline && signal
+      ? AbortSignal.any([practiceDeadline, signal])
+      : (practiceDeadline ?? signal);
+  // Only a fully reviewed lesson can reach this point. Reserve time to save
+  // the teaching even if an optional verification stalls or fails.
+  try {
+    if (question && plan?.output.variation && (!transfer || needsChoiceCheck)) {
+      await save('checking_practice', { initial, audit, revisions, ...(solution && { solution }) });
+      if (question.kind === 'single_choice' && !solution) {
+        const result = await solveChoice(question.prompt, ctx, practiceSignal, generate);
+        solution = { output: result.output, call: callSchema.parse(result) };
+        await save('checking_practice', {
+          initial,
+          audit,
+          revisions,
+          ...(solution && { solution }),
+        });
+      }
+      const result = await checkTransfer(
+        {
+          judgment: plan.output.judgment,
+          learnerGoal: input.materials.learnerGoal,
+          exercise: input.materials.exercise,
+          criteria: input.materials.criteria,
+          sequence: input.materials.sequence,
+          blindSolution: solution?.output,
+        },
+        output,
+        question,
+        ctx,
+        practiceSignal,
+        generate,
+      );
+      transfer = { output: result.output, call: callSchema.parse(result) };
+      await save('checking_practice', {
+        initial,
+        audit,
+        revisions,
+        transfer,
+        ...(solution && { solution }),
+      });
+    }
+    const agreesWithKey = answerMatches();
+    if (
+      question?.kind === 'single_choice' &&
+      solution &&
+      transfer?.output.verdict === 'keep' &&
+      agreesWithKey &&
+      !choiceCheck
+    ) {
+      const result = await checkChoice(
+        question.prompt,
+        question.answer,
+        solution.output,
+        ctx,
+        practiceSignal,
+        generate,
+        question.explanation,
+        question.options,
+      );
+      choiceCheck = { output: result.output, call: callSchema.parse(result) };
+    }
+  } catch (error) {
+    if (
+      signal?.aborted ||
+      (!(error instanceof PracticeDeferred) &&
+        (!(error instanceof ModelCallError) ||
+          error.code === 'lesson_provider_changed' ||
+          isCredentialFailure(error) ||
+          (error.code === 'cancelled' && !practiceDeadline?.aborted)))
+    )
+      throw error;
+    deferred = true;
   }
+  const agreesWithKey = answerMatches();
   if (transfer)
     await save('publishing', {
       initial,
@@ -1056,12 +1100,32 @@ export async function runLesson(
       ...(choiceCheck && { choiceCheck }),
     });
   const keepPractice =
+    !deferred &&
     !review.practiceDisputed &&
     (!plan ||
       (plan.output.variation !== null &&
         transfer?.output.verdict === 'keep' &&
         agreesWithKey &&
         (question?.kind !== 'single_choice' || choiceCheck?.output.verdict === 'consistent')));
+  const practiceOutcome = review.practiceDisputed
+    ? 'disputed'
+    : deferred
+      ? 'incomplete'
+      : plan?.output.studyMode === 'observe'
+        ? 'observe'
+        : plan && !plan.output.variation
+          ? 'no_variation'
+          : !question
+            ? 'author_omitted'
+            : keepPractice
+              ? 'kept'
+              : transfer?.output.verdict === 'omit'
+                ? (transfer.output.reasonCode ?? 'rejected')
+                : !agreesWithKey
+                  ? 'answer_conflict'
+                  : choiceCheck?.output.verdict === 'conflict'
+                    ? 'explanation'
+                    : 'incomplete';
   const widgetAt = widgetIndex(output);
   const steps = output.steps.map(({ sourceNumbers, check, widgetPlan: _plan, ...step }, i) => ({
     ...(keepPractice && check && { check }),
@@ -1078,6 +1142,7 @@ export async function runLesson(
       }),
   }));
   const previousTopic = input.materials.sequence?.previous;
+  const exercise = input.materials.exercise ?? input.materials.feedback?.question;
   const content = lessonSchema.parse({
     ...(previousTopic?.lesson && {
       previousLesson: { id: previousTopic.lesson.id, title: previousTopic.title },
@@ -1089,15 +1154,17 @@ export async function runLesson(
     ...(plan && { independentJudgment: plan.output.judgment }),
     practice: keepPractice ? output.practice : [],
     skillId: input.skillId,
-    ...(input.materials.exercise && {
-      target: { exercise: input.materials.exercise, criteria: input.materials.criteria },
-    }),
+    ...(exercise?.trim() &&
+      input.materials.criteria.length > 0 && {
+        target: { exercise, criteria: input.materials.criteria },
+      }),
     ...(input.materials.teachingBasis && { teachingBasis: input.materials.teachingBasis }),
     steps,
     sourcePassageIds: [...new Set(steps.flatMap((s) => s.sourcePassageIds))],
   });
   return {
     content,
+    practiceOutcome,
     retrieval,
     sourceSelection,
     call,

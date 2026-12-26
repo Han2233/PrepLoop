@@ -249,3 +249,174 @@ it('blocks a disputed diagram label even if an optional distractor repeats it ve
     ),
   ).rejects.toThrow('Required a teaching revision');
 });
+
+it('never treats a missing shadow branch as approval and resumes only the outstanding contract', async () => {
+  const { input } = await fixture();
+  const save = vi.fn<NonNullable<Parameters<typeof runLesson>[5]>>(async () => {});
+  let interrupted = true;
+  const events: string[] = [];
+  const trace: typeof model = async (arg) => {
+    events.push(arg.prompt.id);
+    if (interrupted && arg.prompt.id.endsWith('.grouped')) {
+      interrupted = false;
+      throw new Error('interrupted contract');
+    }
+    return model(arg);
+  };
+  const run = (state?: ReturnType<typeof lessonProgressSchema.parse>) =>
+    runLesson(
+      input,
+      ctx,
+      undefined,
+      trace,
+      state,
+      save,
+      [],
+      undefined,
+      true,
+      false,
+      false,
+      true,
+      'grouped',
+    );
+  await expect(run()).rejects.toThrow('interrupted contract');
+  const partial = lessonProgressSchema.parse(JSON.parse(JSON.stringify(save.mock.lastCall![1])));
+  expect(partial.pendingVerification?.whole).toBeDefined();
+  expect(partial.pendingVerification?.proof).toBeDefined();
+  expect(partial.audit).toBeUndefined();
+  events.length = 0;
+  const result = await run(partial);
+  expect(events).toHaveLength(1);
+  expect(events[0]).toMatch(/\.grouped$/u);
+  expect(result.finalAudit.comparison?.other.call.promptRef).toContain('.grouped@');
+  const completed = lessonProgressSchema.parse(JSON.parse(JSON.stringify(save.mock.lastCall![1])));
+  events.length = 0;
+  await run(completed);
+  expect(events).toHaveLength(0);
+});
+
+it('holds a disputed teaching passage and its dependent narration and question together', async () => {
+  const { input, result } = await fixture();
+  const draft = structuredClone(result.initial.output);
+  draft.practice.push({
+    kind: 'short_answer',
+    prompt: '哪些结论尚未确定？',
+    answer: '还有条件没有确认。',
+    explanation: '需核实。',
+  });
+  let affected: number[] = [];
+  const inspect: typeof model = async (arg) => {
+    if (arg.purpose === 'lesson.challenge') {
+      const { lines } = JSON.parse(arg.messages[0]!.content) as {
+        lines: { id: string; line: number }[];
+      };
+      affected = ['step-1.body/1', 'question-1.answer'].map(
+        (id) => lines.find((l) => l.id === id)!.line,
+      );
+    }
+    return model(arg);
+  };
+  const proof = await checkClaims(
+    input.materials,
+    draft,
+    result.plan!.output,
+    ctx,
+    undefined,
+    inspect,
+  );
+  const review = mergeClaims(
+    result.audit,
+    {
+      ...proof,
+      problems: [
+        {
+          line: 1,
+          affected,
+          problem: 'lost_condition',
+          reason: '改变范围会得出相反的结论。',
+          repair: '限定当前范围。',
+        },
+      ],
+    },
+    draft,
+  );
+  expect(review.output.edits.map((e) => e.field)).toEqual([
+    'step-1.narration',
+    'step-1.body',
+    'question-1.answer',
+  ]);
+  expect(review.output.edits.every((e) => e.severity === 'critical')).toBe(true);
+});
+
+it('keeps an adverse second verdict and never counts a missing explanation as covered', async () => {
+  const { result } = await fixture();
+  const { compareReviews } = await import('./parallel-audit');
+  const primary = result.audit;
+  const other = structuredClone(primary);
+  other.output.checks[0]!.task = null;
+  other.output.edits = [
+    { field: 'step-1.body', quote: '依据', instruction: '补上条件。', severity: 'critical' },
+  ];
+  const merged = compareReviews(primary, other);
+  expect(merged.output.checks[0]?.task).toBeNull();
+  expect(merged.output.edits).toEqual(other.output.edits);
+  expect(primary.output.edits).toEqual([]);
+});
+
+it('can save fully reviewed teaching when only the optional question has run out of time', async () => {
+  const { input, result } = await fixture();
+  const draft = structuredClone(result.initial);
+  draft.output.practice = [
+    {
+      kind: 'single_choice',
+      prompt: '改变一个条件后，还能得出相同的结论吗？',
+      options: ['能', '不能'],
+      answer: '不能',
+      explanation: '条件不同。',
+    },
+  ];
+  const plan = structuredClone(result.plan!);
+  plan.output.variation = {
+    changedEvidence: '条件有变化。',
+    differentDecision: '先检查适用范围。',
+  };
+  const state = { initial: draft, audit: result.audit, plan };
+  const expired = AbortSignal.abort();
+  const saved = await runLesson(
+    input,
+    ctx,
+    undefined,
+    model,
+    state,
+    undefined,
+    [],
+    undefined,
+    false,
+    false,
+    false,
+    false,
+    'off',
+    expired,
+  );
+  expect(saved.practiceOutcome).toBe('incomplete');
+  expect(saved.content.practice).toEqual([]);
+  expect(saved.content.steps).toEqual(result.content.steps);
+  await expect(
+    runLesson(
+      input,
+      ctx,
+      expired,
+      model,
+      state,
+      undefined,
+      [],
+      undefined,
+      false,
+      false,
+      false,
+      false,
+      'off',
+      expired,
+    ),
+  ).rejects.toMatchObject({ code: 'cancelled' });
+});

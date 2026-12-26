@@ -246,3 +246,12 @@ review.advance 任务中的序号 0 用于本人授权和延时清理，正序�
 沿用 jobs.state 的 JSON，不迁移表。新版实验检查点的 verification 有 scope 和 digest。前者包含任务身份、材料、选项和生成参数，后者还绑定规范化的进度对象。pendingVerification 按草稿记录 whole、listening、proof。只有成功合并的 audit 才能用于发布。proof 中的 checks、problems 用该版原文编号定位，另存只看口播的结果、调用标识和复用范围。诊断仅增加核验步数、问题类型、示例类型和复用情况。含原文的进度只在原用户任务内保存。
 
 公共课文件的 verification 只留核验步数、提示引用与绑定内容、检索快照和策略的摘要。批准须另行核对完整文件散列。公共来源笔记只绑定公开题卡，不保存学习记录或个人事实。
+
+### O20 课程练习和审核诊断
+
+追加迁移 `0030_lesson_practice.sql`。新表 `lesson_practice` 以 `owner_id` 和 `lesson_id` 为联合主键，复合外键指向同一用户的课程。`enabled` 可空，空值跟随账户。`interview_settings.lesson_practice_chosen` 标记是否明确选择，旧账户已打开的设置保留。历史关闭状态无法区分默认值和主动关闭，保持关闭显示，允许重新选择。
+
+- `digest` 绑定用户、项目、课程、版本、来源、考点和课稿。对象键顺序归一化，数组顺序保留。提交时从数据库重读和复核。原题、评价点和答案不采用浏览器传值。
+- `request_id` 与 `started_at` 为按需出题的租约。出题限时 180 秒，195 秒后允许接管。只允许当次持有者在摘要匹配且没有已发布新题时写入 `variant`。保存单选题和四次模型调用的引用。失败记 `reason`，不改原课程。
+- `practice_attempts` 的非负序号维持旧含义。-1 为不计分的原题自查，-2 为独立核验的新题，均在原课下按作答编号追加并去重。新题不能替代复测。既有课程、复盘、技能观察与作答不回写。
+- `jobs.state` 的 `pendingVerification.comparison` 保留平行审核分支，合并后 `audit.comparison` 保存两路结果。整审匿名事件在 `diagnostics.counts.audits` 中最多保留 48 次，记录调用编号、策略、尝试、耗时、失败分组、规则、补交范围和结果。失败原文不写入日志。每阶段在本任务上保留至多八次完成耗时。被质疑的原句可以通过 `affected` 指向同稿内其他原句。

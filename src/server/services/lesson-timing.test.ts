@@ -64,3 +64,21 @@ it('separates truncation and provider timeout from unrelated transport failures 
     interruptedMs: 21,
   });
 });
+
+it('stops before repeating an expensive assessment that cannot fit this lease', () => {
+  let now = 0;
+  const timer = lessonClock(undefined, () => now);
+  timer.record({
+    purpose: 'lesson.audit',
+    status: 'succeeded',
+    errorCode: null,
+    latencyMs: 112000,
+  });
+  now = 337000;
+  expect(timer.canStart('lesson.audit')).toBe(false);
+  expect(timer.canStart('lesson.patch')).toBe(true);
+  const resumed = lessonClock(timer.snapshot(), () => now);
+  expect(resumed.canStart('lesson.audit')).toBe(true);
+  now += 339000;
+  expect(resumed.canStart('lesson.audit')).toBe(false);
+});

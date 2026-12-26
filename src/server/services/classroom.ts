@@ -4,6 +4,10 @@ import {
   chatQuestion,
   chatReply,
   practiceSubmission,
+  recallIndex,
+  variantIndex,
+  type LinkedPracticeTarget,
+  type LinkedQuestion,
   type ChatEvent,
   type ChatQuestion,
   type CourseTarget,
@@ -14,18 +18,21 @@ import { courseSources, practiceFeedback, tutorReply } from '../agents/tutor/cla
 import { projectScope } from '../db/repositories/projects';
 import { readCompletedReview } from '../db/repositories/reviews';
 import { lessonPosition, storedStepIds, type LessonPosition } from '../../lib/lesson-progress';
-import { lessonSourceSchema, type LessonSource } from '../../lib/lesson';
+import { lessonSourceSchema, type LessonSource, type PracticeItem } from '../../lib/lesson';
 import {
   jobs,
   learningTasks,
   lessonStepAnswers,
   lessonMessages,
   lessonProgress,
+  lessonPractice,
   lessons,
   practiceAttempts,
   projects,
   skillObservations,
 } from '../db/schema';
+import { practiceDigest, recallFeedback } from '../domain/lesson-recall';
+import { readLessonPractice, requireLinkedCourse } from './lesson-practice';
 import { AppError } from '../errors';
 import type { ServiceContext } from './context';
 import { requireAccountModelAccess } from './deepseek-keys';
@@ -352,6 +359,27 @@ export async function savePractice(
   return saveCourseAttempt(ctx, course, input.data, null);
 }
 
+export async function saveLinkedPractice(
+  ctx: ServiceContext,
+  target: LinkedPracticeTarget,
+  kind: LinkedQuestion,
+  submission: PracticeSubmission,
+) {
+  const { course, task } = await requireLinkedCourse(ctx, target);
+  const input = practiceSubmission.safeParse(submission);
+  if (!input.success || input.data.itemIndex !== 0) throw new AppError('validation');
+  const state = await readLessonPractice(ctx, course);
+  if (state.stale) throw new AppError('conflict');
+  if (kind === 'recall') {
+    if (input.data.previousAttemptId) throw new AppError('validation');
+    return storeAttempt(ctx, course, { ...input.data, itemIndex: recallIndex }, null, {
+      criteria: task.criteria,
+    });
+  }
+  if (!state.item) throw new AppError('not_found');
+  return storeAttempt(ctx, course, { ...input.data, itemIndex: variantIndex }, null, state.item);
+}
+
 // The course was read through the current owner and project before either caller reaches here.
 export async function saveCourseAttempt(
   ctx: ServiceContext,
@@ -359,14 +387,26 @@ export async function saveCourseAttempt(
   input: PracticeSubmission,
   stepId: string | null,
 ) {
+  const item =
+    stepId === null
+      ? course.content.practice[input.itemIndex]
+      : course.content.steps[input.itemIndex]?.check;
+  return storeAttempt(ctx, course, input, stepId, item);
+}
+
+async function storeAttempt(
+  ctx: ServiceContext,
+  course: NonNullable<Awaited<ReturnType<typeof readLesson>>>,
+  input: PracticeSubmission,
+  stepId: string | null,
+  item: PracticeItem | { criteria: string[] } | undefined,
+) {
   if (course.ownerId !== ctx.ownerId) throw new AppError('not_found');
   const { attemptId, itemIndex, response, previousAttemptId } = input;
-  const item =
-    stepId === null ? course.content.practice[itemIndex] : course.content.steps[itemIndex]?.check;
   if (
     !item ||
     (stepId !== null && course.content.steps[itemIndex]?.id !== stepId) ||
-    (item.kind === 'single_choice' && !item.options.includes(response))
+    ('kind' in item && item.kind === 'single_choice' && !item.options.includes(response))
   )
     throw new AppError('validation');
   const scope = (id: string) =>
@@ -402,14 +442,22 @@ export async function saveCourseAttempt(
       previous.response === response)
   )
     throw new AppError('validation');
-  const result = await practiceFeedback(
-    { ...ctx, related: { type: 'practice_attempt', id: attemptId } },
-    course,
-    item,
-    response,
-    previous && { response: previous.response, feedback: previous.feedback },
-  );
+  const result =
+    'criteria' in item
+      ? { isCorrect: null, retrySuggested: false, feedback: recallFeedback(item.criteria) }
+      : await practiceFeedback(
+          { ...ctx, related: { type: 'practice_attempt', id: attemptId } },
+          course,
+          item,
+          response,
+          previous && { response: previous.response, feedback: previous.feedback },
+        );
   const row = await ctx.db.transaction(async (tx) => {
+    if (itemIndex === recallIndex && stepId === null)
+      await tx
+        .insert(lessonPractice)
+        .values({ ownerId: ctx.ownerId, lessonId: course.id, digest: practiceDigest(course) })
+        .onConflictDoNothing();
     const [saved] = await tx
       .insert(practiceAttempts)
       .values({

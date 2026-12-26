@@ -100,7 +100,9 @@ export async function publicCourseSpec(id: string) {
   if (!sources) throw new Error('Missing public source catalog');
   const verified = getEnv().LESSON_CLAIM_CHECK === 'true';
   const independent = getEnv().LESSON_INDEPENDENT_CHECK === 'true';
+  const shadow = getEnv().LESSON_AUDIT_SHADOW;
   const policy = [
+    shadow,
     ...(independent ? [independentPrompt] : []),
     lessonEvidenceVersion,
     ...(verified ? [listeningPrompt, challengePrompt] : []),
@@ -123,11 +125,12 @@ export async function publicCourseSpec(id: string) {
     getEnv().DEEPSEEK_MODEL,
   ];
   const key = editionHash(JSON.stringify(['foundation-v1', card, input, sources, policy]));
-  return { key, input, sources, verified, independent };
+  return { key, input, sources, verified, independent, shadow };
 }
 type Spec = Awaited<ReturnType<typeof publicCourseSpec>>;
 function currentPolicy(spec: Spec) {
   return (
+    spec.shadow === getEnv().LESSON_AUDIT_SHADOW &&
     spec.independent === (getEnv().LESSON_INDEPENDENT_CHECK === 'true') &&
     spec.verified === (getEnv().LESSON_CLAIM_CHECK === 'true')
   );
@@ -198,6 +201,7 @@ export async function buildPublicEdition(
     false,
     spec.independent,
     spec.verified,
+    spec.shadow,
   );
   const proof = result.finalAudit.proof;
   const receipt = proof && {

@@ -2,16 +2,25 @@ import { randomUUID } from 'node:crypto';
 import type { tutorReply } from '../agents/tutor/classroom';
 import { expect, vi } from 'vitest';
 import { canShowSolution, type ChatEvent } from '../../lib/classroom';
-import { lessons, skillObservations, users } from '../db/schema';
+import { lessons, skillObservations, users, deepseekKeys } from '../db/schema';
 import { databaseTest } from '../db/testing/database-test';
 import { deriveSkillProgress } from '../domain/skill-status';
 import type { ServiceContext } from './context';
-import { askInClass, completeLesson, projectLessons, savePractice } from './classroom';
+import { readLesson } from './lessons';
+import { writeLessonPracticePreference } from '../db/repositories/users';
+import { readLessonPractice, setLessonChoice, prepareVariant } from './lesson-practice';
+import {
+  askInClass,
+  completeLesson,
+  projectLessons,
+  savePractice,
+  saveLinkedPractice,
+} from './classroom';
 import { lessonWorkspace } from './lesson-workspace';
 import { resolveLesson } from './lessons';
 import { createProject } from './projects';
 
-async function classroom(db: ServiceContext['db']) {
+async function classroom(db: ServiceContext['db'], recall = false) {
   const owners = await db
     .insert(users)
     .values(
@@ -53,21 +62,29 @@ async function classroom(db: ServiceContext['db']) {
           { ...step, id: 'first', title: '读取' },
           { ...step, id: 'second', title: '写入' },
         ],
-        practice: [
-          {
-            kind: 'single_choice',
-            prompt: '提交前读哪一版？',
-            options: ['旧版', '新版'],
-            answer: '旧版',
-            explanation: '新版还未提交。',
+        ...(recall && {
+          target: {
+            exercise: '两次读取之间更新了记录，怎样确认读到的是哪一版？',
+            criteria: ['比较两个时刻。', '找出版本证据。'],
           },
-          {
-            kind: 'short_answer',
-            prompt: '根据什么区分两种解释？',
-            answer: '记录读取和写入的时刻。',
-            explanation: '对照两个有序的记录。',
-          },
-        ],
+        }),
+        practice: recall
+          ? []
+          : [
+              {
+                kind: 'single_choice',
+                prompt: '提交前读哪一版？',
+                options: ['旧版', '新版'],
+                answer: '旧版',
+                explanation: '新版还未提交。',
+              },
+              {
+                kind: 'short_answer',
+                prompt: '根据什么区分两种解释？',
+                answer: '记录读取和写入的时刻。',
+                explanation: '对照两个有序的记录。',
+              },
+            ],
       },
     })
     .returning({ lessonId: lessons.id });
@@ -220,5 +237,111 @@ databaseTest(
       { questions: 0, attempts: 3 },
     ]);
     expect(await lessonWorkspace(outsider, target.projectId, target.lessonId)).toBeNull();
+  },
+);
+
+databaseTest(
+  'keeps recall separate from completion, explicit choices scoped to one lesson and submissions owner-bound',
+  async ({ db }) => {
+    const { ctx, outsider, target, other } = await classroom(db, true);
+    const course = (await readLesson(ctx, target.projectId, target.lessonId))!;
+    const state = () => readLessonPractice(ctx, course);
+    const { digest, intent } = await state();
+    expect(intent.source).toBe('unspecified');
+    await writeLessonPracticePreference(ctx, true);
+    expect((await state()).intent).toEqual({ source: 'account', enabled: true });
+    await setLessonChoice(ctx, target, false);
+    expect((await state()).intent).toEqual({ source: 'lesson', enabled: false });
+    await setLessonChoice(ctx, target, null);
+    expect((await state()).intent).toEqual({ source: 'account', enabled: true });
+    await writeLessonPracticePreference(ctx, false);
+    expect((await state()).intent).toEqual({ source: 'account', enabled: false });
+    await expect(setLessonChoice(outsider, target, true)).rejects.toMatchObject({
+      code: 'not_found',
+    });
+    const link = { ...target, digest };
+    const answer = { itemIndex: 0, attemptId: randomUUID(), response: '我先看两次读取的时间。' };
+    await expect(saveLinkedPractice(outsider, link, 'recall', answer)).rejects.toMatchObject({
+      code: 'not_found',
+    });
+    await expect(
+      saveLinkedPractice(ctx, { ...link, projectId: other }, 'recall', answer),
+    ).rejects.toMatchObject({ code: 'not_found' });
+    await expect(
+      saveLinkedPractice(ctx, { ...link, digest: '0'.repeat(64) }, 'recall', answer),
+    ).rejects.toMatchObject({ code: 'conflict' });
+    const result = await saveLinkedPractice(ctx, link, 'recall', answer);
+    expect(result).toEqual(await saveLinkedPractice(ctx, link, 'recall', answer));
+    expect(result).toMatchObject({ itemIndex: -1, isCorrect: null, retrySuggested: false });
+    expect(result.feedback).toContain('找出版本证据');
+    await expect(
+      saveLinkedPractice(ctx, link, 'recall', { ...answer, response: '改写' }),
+    ).rejects.toMatchObject({ code: 'conflict' });
+    await expect(saveLinkedPractice(ctx, link, 'variant', answer)).rejects.toMatchObject({
+      code: 'not_found',
+    });
+    expect(await projectLessons(ctx, target.projectId)).toMatchObject([
+      { attempts: 1, completedAt: null },
+    ]);
+    expect(await db.select().from(skillObservations)).toHaveLength(0);
+  },
+);
+
+databaseTest(
+  'rejects unsafe variants, retries only the exercise, shares no lease and preserves old lesson content',
+  async ({ db }) => {
+    const { ctx, outsider, target } = await classroom(db, true);
+    const course = (await readLesson(ctx, target.projectId, target.lessonId))!;
+    const state = () => readLessonPractice(ctx, course);
+    const link = { ...target, digest: (await state()).digest };
+    const item = {
+      kind: 'single_choice' as const,
+      prompt: '版本相同，能否仅据此推断两次读取时刻相同？',
+      options: ['能', '不能'],
+      answer: '不能',
+      explanation: '一次写入后可以有不同时间的多次读取。',
+    };
+    const calls = Array.from({ length: 4 }, () => ({
+      invocationId: randomUUID(),
+      promptRef: 'fixture',
+      requestedModel: 'test',
+      responseModel: 'test',
+    }));
+    const safe = vi.fn(async () => ({ item, calls }));
+    await expect(prepareVariant(outsider, link, safe)).rejects.toMatchObject({ code: 'not_found' });
+    await expect(prepareVariant(ctx, link, safe)).rejects.toMatchObject({
+      code: 'deepseek_key_required',
+    });
+    await db
+      .insert(deepseekKeys)
+      .values({ ownerId: ctx.ownerId, suffix: 'test', encryptedKey: 'fixture' });
+    await expect(
+      prepareVariant(ctx, link, async () => {
+        throw new Error('offline');
+      }),
+    ).rejects.toThrow('offline');
+    expect(await state()).toMatchObject({ reason: 'interrupted', pending: false, item: undefined });
+    await prepareVariant(ctx, link, async () => ({ reason: 'ambiguous' }) as const);
+    expect(await state()).toMatchObject({ reason: 'ambiguous', pending: false, item: undefined });
+    const joint = await Promise.allSettled([
+      prepareVariant(ctx, link, safe),
+      prepareVariant(ctx, link, safe),
+    ]);
+    expect(joint.some((x) => x.status === 'fulfilled')).toBe(true);
+    await prepareVariant(ctx, link, safe);
+    expect(safe).toHaveBeenCalledOnce();
+    expect(await state()).toMatchObject({ item, reason: undefined, pending: false });
+    await setLessonChoice(ctx, target, false);
+    expect((await state()).item).toEqual(item);
+    const response = { itemIndex: 0, attemptId: randomUUID(), response: '不能' };
+    const attempt = await saveLinkedPractice(ctx, link, 'variant', response);
+    expect(attempt).toMatchObject({ itemIndex: -2, isCorrect: true, feedback: item.explanation });
+    await expect(saveLinkedPractice(ctx, link, 'recall', response)).rejects.toMatchObject({
+      code: 'conflict',
+    });
+    expect((await readLesson(ctx, target.projectId, target.lessonId))?.content).toEqual(
+      course.content,
+    );
+    expect(await db.select().from(skillObservations)).toHaveLength(0);
   },
 );

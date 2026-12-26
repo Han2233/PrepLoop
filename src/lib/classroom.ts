@@ -62,3 +62,13 @@ export function classroomCitationNumbers(text: string) {
       : [(match[1] ?? match[2] ?? match[4] ?? '').trim()],
   );
 }
+
+// Slots outside a published lesson's 0..3 range are assigned only on the server.
+export const recallIndex = -1;
+export const variantIndex = -2;
+export const linkedPracticeTarget = courseTarget.extend({
+  digest: z.string().regex(/^[a-f0-9]{64}$/),
+});
+export type LinkedPracticeTarget = z.infer<typeof linkedPracticeTarget>;
+export const linkedQuestion = z.enum(['recall', 'variant']);
+export type LinkedQuestion = z.infer<typeof linkedQuestion>;

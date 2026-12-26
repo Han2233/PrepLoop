@@ -201,3 +201,66 @@ it('records an identifier for connection, timeout and API failures without their
   ]);
   expect(JSON.stringify(rows)).not.toContain('private-error-sentinel');
 });
+
+it.each([401, 402, 403])(
+  'stops new requests only for the rejected credential (%s) before persisting the failure',
+  async (status) => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const fetcher = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(Response.json({ error: { message: 'private-sentinel' } }, { status }))
+      .mockImplementation(async () =>
+        Response.json({
+          ...metadata,
+          choices: [{ message: { content: '{"ok":true}' }, finish_reason: 'stop' }],
+        }),
+      );
+    const model = (apiKey: string) =>
+      createModelAdapter(
+        async () =>
+          new DeepSeekTransport({ apiKey, baseURL: 'https://model.example.test' }, fetcher),
+        'deepseek-flash',
+      );
+    const { input, rows } = setup(fetcher);
+    const key = 'private-fixture-' + status;
+    const saving = Promise.withResolvers<void>();
+    const saved = Promise.withResolvers<void>();
+    const first = model(key).generateStructured({
+      ...input,
+      ctx: {
+        ...input.ctx,
+        recordCall: async (row) => {
+          input.ctx.recordCall(row);
+          saving.resolve();
+          await saved.promise;
+        },
+      },
+    });
+    await saving.promise;
+    try {
+      await expect(model(key).generateStructured(input)).rejects.toMatchObject({
+        httpStatus: status,
+      });
+      await expect(
+        model(key)
+          .streamChat({ ...input, purpose: 'tutor.chat' })
+          .getReader()
+          .read(),
+      ).rejects.toMatchObject({ httpStatus: status });
+      expect(fetcher).toHaveBeenCalledTimes(1);
+      await expect(model('another-key').generateStructured(input)).resolves.toMatchObject({
+        output: { ok: true },
+      });
+      vi.setSystemTime(Date.now() + 61_000);
+      await expect(model(key).generateStructured(input)).resolves.toMatchObject({
+        output: { ok: true },
+      });
+      expect(fetcher).toHaveBeenCalledTimes(3);
+      expect(rows.map((row) => row.providerStatus)).toEqual([status, null, null]);
+      expect(JSON.stringify(rows)).not.toContain('private-');
+    } finally {
+      saved.resolve();
+      await expect(first).rejects.toMatchObject({ httpStatus: status });
+    }
+  },
+);

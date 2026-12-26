@@ -55,7 +55,7 @@ export default async function AccountPage() {
       <Card className="grid max-w-2xl gap-3">
         <h2 className="text-title font-semibold">短课设置</h2>
         <p className="text-meta text-muted-foreground">
-          平时直接看图听讲。想边学边练时，打开课堂练习。这个选择适用于所有短课。
+          平时直接看图听讲。想边学边练时，打开课堂练习。每节课也能单独设置。
         </p>
         <PracticeSwitch
           enabled={lessonPracticeEnabled}

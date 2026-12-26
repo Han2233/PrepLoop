@@ -13,10 +13,12 @@ export function CoursePractice({
   itemIndex,
   attempts,
   submit,
+  linked,
 }: {
   question: PresentedQuestion;
   itemIndex: number;
   attempts: PracticeAttempt[];
+  linked?: 'recall' | 'variant';
   submit: (input: PracticeSubmission) => Promise<Result>;
 }) {
   const id = useId();
@@ -44,9 +46,10 @@ export function CoursePractice({
   return (
     <section className="border-border-subtle grid gap-3 border-t pt-4">
       <form action={action} className="grid gap-3">
-        <fieldset data-lesson-exercise="" disabled={pending} className="grid gap-2">
+        <fieldset data-lesson-exercise={linked ?? ''} disabled={pending} className="grid gap-2">
           <legend className="text-body mb-2 font-medium">
-            {itemIndex + 1}. {question.prompt}
+            {!linked && itemIndex + 1 + '. '}
+            {question.prompt}
           </legend>
           {question.kind === 'single_choice' ? (
             question.options.map((option) => (
@@ -89,12 +92,16 @@ export function CoursePractice({
           disabled={pending || !draft.trim() || draft.trim() === latest?.response}
         >
           {pending
-            ? '正在看你的回答…'
+            ? linked === 'recall'
+              ? '正在保存…'
+              : '正在看你的回答…'
             : latest?.retrySuggested
               ? '再试一次'
               : latest
                 ? '再次提交'
-                : '提交练习'}
+                : linked === 'recall'
+                  ? '提交自测'
+                  : '提交练习'}
         </Button>
       </form>
       {result.error && (
@@ -120,7 +127,7 @@ export function CoursePractice({
           </div>
         </details>
       )}
-      {question.solution ? (
+      {linked === 'recall' ? null : question.solution ? (
         <section
           id={'practice-answer-' + (itemIndex + 1)}
           className="text-meta grid scroll-mt-4 gap-2"
@@ -134,7 +141,12 @@ export function CoursePractice({
       ) : (
         <Link
           className="text-meta text-primary-soft-foreground w-fit py-1 font-medium underline underline-offset-2"
-          href={'?step=practice&answer=' + (itemIndex + 1) + '#practice-answer-' + (itemIndex + 1)}
+          href={
+            '?step=practice&answer=' +
+            (linked === 'variant' ? 'show-variant' : itemIndex + 1) +
+            '#practice-answer-' +
+            (itemIndex + 1)
+          }
           prefetch={false}
         >
           查看参考答案与解析
@@ -165,10 +177,14 @@ export function CompleteCourse({
   completed,
   submit,
   next,
+  practice,
+  prioritizePractice,
 }: {
   completed: boolean;
   submit: () => Promise<Result>;
   next?: ReactNode;
+  practice?: ReactNode;
+  prioritizePractice?: boolean;
 }) {
   const [state, action, pending] = useActionState(async () => {
     try {
@@ -180,24 +196,33 @@ export function CompleteCourse({
   const finished = completed || state.saved;
   return (
     <div className="border-border-subtle grid justify-items-start gap-3 border-t pt-4">
-      <form action={action} className="grid justify-items-start gap-2">
-        {finished ? (
-          <p role="status" className="text-meta flex items-center gap-1.5 font-medium">
-            <Check aria-hidden className="text-primary size-4" />
-            已完成本课
-          </p>
-        ) : (
-          <Button type="submit" size="sm" disabled={pending}>
-            <Check aria-hidden />
-            {pending ? '正在保存…' : '完成学习'}
-          </Button>
-        )}
-        {state.error && !finished && (
-          <p role="alert" className="text-meta text-error-foreground">
-            {state.error}
-          </p>
-        )}
-      </form>
+      <div className="flex flex-wrap items-center gap-2">
+        {prioritizePractice && practice}
+        <form action={action} className="grid justify-items-start gap-2">
+          {finished ? (
+            <p role="status" className="text-meta flex items-center gap-1.5 font-medium">
+              <Check aria-hidden className="text-primary size-4" />
+              已完成本课
+            </p>
+          ) : (
+            <Button
+              type="submit"
+              size="sm"
+              variant={prioritizePractice ? 'secondary' : 'primary'}
+              disabled={pending}
+            >
+              <Check aria-hidden />
+              {pending ? '正在保存…' : '完成学习'}
+            </Button>
+          )}
+          {state.error && !finished && (
+            <p role="alert" className="text-meta text-error-foreground">
+              {state.error}
+            </p>
+          )}
+        </form>
+        {!prioritizePractice && practice}
+      </div>
       {finished && (
         <>
           <div className="flex flex-wrap items-center gap-2">

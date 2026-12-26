@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { recordOwnerCall } from '../db/repositories/llm-calls';
 import { AppError } from '../errors';
 import type { ServiceContext } from '../services/context';
-import type { LessonIssueLocation } from './lesson-schema-retry';
+import type { LessonAuditAttempt, LessonIssueLocation } from './lesson-schema-retry';
 import type { LlmPurpose } from './config';
 import { estimateCostUsd, priceVersion, pricingPeriod } from './pricing';
 import {
@@ -24,6 +24,7 @@ export type CallContext = (ServiceContext | RunContext) & {
   related?: { type: string; id: string };
   expectedLessonProvider?: ModelTransport['provider'];
   onInterviewIssue?: (category: string) => void;
+  onLessonAuditAttempt?: (event: LessonAuditAttempt) => void;
   onLessonAttempt?: (
     record: Pick<CallRecord, 'purpose' | 'status' | 'latencyMs' | 'errorCode'> &
       Partial<Pick<CallRecord, 'providerErrorType'>>,

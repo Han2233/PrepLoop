@@ -37,12 +37,16 @@ export function LessonMetrics({ lessonId, stage }: { lessonId: string; stage: St
         if (name === 'exercise' && target.matches(':disabled')) continue;
         try {
           const r = record.parse(JSON.parse(sessionStorage.getItem(key) ?? 'null'));
-          if (r.lessonId !== lessonId || name in r.timings || Date.now() - r.start > 3600000)
-            continue;
+          if (r.lessonId !== lessonId || Date.now() - r.start > 3600000) continue;
           const elapsed = Math.max(0, Date.now() - r.start);
-          r.timings[name] = elapsed;
-          sessionStorage.setItem(key, JSON.stringify(r));
-          performance.mark('lesson.' + name, { detail: { elapsed, path: r.path } });
+          const kind = target.getAttribute('data-lesson-exercise');
+          const markers = kind === 'recall' || kind === 'variant' ? [name, kind] : [name];
+          for (const marker of markers) {
+            if (marker in r.timings) continue;
+            r.timings[marker] = elapsed;
+            sessionStorage.setItem(key, JSON.stringify(r));
+            performance.mark('lesson.' + marker, { detail: { elapsed, path: r.path } });
+          }
         } catch {
           /* Measurement never gates reading or answering. */
         }

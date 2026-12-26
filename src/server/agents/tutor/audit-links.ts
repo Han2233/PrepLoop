@@ -29,8 +29,60 @@ export function targetLines(draft: LessonDraft) {
   return { ...auditReading(fields), ...diagramLines(draft) };
 }
 
+export function auditFields(draft: LessonDraft) {
+  const questions = [
+    ...draft.steps.flatMap((step) => (step.check ? [step.check] : [])),
+    ...draft.practice,
+  ];
+  const draftFields = new Map<string, string>([['title', draft.title]]);
+  draft.objectives.forEach((line, i) => draftFields.set('objective-' + (i + 1), line));
+  draft.steps.forEach((step, i) => {
+    const prefix = 'step-' + (i + 1) + '.';
+    draftFields.set(prefix + 'title', step.title);
+    draftFields.set(prefix + 'body', step.body);
+    draftFields.set(prefix + 'narration', step.narration);
+    if (step.diagram) {
+      draftFields.set(prefix + 'caption', step.diagram.caption);
+      draftFields.set(
+        prefix + 'diagram',
+        step.diagram.kind === 'mermaid' ? step.diagram.code : JSON.stringify(step.diagram),
+      );
+    }
+  });
+  questions.forEach((q, i) => {
+    const prefix = 'question-' + (i + 1) + '.';
+    draftFields.set(prefix + 'prompt', q.prompt);
+    draftFields.set(prefix + 'answer', q.answer);
+    draftFields.set(prefix + 'explanation', q.explanation);
+    if (q.kind === 'single_choice')
+      q.options.forEach((o, j) => draftFields.set(prefix + 'option-' + (j + 1), o));
+  });
+  return draftFields;
+}
+
+// A long sentence or unlabelled drawing can exceed the stored quotation limit.
+// Chunks remain contiguous substrings. Splitting by code point keeps surrogate pairs intact.
+export function indexedLines(draft: LessonDraft, fields = auditFields(draft)) {
+  const originals = {
+    ...targetLines(draft),
+    ...Object.fromEntries(
+      [...fields].filter(([key]) => !/^step-\d+\.(body|narration|caption)$/u.test(key)),
+    ),
+  };
+  const lines: Record<string, string> = {};
+  for (const [key, text] of Object.entries(originals)) {
+    if (text.length <= 220) lines[key] = text;
+    else
+      text.match(/[\s\S]{1,110}/gu)?.forEach((chunk, index) => {
+        const literal = chunk.trim();
+        if (literal) lines[key + '/chunk-' + (index + 1)] = literal;
+      });
+  }
+  return lines;
+}
+
 export function linkedEdits(draft: LessonDraft, edits: LessonAudit['edits']) {
-  const lines = targetLines(draft);
+  const lines = { ...targetLines(draft), ...indexedLines(draft) };
   const result: LessonAudit['edits'] = [];
   for (const edit of edits) {
     result.push(edit);

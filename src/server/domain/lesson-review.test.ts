@@ -78,6 +78,19 @@ describe('locateReviewNotes', () => {
     ).toEqual({ practiceDisputed: true, notes: [] });
   });
 
+  it('distinguishes a scoped text edit from a question quoting the same words', () => {
+    const edit = {
+      quote: '缓存',
+      instruction: '措辞简化。',
+      field: 'step-1.body',
+      severity: 'polish',
+    };
+    expect(locateReviewNotes(draft, [edit]).practiceDisputed).toBe(false);
+    const disputed = { ...edit, field: 'question-1.prompt', severity: 'critical' };
+    expect(locateReviewNotes(draft, [disputed])).toEqual({ practiceDisputed: true, notes: [] });
+    expect(locateReviewNotes(draft, [{ ...edit, field: undefined }]).practiceDisputed).toBe(true);
+  });
+
   it('caps the number of published notes', () => {
     const edits = Array.from({ length: 10 }, (_, i) => ({
       quote: '删除缓存',

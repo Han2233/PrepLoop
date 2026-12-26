@@ -6,7 +6,8 @@ import { z } from 'zod';
 import { requireOwner } from '@/server/next/auth';
 import { lessonWorkspace } from '@/server/services/lesson-workspace';
 import { lessonRetakeTarget } from '@/server/services/classroom';
-import { getLessonPracticePreference, getNarrationSettings } from '@/server/services/account';
+import { readLessonPractice } from '@/server/services/lesson-practice';
+import { getNarrationSettings } from '@/server/services/account';
 import { narrationRates } from '@/lib/narration';
 import { LessonContent, LessonGenerationStatus } from './workspace-view';
 import { QueueNote } from '@/app/(workspace)/queue-note';
@@ -22,16 +23,19 @@ export default async function LessonPage({
   const ids = z.strictObject({ projectId: z.uuid(), lessonId: z.uuid() }).safeParse(await params);
   if (!ids.success) notFound();
   const { projectId, lessonId } = ids.data;
-  const [view, practiceEnabled, narration] = await Promise.all([
+  const [view, narration] = await Promise.all([
     lessonWorkspace(ctx, projectId, lessonId),
-    getLessonPracticePreference(ctx),
     getNarrationSettings(ctx),
   ]);
   if (!view) notFound();
-  const [refresh, overview] =
+  const [refresh, overview, linked] =
     view.kind === 'ready'
-      ? await Promise.all([routeRefreshStatus(ctx, projectId), projectOverview(ctx, projectId)])
-      : [null, null];
+      ? await Promise.all([
+          routeRefreshStatus(ctx, projectId),
+          projectOverview(ctx, projectId),
+          readLessonPractice(ctx, view.course),
+        ])
+      : [null, null, undefined];
   const route = overview && projectRoute(overview.project);
   const practiceAvailable =
     view.kind === 'ready' &&
@@ -55,6 +59,7 @@ export default async function LessonPage({
   return (
     <>
       <LessonMetrics
+        key={JSON.stringify([query.step, query.answer])}
         lessonId={lessonId}
         stage={
           view.kind === 'ready'
@@ -78,7 +83,8 @@ export default async function LessonPage({
         <LessonContent
           projectId={projectId}
           lessonId={lessonId}
-          practiceEnabled={practiceEnabled}
+          linked={linked}
+          practiceEnabled={linked?.intent.enabled ?? false}
           practiceAvailable={practiceAvailable}
           narrationRate={narrationRates[narration.speed]}
           selected={query.step}
@@ -88,7 +94,7 @@ export default async function LessonPage({
           retake={retake ?? undefined}
         />
       )}
-      {nextSkill && (
+      {nextSkill && query.step !== 'practice' && (
         <PrepareNext
           preparedId={await lessonPreparation(ctx, projectId, nextSkill.skillId)}
           projectId={projectId}

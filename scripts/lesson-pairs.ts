@@ -20,8 +20,27 @@ const course = z
     firstReviewedMs: measurement.nullable(),
     costUsd: measurement.nullable(),
     holdout: z.boolean(),
+    interruption: z.enum(['none', 'credential', 'network', 'other']).optional(),
+    // Additional charges exclude those already present in costUsd.
+    practice: z
+      .strictObject({
+        recall: z.boolean(),
+        variation: z.boolean(),
+        submitted: z.boolean(),
+        transferPassed: z.boolean().nullable(),
+        extraCostUsd: measurement.nullable(),
+        preparedUnopened: z.boolean(),
+      })
+      .optional(),
   })
-  .refine((row) => row.firstReviewedMs === null || row.firstReviewedMs <= row.elapsedMs);
+  .refine((row) => row.firstReviewedMs === null || row.firstReviewedMs <= row.elapsedMs)
+  .refine(
+    ({ status, practice: p }) =>
+      !p ||
+      ((!(p.recall || p.variation) || status === 'done') &&
+        (!p.submitted || ((p.recall || p.variation) && !p.preparedUnopened)) &&
+        (p.transferPassed === null || (p.variation && p.submitted))),
+  );
 const check = z.strictObject({
   caseId: digest,
   rep,
@@ -80,11 +99,35 @@ function courseStats(rows: Course[]) {
   const delivered = clean.filter((row) => row.status === 'done');
   const knownCostUsd = clean.reduce((sum, row) => sum + (row.costUsd ?? 0), 0);
   const unpriced = clean.filter((row) => row.costUsd === null).length;
+  const measured = clean.filter((r) => r.practice);
+  const usable = measured.filter((r) => r.practice!.recall || r.practice!.variation);
+  const complete =
+    clean.length > 0 &&
+    measured.length === clean.length &&
+    !duplicateRows &&
+    !unpriced &&
+    measured.every((r) => r.practice!.extraCostUsd !== null);
   const totalCostUsd = !clean.length || duplicateRows || unpriced ? null : knownCostUsd;
   return {
     duplicateKeys,
     duplicateRows,
     attempts: clean.length,
+    practice: {
+      measured: measured.length,
+      missing: clean.length - measured.length,
+      recall: measured.filter((r) => r.practice!.recall).length,
+      variation: measured.filter((r) => r.practice!.variation).length,
+      usable: usable.length,
+      submitted: measured.filter((r) => r.practice!.submitted).length,
+      tested: measured.filter((r) => r.practice!.transferPassed !== null).length,
+      passed: measured.filter((r) => r.practice!.transferPassed === true).length,
+      unopened: measured.filter((r) => r.practice!.preparedUnopened).length,
+      costPerUsableUsd:
+        complete && usable.length
+          ? (knownCostUsd + measured.reduce((sum, r) => sum + r.practice!.extraCostUsd!, 0)) /
+            usable.length
+          : null,
+    },
     distinctInputs: new Set(clean.map((row) => row.input)).size,
     delivered: delivered.length,
     failed: clean.filter((row) => row.status === 'failed').length,
@@ -135,6 +178,9 @@ function courses(rows: Course[]) {
     else pairs.push([earlier[0]!, later[0]!]);
   }
   const both = pairs.filter(([a, b]) => a.status === 'done' && b.status === 'done');
+  const unaffected = pairs.filter((pair) =>
+    pair.every((row) => row.interruption === 'none' || row.interruption === 'other'),
+  );
   const priced = pairs.filter(([a, b]) => a.costUsd !== null && b.costUsd !== null);
   return {
     before: courseStats(rows.filter((r) => r.version === 'before')),
@@ -146,6 +192,13 @@ function courses(rows: Course[]) {
       sourceMismatch,
       skippedReps: skipped(rows, (r) => r.input),
       matched: pairs.length,
+      withoutProviderInterruptions: {
+        classified: pairs.filter((pair) => pair.every((row) => row.interruption !== undefined))
+          .length,
+        matched: unaffected.length,
+        beforeDone: unaffected.filter(([row]) => row.status === 'done').length,
+        afterDone: unaffected.filter(([, row]) => row.status === 'done').length,
+      },
       distinctInputs: new Set(pairs.map(([a]) => a.input)).size,
       bothDone: both.length,
       neitherDone: pairs.filter(([a, b]) => a.status !== 'done' && b.status !== 'done').length,

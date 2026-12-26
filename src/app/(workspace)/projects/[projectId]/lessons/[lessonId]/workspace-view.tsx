@@ -4,11 +4,13 @@ import { notFound } from 'next/navigation';
 import { ArrowLeft, BookOpen, ChevronDown, ExternalLink, RotateCcw } from 'lucide-react';
 import { JobProgress } from '@/components/common/job-progress';
 import { RefreshWhilePending } from '@/components/common/refresh-while-pending';
-import { updateLessonPracticePreference } from '@/app/(workspace)/account/actions';
+import { PrepareVariant } from '@/components/lessons/prepare-variant';
+import { practiceDigest, recallTask } from '@/server/domain/lesson-recall';
+import type { readLessonPractice } from '@/server/services/lesson-practice';
 import { beginRetake } from '@/app/(workspace)/interviews/actions';
 import { SubmitButton } from '@/components/common/submit-button';
 import { QuickPractice } from '@/components/interviews/quick-practice';
-import { canShowSolution } from '@/lib/classroom';
+import { canShowSolution, recallIndex, variantIndex } from '@/lib/classroom';
 import { LessonVisual } from './lesson-visual';
 import { PracticeSwitch } from '@/components/lessons/practice-switch';
 import { LessonReader } from '@/components/lessons/lesson-reader';
@@ -28,7 +30,14 @@ import type { StageStep } from '@/lib/classroom-player';
 import { lessonFailureCopy, lessonFailureKind } from '@/lib/lesson-failure';
 import { formatNames } from '@/lib/exercise-format';
 import type { lessonWorkspace } from '@/server/services/lesson-workspace';
-import { completeAction, practiceAction, progressAction, submitLessonAnswer } from './actions';
+import {
+  lessonChoiceAction,
+  linkedPracticeAction,
+  completeAction,
+  practiceAction,
+  progressAction,
+  submitLessonAnswer,
+} from './actions';
 
 type Workspace = NonNullable<Awaited<ReturnType<typeof lessonWorkspace>>>;
 type ViewProps = { projectId: string; lessonId: string };
@@ -214,6 +223,23 @@ function StepExplanation({
   );
 }
 
+const unavailableCopy = {
+  inactive: '当前项目已停用这份资料，无法用原题自测。',
+  missing: '这节旧课没有保存原题，可以另练一道相关题。',
+  revealed: '原题附有答案，无法单独用来自测。',
+  sensitive: '原题含有敏感信息，已停用自测。',
+  context: '原题缺少必要的上下文，暂时不能独立作答。',
+};
+const variantFailure = {
+  unavailable: '暂时没有合适的新条件。',
+  not_distinct: '新题和原题太相似，已跳过。',
+  ambiguous: '无法确认唯一答案，已跳过这道题。',
+  out_of_scope: '新题超出了本课范围。',
+  explanation: '解析没有通过核对。',
+  answer_conflict: '两次解题的答案不一致。',
+  interrupted: '新题尚未核验完成。',
+};
+
 export async function LessonContent({
   projectId,
   lessonId,
@@ -221,6 +247,7 @@ export async function LessonContent({
   explain,
   practiceAnswer,
   practiceEnabled,
+  linked,
   practiceAvailable = true,
   narrationRate = 1,
   view,
@@ -230,6 +257,7 @@ export async function LessonContent({
   explain: boolean;
   practiceAnswer?: string | string[];
   practiceEnabled: boolean;
+  linked?: Awaited<ReturnType<typeof readLessonPractice>>;
   practiceAvailable?: boolean;
   narrationRate?: number;
   view: Extract<Workspace, { kind: 'ready' }>;
@@ -243,6 +271,133 @@ export async function LessonContent({
   const hasPractice = content.practice.length > 0;
   const reviewNotes = content.reviewNotes ?? [];
   const hasQuestions = hasPractice || content.steps.some((item) => item.check);
+  const recall = recallTask(view.course, view.practiceUnavailable || linked?.stale);
+  const courseTarget = { projectId, lessonId };
+  const linkedTarget = { ...courseTarget, digest: linked?.digest ?? practiceDigest(view.course) };
+  const switchControl = (
+    <PracticeSwitch
+      enabled={practiceEnabled}
+      local={linked?.intent.source ?? 'unspecified'}
+      action={lessonChoiceAction.bind(null, courseTarget)}
+    />
+  );
+  const activeRecall = selected === 'practice' && practiceAnswer === 'self';
+  const activeVariant =
+    selected === 'practice' && (practiceAnswer === 'variant' || practiceAnswer === 'show-variant');
+  const selfHref = '?step=practice&answer=self';
+  const lastHref = '?step=' + encodeURIComponent(content.steps.at(-1)!.id);
+  if (activeRecall || activeVariant) {
+    const attempts = view.attempts.filter(
+      (a) => a.itemIndex === (activeRecall ? recallIndex : variantIndex),
+    );
+    const task = !recall.prompt
+      ? undefined
+      : activeRecall
+        ? { kind: 'short_answer' as const, prompt: recall.prompt, solution: undefined }
+        : linked?.item &&
+          presentQuestion(
+            linked.item,
+            canShowSolution(attempts) || practiceAnswer === 'show-variant',
+          );
+    const mode = activeRecall ? 'recall' : 'variant';
+    const checkedStep = content.steps.find((s) => s.check);
+    return (
+      <article className="mx-auto grid w-full max-w-[720px] min-w-0 gap-4 wrap-anywhere">
+        <Link href={lastHref} className="text-primary text-meta flex w-fit items-center gap-1">
+          <ArrowLeft aria-hidden className="size-4" />
+          回到本课
+        </Link>
+        <Card className="grid min-w-0 gap-4">
+          <header className="grid gap-1">
+            <h1 data-lesson-ready="" className="text-title font-semibold">
+              {activeRecall ? '原题自测' : '换个条件练'}
+            </h1>
+            <p className="text-meta text-muted-foreground">
+              {activeRecall
+                ? '提交后对照原题要求自查，不计入复测。'
+                : '根据新条件选出最符合题意的一项。'}
+            </p>
+          </header>
+          {task ? (
+            <CoursePractice
+              key={lessonId + mode}
+              linked={mode}
+              itemIndex={0}
+              question={task}
+              attempts={attempts}
+              submit={linkedPracticeAction.bind(null, linkedTarget, mode)}
+            />
+          ) : (
+            <p role="status">
+              {recall.reason ? unavailableCopy[recall.reason] : '这道题还未通过核验。'}
+            </p>
+          )}
+          {activeRecall &&
+            task &&
+            (hasQuestions ? (
+              practiceEnabled ? (
+                <Button asChild size="sm" variant="secondary" className="justify-self-start">
+                  <Link
+                    href={
+                      hasPractice
+                        ? '?step=practice'
+                        : '?step=' + encodeURIComponent(checkedStep!.id)
+                    }
+                  >
+                    练课里的选做题
+                  </Link>
+                </Button>
+              ) : (
+                <div className="flex flex-wrap items-center gap-2">
+                  <p className="text-meta">打开本课练习后可答选做题</p>
+                  {switchControl}
+                </div>
+              )
+            ) : linked?.item ? (
+              <Button asChild size="sm" variant="secondary" className="justify-self-start">
+                <Link href="?step=practice&answer=variant">换个条件练</Link>
+              </Button>
+            ) : linked?.invalidVariant ? (
+              <p role="status" className="text-muted-foreground text-meta">
+                已保存的新题未通过校验，仍可自测原题。
+              </p>
+            ) : linked?.pending ? (
+              <p role="status">
+                正在核验新题…
+                <RefreshWhilePending />
+              </p>
+            ) : linked?.hasKey ? (
+              <>
+                {linked.reason && (
+                  <p className="text-meta" role="status">
+                    {variantFailure[linked.reason]}
+                  </p>
+                )}
+                <PrepareVariant target={linkedTarget} retry={!!linked.reason} />
+              </>
+            ) : (
+              <Link href="/account" className="text-meta text-primary w-fit">
+                配置个人 Key 后可另出变式题
+              </Link>
+            ))}
+          {activeVariant && (
+            <Link href={selfHref} className="text-meta text-primary w-fit">
+              回原题自测
+            </Link>
+          )}
+          <CompleteCourse
+            completed={view.completed}
+            submit={completeAction.bind(null, courseTarget)}
+            next={
+              <Link href={lastHref} className="text-primary text-meta">
+                回到课程结尾
+              </Link>
+            }
+          />
+        </Card>
+      </article>
+    );
+  }
   const chapters = [
     ...content.steps.map(({ id, title }) => ({ id, title })),
     ...((practiceEnabled && hasPractice) || selected === 'practice'
@@ -261,17 +416,20 @@ export async function LessonContent({
   const attempts = step ? (view.stepAttempts[step.id] ?? []) : [];
   const answered = canShowSolution(attempts) || (attempts.length === 0 && answer !== undefined);
   const predicting = Boolean(practiceEnabled && step?.check && !answered && !explain);
-  const courseTarget = { projectId, lessonId };
   // Flow and sequence diagrams are drawn on the stage so the narration can reveal them (O1-23).
   const shownDiagram = step?.diagram && !predicting ? currentDiagram(step.diagram) : undefined;
   const stageDiagram =
     shownDiagram?.kind === 'flow' || shownDiagram?.kind === 'sequence' ? shownDiagram : undefined;
+  const priority =
+    !!(retake || recall.prompt) &&
+    (practiceEnabled || !linked || linked.intent.source === 'unspecified');
   const completion =
     !step || at === content.steps.length - 1 ? (
       <CompleteCourse
         completed={view.completed}
         submit={completeAction.bind(null, courseTarget)}
-        next={
+        prioritizePractice={priority}
+        practice={
           retake ? (
             <form
               action={beginRetake.bind(
@@ -282,11 +440,31 @@ export async function LessonContent({
                 randomUUID(),
               )}
             >
-              <SubmitButton size="sm" pendingLabel="正在打开原题…">
-                <RotateCcw aria-hidden /> 回答原来的面试题
+              <SubmitButton
+                variant={priority ? 'primary' : 'secondary'}
+                size="sm"
+                pendingLabel="正在打开原题…"
+              >
+                <RotateCcw aria-hidden /> 再答原题
               </SubmitButton>
             </form>
-          ) : view.practiceUnavailable ? (
+          ) : recall.prompt ? (
+            <Button asChild variant={priority ? 'primary' : 'secondary'} size="sm">
+              <Link prefetch={false} href={selfHref}>
+                {view.attempts.some((a) => a.itemIndex === recallIndex) ? '回看自测' : '自己答一次'}
+              </Link>
+            </Button>
+          ) : (
+            practiceEnabled &&
+            !hasQuestions && (
+              <p role="status" className="text-muted-foreground text-meta">
+                {unavailableCopy[recall.reason!]}
+              </p>
+            )
+          )
+        }
+        next={
+          retake ? null : view.practiceUnavailable ? (
             <p className="text-meta text-muted-foreground">
               这份资料当前未在本项目启用，你仍然可以回看短课。
             </p>
@@ -378,7 +556,7 @@ export async function LessonContent({
     panel = (
       <div id="practice" className="grid gap-3">
         {hasPractice && !practiceEnabled && (
-          <p className="text-body">打开本页的「课堂练习」，就可以在这里作答。</p>
+          <p className="text-body">打开本页的「本课练习」，就可以在这里作答。</p>
         )}
         {practiceEnabled &&
           content.practice.map((q, i) => {
@@ -403,17 +581,24 @@ export async function LessonContent({
       <header className="grid max-w-[720px] gap-2">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <Origin projectId={projectId} source={source} />
-          {hasQuestions && (
-            <PracticeSwitch
-              enabled={practiceEnabled}
-              action={updateLessonPracticePreference.bind(null, {
-                ...courseTarget,
-                stepId:
-                  step?.id ??
-                  (practiceEnabled ? content.steps[content.steps.length - 1]!.id : 'practice'),
-              })}
-            />
-          )}
+          <div className="flex flex-wrap items-center gap-2">
+            {practiceEnabled &&
+              step &&
+              at < content.steps.length - 1 &&
+              !hasQuestions &&
+              (recall.prompt ? (
+                <Button asChild variant="soft" size="sm">
+                  <Link prefetch={false} href={selfHref}>
+                    原题自测
+                  </Link>
+                </Button>
+              ) : (
+                <span role="status" className="text-meta text-muted-foreground">
+                  {unavailableCopy[recall.reason!]}
+                </span>
+              ))}
+            {switchControl}
+          </div>
         </div>
         <h1 data-lesson-ready="" className="text-title sm:text-heading font-semibold">
           {content.title}

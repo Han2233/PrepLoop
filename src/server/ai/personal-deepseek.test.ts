@@ -262,3 +262,29 @@ accountsTest(
     expect(calls.map((call) => call.token)).toEqual([aliceKey, aliceKey]);
   },
 );
+
+accountsTest(
+  'a stream balance failure pauses that key only and explicit revalidation can restore it',
+  async ({ accounts: { alice, bob } }) => {
+    const { calls, failures } = provider();
+    await savePersonalDeepSeekKey(alice, aliceKey);
+    await savePersonalDeepSeekKey(bob, bobKey);
+    failures.set(aliceKey, 402);
+    await expect(
+      streamText(streamChat({ ...input, ctx: alice, purpose: 'tutor.chat' })),
+    ).rejects.toMatchObject({ code: 'deepseek_balance' });
+    failures.delete(aliceKey);
+    const count = calls.length;
+    await expect(generateStructured({ ...input, ctx: alice })).rejects.toMatchObject({
+      code: 'deepseek_balance',
+    });
+    expect(calls).toHaveLength(count);
+    await expect(generateStructured({ ...input, ctx: bob })).resolves.toMatchObject({
+      output: { ok: true },
+    });
+    await savePersonalDeepSeekKey(alice, aliceKey);
+    await expect(generateStructured({ ...input, ctx: alice })).resolves.toMatchObject({
+      output: { ok: true },
+    });
+  },
+);

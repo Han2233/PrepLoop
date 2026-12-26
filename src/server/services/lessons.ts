@@ -422,6 +422,7 @@ export async function resolveLesson(
                 ...(inputVersion >= 4
                   ? [
                       lessonEvidenceVersion,
+                      getEnv().LESSON_AUDIT_SHADOW,
                       ...(getEnv().LESSON_CLAIM_CHECK === 'true'
                         ? [
                             listeningPrompt,
