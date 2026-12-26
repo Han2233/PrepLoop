@@ -59,6 +59,28 @@ export const materialBoundarySchema = z.strictObject({
   observable: z.array(z.strictObject({ quote, meaning: text.max(250) })).max(6),
   unknown: text.max(500).nullable(),
 });
+// The product path has an explicit, source-bound requirement ledger. Do not
+// alter the schemas used by either frozen evaluation condition.
+export const mappedBoundarySchema = materialBoundarySchema.extend({
+  requirements: z
+    .array(
+      z.strictObject({
+        criterionIndex: z.int().positive(),
+        source: z.enum(['question', 'material']),
+        quote,
+        accepts: text.max(250),
+      }),
+    )
+    .max(16),
+});
+export type MappedBoundary = z.infer<typeof mappedBoundarySchema>;
+export type Requirement = MappedBoundary['requirements'][number] & {
+  requirementId: number;
+  criterionId: string;
+};
+export const mappedDraftSchema = z.strictObject({
+  findings: z.array(proposalSchema.extend({ requirementId: z.int().positive() })),
+});
 export type MaterialBoundary = z.infer<typeof materialBoundarySchema>;
 const decision = z.strictObject({ draftId: z.int().positive(), reason: text });
 export const verificationSchema = z.strictObject({
@@ -94,6 +116,35 @@ export const evidenceVerificationSchema = verificationSchema.extend({
   ),
 });
 
+const repairExample = z.strictObject({
+  input: text.max(300),
+  before: text.max(200),
+  expected: text.max(200),
+  after: text.max(200),
+});
+const repairCheck = z.strictObject({
+  draftId: z.int().positive(),
+  suggestion: text,
+  singleRemedy: z.boolean(),
+  noExtraAssumptions: z.boolean(),
+  failure: repairExample,
+  neighbor: repairExample,
+  mirror: repairExample,
+});
+export type RepairCheck = z.infer<typeof repairCheck>;
+// A malformed repair can never authorize a prescription. Retain independently
+// valid evidence and diagnoses even when no repair survives this optional gate.
+const repairChecks = z.array(repairCheck).catch([]).optional();
+export const mappedVerificationSchema = evidenceVerificationSchema.extend({
+  repairChecks,
+  confirmedRequirements: z.array(z.int().positive()),
+});
+
+export const spokenVerificationSchema = verificationSchema.extend({
+  repairChecks,
+  confirmedRequirements: mappedVerificationSchema.shape.confirmedRequirements,
+});
+
 const selectedTarget = z.strictObject({ criterionId: text, questionQuote: quote }).nullable();
 export const scopedVerificationSchema = verificationSchema.extend({ selectedTarget });
 export const scopedEvidenceVerificationSchema = evidenceVerificationSchema.extend({
@@ -101,8 +152,9 @@ export const scopedEvidenceVerificationSchema = evidenceVerificationSchema.exten
 });
 
 export interface ReviewerMaterials {
-  reviewScopeMode?: 'match_question' | 'open';
+  reviewScopeMode?: 'match_question' | 'match_material' | 'match_spoken' | 'open';
   roleName: string;
+  questionMaterial?: { source: string; text: string };
   followUpIndex: number;
   documents: { resume: string | null; jobDescription: string | null };
   questionUtteranceIds: string[];

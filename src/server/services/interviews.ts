@@ -30,6 +30,12 @@ import type { ServiceContext } from './context';
 import { assertRouteCurrent } from './project-refresh';
 import { isInternetSnapshot, snapshotSchema, readProjectRole } from './project-role';
 import { schedulePracticeGrowth } from './practice-growth';
+import {
+  queueReviewAdvance,
+  enableReviewAdvance,
+  reviewAdvanceActive,
+  closeReviewAdvanceQueue,
+} from './review-advance';
 import { queuePreview } from './interview-preview';
 import { enqueueJob } from './jobs';
 import { queueReview, reviewJob } from './reviews';
@@ -63,6 +69,7 @@ export async function persistTransition(
   const saved = await updateState(ctx, row, state, ended ? new Date() : null);
   if (!saved) return false;
   if (ended) {
+    if (saved.state.session) await closeReviewAdvanceQueue(ctx, saved);
     const { revisionId, hasAnswers } = await archiveMockTranscript(ctx, saved);
     if (hasAnswers)
       await queueReview(
@@ -75,6 +82,7 @@ export async function persistTransition(
       await schedulePracticeGrowth(ctx, row.projectId, state);
   } else if (state.status === 'asking' || state.status === 'deciding') {
     await queueStep(ctx, saved);
+    if (state.status === 'deciding') await queueReviewAdvance(ctx, saved);
   } else if (state.status === 'awaiting_answer') {
     await queuePreview(ctx, saved);
   }
@@ -106,7 +114,12 @@ export async function startInterview(
   ctx: ServiceContext,
   projectId: string,
   id: string,
-  options: { skillId?: string; quick?: boolean; session?: SessionOptions } = {},
+  options: {
+    skillId?: string;
+    quick?: boolean;
+    session?: SessionOptions;
+    advanceReview?: boolean;
+  } = {},
 ) {
   const project = await readProject(ctx, projectId);
   if (!project) throw new AppError('project_not_found');
@@ -195,6 +208,7 @@ export async function startInterview(
     }
     const row = await insertInterview(tx, { id, projectId, state: initialState, resumeId, jdId });
     if (row) {
+      if (session && options.advanceReview) await enableReviewAdvance(tx, projectId, id);
       if (initialState.status === 'asking') await queueStep(tx, row);
     } else if ((await readInterview(tx, projectId, id))?.source !== 'mock')
       throw new AppError('not_found');
@@ -383,6 +397,8 @@ export async function interviewView(ctx: ServiceContext, projectId: string, id: 
       ? row.state.plan.length - new Set(row.state.turns.map((turn) => turn.mainIndex)).size
       : 0;
   return {
+    advanceReview:
+      !!row.state.session && !row.endedAt && (await reviewAdvanceActive(ctx, projectId, id)),
     session: row.state.session,
     materialInterview: !!row.state.materialInterview,
     materialQuestionCount: row.state.materialInterview ? row.state.plan.length : undefined,

@@ -60,7 +60,7 @@ export function StepQuestion({
   return (
     <section aria-label="随堂题" className="grid gap-3">
       <form action={submit} className="grid gap-3">
-        <fieldset disabled={pending} className="grid min-w-0 gap-2">
+        <fieldset data-lesson-exercise="" disabled={pending} className="grid min-w-0 gap-2">
           <legend className="text-body mb-2 leading-relaxed font-medium wrap-anywhere whitespace-pre-line">
             {question.prompt}
           </legend>

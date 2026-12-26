@@ -129,3 +129,39 @@ databaseTest(
     expect((await readProjectRole(ctx, id)).name).toContain('前端开发');
   },
 );
+
+databaseTest(
+  'a queued preparation cannot publish from an archived route after a document change',
+  async ({ db }) => {
+    const [owner] = await db
+      .insert(users)
+      .values({ email: 'before@example.test', displayName: 'before' })
+      .returning();
+    const ctx = { db, ownerId: owner!.id };
+    const id = randomUUID();
+    await beginIntake(ctx, id, { goal: '前端开发' });
+    await runNextJob(db, 'initial', intake());
+    const role = await readProjectRole(ctx, id);
+    const source = {
+      kind: 'skill' as const,
+      skillId: role.skills.find((a) => a.areaId === 'practice1')!.topics[0]!.skillId,
+    };
+    const lessonId = await requestLesson(ctx, id, source, 'prepare');
+    await saveProjectDocument(ctx, id, 'job_description', randomUUID(), {
+      mode: 'text',
+      text: '电商运营，核实报价及平台优惠规则',
+    });
+    await runNextJob(db, 'refresh', intake());
+    const adapter = createModelAdapter(new FakeLLM(), 'offline');
+    const generate = vi.spyOn(adapter, 'generateStructured');
+    await runNextJob(
+      db,
+      'lesson',
+      registerJobHandlers([['lesson.prepare', createLessonHandler(adapter.generateStructured)]]),
+    );
+    expect(await readLesson(ctx, id, lessonId)).toBeNull();
+    expect(generate).not.toHaveBeenCalled();
+    const [job] = await db.select().from(jobs).where(eq(jobs.id, lessonId));
+    expect(job?.status).toBe('failed');
+  },
+);

@@ -142,3 +142,15 @@ it.each([
     );
   },
 );
+
+it('logs only known validation locations, even for invented paths and messages', async () => {
+  const { lessonIssueLocations } = await import('./lesson-schema-retry');
+  const issues = z
+    .strictObject({
+      delivery: z.strictObject({ spoken: z.array(z.string()) }),
+      reading: z.boolean(),
+    })
+    .safeParse({ delivery: { spoken: [1, 2] }, reading: 0, 'private-name': true });
+  if (issues.success) throw Error('Expected invalid input');
+  expect(lessonIssueLocations(issues.error.issues)).toEqual(['spoken', 'reading', 'other']);
+});

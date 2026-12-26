@@ -5,6 +5,9 @@ import { jobs } from '../db/schema';
 import { queuePosition } from '../jobs/queue';
 import type { WorkerLane } from '../jobs/worker';
 import type { ServiceContext } from './context';
+import { lessonJobType, lessonPrepJobType } from './lessons';
+import { reviewAdvanceType } from './review-advance';
+import { reviewJobType } from './reviews';
 import { previewJobType } from './interview-preview';
 import { interviewJobType } from './interviews';
 
@@ -15,7 +18,21 @@ import { interviewJobType } from './interviews';
 const interactive = { name: 'interactive', types: [interviewJobType], slots: 2 };
 const preview = { name: 'preview', types: [previewJobType], slots: 2 };
 const background = { name: 'background', slots: 2 };
-export const workerLanes: WorkerLane[] = [interactive, preview, background];
+const deferTo = [interviewJobType, lessonJobType, reviewJobType];
+const advance = {
+  name: 'advance',
+  types: [reviewAdvanceType],
+  slots: 2,
+  policy: { deferTo, maxRunning: 2, preferMaterial: true },
+};
+const preparation = {
+  name: 'preparation',
+  types: [lessonPrepJobType],
+  slots: 1,
+  policy: { deferTo, maxRunning: 1 },
+};
+const hidden = [...preview.types, ...advance.types, ...preparation.types];
+export const workerLanes: WorkerLane[] = [interactive, preview, advance, preparation, background];
 const interactiveTypes: readonly string[] = interactive.types;
 
 /** What one of the viewer's queued jobs is waiting for, or null when it is not queued (O1-19). */
@@ -25,12 +42,12 @@ export async function queueWait(ctx: ServiceContext, jobId: string): Promise<Que
     .select({ id: jobs.id, type: jobs.type, status: jobs.status, runAfter: jobs.runAfter })
     .from(jobs)
     .where(and(eq(jobs.ownerId, ctx.ownerId), eq(jobs.id, jobId)));
-  if (!job || job.status !== 'queued' || job.type === previewJobType) return null;
+  if (!job || job.status !== 'queued' || hidden.includes(job.type)) return null;
   const asking = interactiveTypes.includes(job.type);
   const position = await queuePosition(
     ctx.db,
     job,
-    asking ? { types: interactiveTypes } : { excludeTypes: [...interactiveTypes, previewJobType] },
+    asking ? { types: interactiveTypes } : { excludeTypes: [...interactiveTypes, ...hidden] },
   );
   return {
     lane: asking ? 'interactive' : 'background',

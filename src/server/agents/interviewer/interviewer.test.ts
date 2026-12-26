@@ -855,3 +855,40 @@ it('uses the first check for the exact published material instead of auditing it
     materialCheck: check,
   });
 });
+
+it('records optional spoken deliverables without turning a single focus into unrelated targets', () => {
+  const visible = mainQuestionSchema({
+    ...materials,
+    session: { round: 'professional', angle: 'practice' },
+    practice: {
+      approach: 'baseline',
+      recentQuestions: [],
+      selectedPersonalTopic: false,
+      routeExercise: '比较两种策略的优劣',
+    },
+    otherCriteria: [{ criterionId: 'limit', description: '指出代价' }],
+  });
+  const oral = {
+    ...draft,
+    question: '导出报表时，分批读取的好处和代价分别有哪些？',
+    spokenTargets: [
+      { criterionId: 'criterion', questionQuote: '分批读取的好处' },
+      { criterionId: 'limit', questionQuote: '代价分别有哪些' },
+    ],
+  };
+  expect(visible.safeParse(oral).success).toBe(true);
+  expect(visible.safeParse({ ...oral, spokenTargets: undefined }).success).toBe(true);
+  for (const extra of [
+    { criterionId: 'limit', questionQuote: '另一种策略' },
+    { criterionId: 'missing', questionQuote: '代价' },
+    { criterionId: 'criterion', questionQuote: '代价' },
+    { criterionId: 'limit', questionQuote: '？' },
+  ])
+    expect(
+      visible.safeParse({ ...oral, spokenTargets: [oral.spokenTargets[0], extra] }).success,
+    ).toBe(false);
+  expect(visible.safeParse({ ...oral, openQuestion: true, targetCriterionIds: [] }).success).toBe(
+    false,
+  );
+  expect(schema.safeParse(oral).success).toBe(false);
+});

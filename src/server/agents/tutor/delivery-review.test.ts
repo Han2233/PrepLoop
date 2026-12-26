@@ -113,3 +113,110 @@ it('reads audits saved before delivery reviews while requiring a decision on bot
     }).success,
   ).toBe(true);
 });
+
+it('checks every step and each action term against its first spoken use', () => {
+  const second = new Map(fields).set('step-2.narration', '按回执办理，取回原件。');
+  const items = [[spoken], [{ term: '回执', gloss: null }]];
+  const parsed = deliveryReviewSchema.parse({ condition: null, spoken: items });
+  expect(deliveryReviewIssues(parsed, second, new Map(), [])).not.toEqual([]);
+  const response = [{ quote: '按回执办理' }];
+  expect(deliveryReviewIssues(parsed, second, new Map(), response)).toEqual([]);
+  for (const wrong of [items.slice(0, 1), items.toReversed(), [[spoken, spoken], []]]) {
+    expect(
+      deliveryReviewIssues({ ...parsed, spoken: wrong }, second, new Map(), response),
+    ).not.toEqual([]);
+  }
+});
+
+it('repairs only a single misplaced explanation and revalidates the entire audit', async () => {
+  const { auditLesson } = await import('./index');
+  const { createModelAdapter } = await import('../../ai/model');
+  const { FakeLLM } = await import('../../ai/fake');
+  const draft = {
+    title: '核对材料',
+    objectives: ['判断凭据是否齐全'],
+    practice: [],
+    steps: [1, 2].map((i) => ({
+      title: '核验',
+      body: '核对凭据。',
+      narration: fields.get('step-' + i + '.narration')!,
+      sourceNumbers: [],
+    })),
+  };
+  const old = {
+    delivery: { condition: null, spoken: [[{ ...spoken, gloss: '不存在的解释' }], []] },
+    checks: [],
+    reading: { opening: [], comparison: null },
+    edits: [],
+    timeCheck: null,
+  };
+  for (const [term, value] of [
+    [spoken.term, spoken.gloss],
+    ['另一个术语', spoken.gloss],
+    [spoken.term, '可以在窗口出示'],
+    [spoken.term, null],
+  ]) {
+    const fake = new FakeLLM({
+      'lesson.audit': [
+        { content: JSON.stringify(old) },
+        { content: JSON.stringify({ term, value }) },
+      ],
+    });
+    const kinds: string[] = [];
+    const trial = auditLesson(
+      {
+        role: '资料员',
+        skill: '核验',
+        criteria: [],
+        feedback: null,
+        passages: [],
+        requirements: [],
+      },
+      draft,
+      { evalRunId: 'unit', recordCall: () => {}, onLessonIssue: (kind) => kinds.push(kind) },
+      undefined,
+      createModelAdapter(fake, 'fake').generateStructured,
+    );
+    if (term === spoken.term && value === spoken.gloss)
+      await expect(trial).resolves.toMatchObject({
+        output: { ...old, delivery: { condition: null, spoken: [[spoken], []] } },
+      });
+    else await expect(trial).rejects.toMatchObject({ code: 'invalid_schema' });
+    expect(kinds[0]).toBe('field');
+  }
+});
+
+it('resolves literal spoken line ids and duplicate identical locations without inferring missing checks', async () => {
+  const { anchoredSpoken } = await import('./delivery-review');
+  const narrations = [
+    '先看凭条。凭条是登记时发给来访者的纸条。',
+    '现场登记时发给来访者的纸条可以当凭条。',
+  ];
+  const lines = {
+    'step-1.narration/1': '先看凭条。',
+    'step-1.narration/2': '凭条是登记时发给来访者的纸条。',
+    'step-2.narration/1': narrations[1]!,
+    'step-1.body/1': '正文解释。',
+  };
+  const row = { term: '凭条', gloss: '@step-1.narration/2' };
+  const exact = { term: row.term, gloss: lines['step-1.narration/2'] };
+  expect(anchoredSpoken([[row], [exact]], narrations, lines)).toEqual([[exact], []]);
+  const original = new Map([
+    ['step-1.narration', narrations[0]!],
+    ['step-2.narration', narrations[1]!],
+  ]);
+  for (const input of [
+    [[{ ...row, gloss: '@step-1.body/1' }], []],
+    [[{ ...row, gloss: '@step-2.narration/1' }], []],
+    [[row], [{ ...row, gloss: null }]],
+    [[row]],
+  ])
+    expect(
+      deliveryReviewIssues(
+        { condition: null, spoken: anchoredSpoken(input, narrations, lines) },
+        original,
+        new Map(),
+        [],
+      ),
+    ).not.toEqual([]);
+});

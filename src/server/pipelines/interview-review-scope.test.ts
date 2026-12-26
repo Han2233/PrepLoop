@@ -136,3 +136,69 @@ it('requires the exact question alongside the candidate quote for reconstructed 
     }).finding,
   ).toBeNull();
 });
+
+it('separates a single interview focus from visible material requirements without broadening a follow-up or retake', () => {
+  const material = '给出核对所需信息，并说明本人分工。';
+  const targeted = { ...main, material, targetCriterionIds: [ids[0]!], reviewScope: [ids[0]!] };
+  const session = { ...state, turns: [targeted, probe] };
+  expect(reviewQuestionScope(role, session, targeted)).toEqual({ ids, mode: 'match_material' });
+  expect(reviewQuestionScope(role, session, probe)).toEqual({ ids: [ids[0]] });
+  expect(retakeQuestionScope(role, session, targeted, [ids[1]!, 'foreign'])).toEqual({
+    reviewScope: [ids[1]],
+  });
+  expect(reviewQuestionScope(role, session, { ...targeted, openQuestion: true }).mode).toBe('open');
+  expect(reviewQuestionScope(role, session, { ...main, material }).mode).toBe('match_question');
+  expect(reviewQuestionScope(role, session, { ...targeted, reviewScope: ['other'] }).mode).toBe(
+    'open',
+  );
+});
+
+it('re-checks only the exact cited oral targets on a new main turn, never broadening a probe or an old question', () => {
+  const question = '你负责哪部分，如何核对？';
+  const spokenTargets = [
+    { criterionId: ids[0]!, questionQuote: '负责哪部分' },
+    { criterionId: ids[1]!, questionQuote: '如何核对' },
+  ];
+  const turn = {
+    ...main,
+    question,
+    targetCriterionIds: [ids[0]!],
+    reviewScope: [ids[0]!],
+    spokenTargets,
+  };
+  const session = { ...state, turns: [turn, probe] };
+  expect(reviewQuestionScope(role, session, turn)).toEqual({ ids, mode: 'match_spoken' });
+  expect(reviewQuestionScope(role, session, probe)).toEqual({ ids: [ids[0]] });
+  expect(reviewQuestionScope(role, session, { ...turn, spokenTargets: undefined })).toEqual({
+    ids: [ids[0]],
+  });
+  expect(reviewQuestionScope(role, session, { ...turn, question: '你负责哪部分？' })).toEqual({
+    ids: [ids[0]],
+  });
+  expect(retakeQuestionScope(role, session, turn, [ids[1]!])).toEqual({ reviewScope: [ids[1]] });
+});
+
+it('rechecks a multi-part retake inside the previously verified set even when its route is no longer attached', () => {
+  const material = '给出核对所需信息，并说明本人分工。';
+  const targeted = { ...main, material, targetCriterionIds: [ids[0]!], reviewScope: [ids[0]!] };
+  const repeat = { ...main, material, ...retakeQuestionScope(role, state, targeted, ids) };
+  const repeatedSession = {
+    ...createInterviewState(role, [{ focus: topic.focus, skillIds: [skillId] }]),
+    turns: [repeat],
+    retake: { reviewId: 'report', qaItemId: 'qa', followUpIndex: 0, context: [] },
+  };
+  expect(
+    reviewQuestionScope(role, repeatedSession, { ...repeat, recheckRequirements: undefined }),
+  ).toEqual({ ids });
+  expect(reviewQuestionScope(role, repeatedSession, repeat)).toEqual({
+    ids,
+    mode: 'match_material',
+  });
+  expect(reviewQuestionScope(role, repeatedSession, { ...repeat, material: undefined })).toEqual({
+    ids,
+    mode: 'match_spoken',
+  });
+  expect(reviewQuestionScope(role, repeatedSession, { ...repeat, reviewScope: [ids[0]!] })).toEqual(
+    { ids: [ids[0]] },
+  );
+});

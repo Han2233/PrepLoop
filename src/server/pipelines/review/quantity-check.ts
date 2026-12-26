@@ -40,9 +40,17 @@ export function quantityError(
   { qa, utterances }: ReviewContext,
   finding: Finding,
   check?: QuantityCheck,
+  materialQuote?: string,
 ) {
   if (finding.issueType !== null && finding.issueType !== 'knowledge_gap') return;
   const givens = qa.questionUtteranceIds.flatMap((id) => numbers(utterances.get(id)!.text));
+  // Only the literal, independently verified material passage supplies new
+  // operands. Scan the entire source so a partial number cannot pass.
+  if (qa.questionMaterial && materialQuote) {
+    const start = qa.questionMaterial.indexOf(materialQuote);
+    if (start >= 0)
+      givens.push(...numbers(qa.questionMaterial, start, start + materialQuote.length));
+  }
   const spans = finding.evidence.filter((item) => qa.answerUtteranceIds.includes(item.utteranceId));
   if (!check)
     return givens.length >= 2 && spans.some((item) => numbers(item.quote).length)

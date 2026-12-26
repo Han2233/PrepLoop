@@ -17,6 +17,7 @@ import { RefreshWhilePending } from '@/components/common/refresh-while-pending';
 import { SubmitButton } from '@/components/common/submit-button';
 import { QuickPractice } from '@/components/interviews/quick-practice';
 import { ContinueLesson } from '@/components/lessons/continue-lesson';
+import { availablePublicLesson } from '@/server/services/public-lessons';
 import { StartLesson } from '@/components/lessons/start-lesson';
 import { TodayPlan } from '@/components/projects/today-plan';
 import { SkillStatusBadge } from '@/components/skills/skill-status-badge';
@@ -222,6 +223,13 @@ export default async function ProjectPage({
     course?.openingPosition && course.skillId === recommendation?.skillId && (resumeLast || manual)
       ? { lessonId: course.id, position: course.openingPosition, completedAt: course.completedAt }
       : recommendation && saved.get(recommendation.skillId);
+  const hasPublic = !!(
+    recommendation &&
+    !disabled &&
+    !quickLesson &&
+    current?.publicCard &&
+    (await availablePublicLesson(ctx, project.id, recommendation.skillId))
+  );
   const lesson = (primary: boolean) =>
     recommendation &&
     (quickLesson ? (
@@ -233,6 +241,7 @@ export default async function ProjectPage({
     ) : (
       <StartLesson
         key={recommendation.skillId}
+        hasPublic={hasPublic}
         primary={primary}
         projectId={project.id}
         source={{ kind: 'skill', skillId: recommendation.skillId }}

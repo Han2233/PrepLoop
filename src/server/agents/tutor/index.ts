@@ -17,12 +17,16 @@ import {
   targetLines,
   type RetainedChecks,
 } from './audit-links';
-import { auditReading, auditOutline, effectiveSeverity, needsStatistics } from './audit-scope';
-import { deliveryReviewIssues } from './delivery-review';
+import { auditReading, auditOutline, needsStatistics } from './audit-scope';
+import { assessEdits } from './assessment';
+import type { Expectations } from './independent';
+import { exampleReadings } from './worked-example';
+import { anchoredSpoken, deliveryReviewIssues, spokenChecks } from './delivery-review';
 import {
   openingIdentifiers,
   readingEdits,
   readingIssues,
+  unexplained,
   type ReadingCheck,
 } from './reading-checks';
 import {
@@ -268,6 +272,7 @@ export async function generateLesson(
         content: JSON.stringify({
           materials: materials.personalGoal ? { ...materials, learnerGoal: undefined } : materials,
           decisionPlan,
+          exampleReadings: exampleReadings(decisionPlan?.workedExample),
           ...(segment && segment !== 'opening' && segment),
           ...current,
           linked,
@@ -289,7 +294,8 @@ export async function auditLesson(
   timeFocus?: JudgmentPlan['timeFocus'],
   widget?: { index: number; widget: LessonWidget },
   openingConcerns?: { name: string; reason: string }[],
-  decisionPlan?: Pick<JudgmentPlan, 'judgment' | 'demonstration' | 'boundaries'>,
+  decisionPlan?: Pick<JudgmentPlan, 'judgment' | 'demonstration' | 'boundaries' | 'workedExample'>,
+  expectations?: Expectations,
 ) {
   const questions = [
     ...draft.steps.flatMap((step) => (step.check ? [step.check] : [])),
@@ -401,7 +407,7 @@ export async function auditLesson(
       reason: '在当前稿定位到条件成立的依据，并核实其他位置。',
       edit: null,
     })),
-    delivery: { condition: null, spoken: null },
+    delivery: { condition: null, spoken: draft.steps.map(() => []) },
     reading: {
       ...reading,
       opening: reading.opening.map((row) => ({ ...row, role: 'term' as const })),
@@ -424,7 +430,16 @@ export async function auditLesson(
     })),
     edits: [],
   };
-  const baseAudit = timingClaim ? lessonTimingAuditPrompt : lessonAuditPrompt;
+  const base = timingClaim ? lessonTimingAuditPrompt : lessonAuditPrompt;
+  const baseAudit = expectations
+    ? {
+        id: base.id + '.independent',
+        version: base.version + '-1',
+        template:
+          base.template +
+          '\nexpectations 为另一位老师未看课稿时独立推算的预期。逐项用原题和资料核实反例，核对哪些前提会改变结论。它和备课方案都可能错，不能作为事实依据。按实际讲稿决定各项是否成立，不强制讲稿采用另一位老师的解法。',
+      }
+    : base;
   const auditInstructions = openingConcerns?.length
     ? {
         ...baseAudit,
@@ -451,6 +466,15 @@ export async function auditLesson(
         : auditInstructions,
     schema: currentLessonAuditSchema
       .extend({
+        delivery: currentLessonAuditSchema.shape.delivery.extend({
+          spoken: spokenChecks.length(draft.steps.length).overwrite((rows) =>
+            anchoredSpoken(
+              rows,
+              draft.steps.map((s) => s.narration),
+              evidenceLines,
+            ),
+          ),
+        }),
         edits: currentLessonAuditSchema.shape.edits.overwrite((rows) =>
           rows.map((edit) => {
             if (!edit.quote.startsWith('@')) return edit;
@@ -499,6 +523,7 @@ export async function auditLesson(
         }
         audit.edits.forEach((edit, index) => {
           if (
+            edit.criteria?.some((id) => id > materials.criteria.length) ||
             (checkedPlan && (!edit.verify || !edit.related)) ||
             edit.related?.some((id) => !Object.hasOwn(currentLines, id))
           )
@@ -517,6 +542,13 @@ export async function auditLesson(
           draftFields,
           taskFields,
           anchors,
+          (step, start, length) =>
+            ctx.addIssue({
+              code: 'custom',
+              path: ['delivery', 'spoken', step, 0, 'gloss'],
+              message: 'Quote the spoken explanation heard at first use.',
+              params: { start, length },
+            }),
         )) {
           ctx.addIssue({ code: 'custom', path: ['delivery'], message });
         }
@@ -560,7 +592,11 @@ export async function auditLesson(
             ) ||
             (timeFocus && !timing.later.field.endsWith('.narration')) ||
             (timing.verdict === 'revise' &&
-              !anchors.some((e) => refs.some((ref) => draftFields.get(ref)?.includes(e.quote))))
+              !anchors.some((e) =>
+                refs.some(
+                  (ref) => (!e.field || e.field === ref) && draftFields.get(ref)?.includes(e.quote),
+                ),
+              ))
           ) {
             ctx.addIssue({
               code: 'custom',
@@ -603,7 +639,11 @@ export async function auditLesson(
               !draftFields.has(r.field) ||
               (r.kind === 'progression' && r.field.startsWith('question-')) ||
               (r.conclusion === 'revise' &&
-                !anchors.some((e) => draftFields.get(r.field)?.includes(e.quote))),
+                !anchors.some(
+                  (e) =>
+                    (!e.field || e.field === r.field) &&
+                    draftFields.get(r.field)?.includes(e.quote),
+                )),
           )
         )
           ctx.addIssue({
@@ -649,8 +689,11 @@ export async function auditLesson(
               judgment: decisionPlan.judgment,
               demonstration: decisionPlan.demonstration,
               boundaries: decisionPlan.boundaries,
+              workedExample: decisionPlan.workedExample,
             },
           }),
+          exampleReadings: exampleReadings(decisionPlan?.workedExample),
+          expectations,
           priorEdits,
           ...(priorEdits?.length && { recheckFields: otherFields.map(([key]) => key) }),
           labelLines,
@@ -686,31 +729,44 @@ export async function auditLesson(
     ctx,
     signal,
   });
-  const { delivery, reviews: verdicts, timeCheck } = result.output;
-  const hardCheck =
-    timeCheck?.verdict === 'revise' ||
-    !!verdicts?.some((r) => r.conclusion === 'revise') ||
-    delivery.condition?.fromBasis !== delivery.condition?.fromRestatement ||
-    delivery.spoken?.gloss === null ||
-    result.output.checks.some((c) => c.task === null);
-  const edits = result.output.edits.map((edit) =>
-    edit.severity ? { ...edit, severity: effectiveSeverity(edit, hardCheck) } : edit,
-  );
+  const { edits, assessments } = assessEdits(result.output, draft, draftFields);
   for (const required of readingEdits(result.output.reading, draftFields)) {
-    const index = edits.findIndex(
-      (edit) => edit.quote === required.quote && (!edit.field || edit.field === required.field),
-    );
-    if (index < 0) edits.push(required);
-    else
+    // A first-use warning can cover the entire opening even though the
+    // reviewer already named each missing term in a narrower sentence.
+    const terms =
+      required.severity === 'clarity' ? unexplained(result.output.reading, draftFields) : [];
+    const index = edits.findIndex((edit) => {
+      if (edit.field && edit.field !== required.field) return false;
+      if (required.instruction.length + 1 + edit.instruction.length > 320) return false;
+      return (
+        edit.quote === required.quote ||
+        (edit.field === required.field &&
+          terms.length > 0 &&
+          required.quote.includes(edit.quote) &&
+          terms.every(
+            ({ term }) =>
+              edit.quote.includes(term) &&
+              required.quote.indexOf(term) ===
+                required.quote.indexOf(edit.quote) + edit.quote.indexOf(term),
+          ))
+      );
+    });
+    const rule = required.severity === 'critical' ? 'comparison' : 'opening';
+    if (index < 0) {
+      edits.push(required);
+      assessments.push({ raw: 'program', rule, criteria: [] });
+    } else {
+      assessments[index]!.rule = rule;
+      const edit = edits[index]!;
       edits[index] = {
-        ...edits[index]!,
-        ...required,
-        severity: 'critical',
-        quote: required.quote,
-        instruction: (required.instruction + ' ' + edits[index]!.instruction).slice(0, 320),
+        ...edit,
+        field: required.field,
+        severity: !edit.severity || edit.severity === 'critical' ? 'critical' : required.severity,
+        instruction: required.instruction + ' ' + edit.instruction,
       };
+    }
   }
   // Each check carries its own criterion number and evidence. Never infer a missing number.
   const checks = result.output.checks.toSorted((a, b) => a.criterion - b.criterion);
-  return { ...result, output: { ...result.output, checks, edits } };
+  return { ...result, assessments, output: { ...result.output, checks, edits } };
 }

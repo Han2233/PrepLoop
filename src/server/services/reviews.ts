@@ -40,11 +40,7 @@ export function reviewKey(revisionId: string, rubricVersion: string, state?: Int
   // The queue key is bounded. The report still stores each full PromptRef.
   const basis = [
     rubricVersion,
-    productReviewPromptRefs.generate,
-    productReviewPromptRefs.verify,
-    productReviewPromptRefs.verifyWithoutMaterial,
-    productReviewPromptRefs.materialBoundary,
-    productReviewPromptRefs.locateMaterial,
+    ...Object.values(productReviewPromptRefs),
     ...Object.values(matchingPromptRefs(state)),
   ];
   return (

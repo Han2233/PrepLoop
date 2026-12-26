@@ -14,6 +14,7 @@ import {
   leaseDurationMs,
   saveCheckpoint,
   type ClaimedJob,
+  type IdlePolicy,
 } from './queue';
 import { JobFailure, jobTypeSchema, type JobOutcome, type JobProgress } from './types';
 
@@ -61,10 +62,11 @@ export async function runNextJob(
   workerId: string,
   handlers: JobHandlers,
   heartbeatIntervalMs = leaseDurationMs / 3,
+  policy?: IdlePolicy,
 ) {
   if (!(heartbeatIntervalMs > 0 && heartbeatIntervalMs < leaseDurationMs))
     throw new RangeError('Heartbeat interval must be shorter than the lease.');
-  const job = await claimNextJob(db, workerId, [...handlers.keys()]);
+  const job = await claimNextJob(db, workerId, [...handlers.keys()], policy);
   if (!job) return false;
   const stop = new AbortController();
   const execution = new AbortController();
@@ -121,8 +123,10 @@ export interface WorkerLane {
   name: string;
   slots: number;
   types?: readonly string[];
+  policy?: IdlePolicy;
 }
 export interface PlannedLane {
+  policy?: IdlePolicy;
   name: string;
   slots: number;
   handlers: JobHandlers;
@@ -169,6 +173,7 @@ export function planWorkerLanes(
 async function claimLoop(
   db: AppDatabase,
   lane: string,
+  policy: IdlePolicy | undefined,
   handlers: JobHandlers,
   signal: AbortSignal,
 ) {
@@ -176,7 +181,7 @@ async function claimLoop(
   let activeUntil = 0;
   while (!signal.aborted) {
     try {
-      if (await runNextJob(db, workerId, handlers)) {
+      if (await runNextJob(db, workerId, handlers, undefined, policy)) {
         if (lane === 'interactive' || lane === 'preview') activeUntil = Date.now() + 30_000;
         continue;
       }
@@ -206,7 +211,7 @@ export async function runWorker(
   const stop = AbortSignal.any([signal, halt.signal]);
   const loops = planWorkerLanes(handlers, lanes).flatMap((lane) =>
     Array.from({ length: lane.slots }, () =>
-      claimLoop(db, lane.name, lane.handlers, stop).catch((error: unknown) => {
+      claimLoop(db, lane.name, lane.policy, lane.handlers, stop).catch((error: unknown) => {
         halt.abort();
         throw error;
       }),

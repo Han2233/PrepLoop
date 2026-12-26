@@ -2,6 +2,10 @@ import { prepareStructuredPrompt } from '../../ai/prompt';
 import { generateStructured } from '../../ai';
 import type { CallContext } from '../../ai/call-record';
 import {
+  requirementPrompt,
+  mappedDraftPrompt,
+  mappedVerifyPrompt,
+  discoverPrompt,
   evidenceReviewDraftPrompt,
   evidenceReviewVerifyPrompt,
   scopedVerifyPrompt,
@@ -11,6 +15,11 @@ import {
   reviewVerifyPrompt,
 } from './prompts';
 import {
+  mappedBoundarySchema,
+  mappedDraftSchema,
+  mappedVerificationSchema,
+  spokenVerificationSchema,
+  type Requirement,
   draftSchema,
   evidenceVerificationSchema,
   scopedEvidenceVerificationSchema,
@@ -58,7 +67,49 @@ const locateFormat = {
   schema: materialCitations,
   example: { citations: [] },
 };
+const mappedBoundaryFormat = {
+  prompt: requirementPrompt,
+  schema: mappedBoundarySchema,
+  example: { ...materialBoundaryFormat.example, requirements: [] },
+};
+const mappedDraftFormat = {
+  prompt: mappedDraftPrompt,
+  schema: mappedDraftSchema,
+  example: { findings: [] },
+};
+const discoveryFormat = { ...mappedDraftFormat, prompt: discoverPrompt };
+const mappedVerifyFormat = {
+  prompt: mappedVerifyPrompt,
+  schema: mappedVerificationSchema,
+  example: { confirmedRequirements: [], decisions: [], repairChecks: [] },
+};
+
 export const productReviewPromptRefs = {
+  requirements: prepareStructuredPrompt(
+    mappedBoundaryFormat.prompt,
+    mappedBoundaryFormat.schema,
+    mappedBoundaryFormat.example,
+  ).promptRef,
+  mappedDraft: prepareStructuredPrompt(
+    mappedDraftFormat.prompt,
+    mappedDraftFormat.schema,
+    mappedDraftFormat.example,
+  ).promptRef,
+  discovery: prepareStructuredPrompt(
+    discoveryFormat.prompt,
+    discoveryFormat.schema,
+    discoveryFormat.example,
+  ).promptRef,
+  spokenVerify: prepareStructuredPrompt(
+    mappedVerifyFormat.prompt,
+    spokenVerificationSchema,
+    mappedVerifyFormat.example,
+  ).promptRef,
+  mappedVerify: prepareStructuredPrompt(
+    mappedVerifyFormat.prompt,
+    mappedVerifyFormat.schema,
+    mappedVerifyFormat.example,
+  ).promptRef,
   locateMaterial: prepareStructuredPrompt(
     locateFormat.prompt,
     locateFormat.schema,
@@ -108,11 +159,16 @@ export function reviewMaterialBoundary(
   ctx: CallContext,
   signal?: AbortSignal,
   generate = generateStructured,
+  candidates?: ReviewerMaterials['criteria'],
 ) {
+  const criteria = candidates?.map(({ description }, i) => ({
+    criterionIndex: i + 1,
+    description,
+  }));
   return generate({
     purpose: 'review.verify',
-    ...materialBoundaryFormat,
-    messages: [{ role: 'user', content: JSON.stringify({ question, questionMaterial }) }],
+    ...(criteria ? mappedBoundaryFormat : materialBoundaryFormat),
+    messages: [{ role: 'user', content: JSON.stringify({ question, questionMaterial, criteria }) }],
     ctx,
     signal,
   });
@@ -137,20 +193,68 @@ function distinct<T>(values: T[]) {
   });
 }
 
+type ReviewOptions = {
+  product: boolean;
+  materialBoundary?: MaterialBoundary;
+  requirements?: Requirement[];
+};
+
+export async function discoverReviewErrors(
+  materials: ReviewerMaterials,
+  requirements: Requirement[],
+  ctx: CallContext,
+  signal?: AbortSignal,
+  generate = generateStructured,
+) {
+  // No draft, CV, retrieval, inferred answers or examples from the first reader.
+  const { questionUtteranceIds, answerUtteranceIds, dialogue, questionMaterial } = materials;
+  const request = {
+    questionUtteranceIds,
+    answerUtteranceIds,
+    questionMaterial,
+    dialogue: dialogue.filter(
+      ({ utteranceId }) =>
+        questionUtteranceIds.includes(utteranceId) || answerUtteranceIds.includes(utteranceId),
+    ),
+    requirements: requirements.map(({ criterionId, requirementId, source, quote }) => ({
+      criterionId,
+      requirementId,
+      source,
+      quote,
+      skillId: materials.criteria.find((c) => c.criterionId === criterionId)!.skillId,
+    })),
+  };
+  return generate({
+    purpose: 'review.generate',
+    ...discoveryFormat,
+    messages: [{ role: 'user', content: JSON.stringify(request) }],
+    ctx,
+    signal,
+  });
+}
+
 export async function generateReviewDraft(
   materials: ReviewerMaterials,
   ctx: CallContext,
   signal?: AbortSignal,
   generate = generateStructured,
-  options?: { product: boolean; materialBoundary?: MaterialBoundary },
+  options?: ReviewOptions,
 ) {
   const result = await generate({
     purpose: 'review.generate',
-    ...(options?.product ? evidenceDraftFormat : draftFormat),
+    ...(options?.requirements
+      ? mappedDraftFormat
+      : options?.product
+        ? evidenceDraftFormat
+        : draftFormat),
     messages: [
       {
         role: 'user',
-        content: JSON.stringify({ ...materials, materialBoundary: options?.materialBoundary }),
+        content: JSON.stringify({
+          ...materials,
+          materialBoundary: options?.materialBoundary,
+          requirements: options?.requirements,
+        }),
       },
     ],
     ctx,
@@ -171,7 +275,7 @@ export async function verifyReviewDraft(
   ctx: CallContext,
   signal?: AbortSignal,
   generate = generateStructured,
-  options?: { product: boolean; materialBoundary?: MaterialBoundary },
+  options?: ReviewOptions,
 ) {
   const request = {
     purpose: 'review.verify' as const,
@@ -185,30 +289,42 @@ export async function verifyReviewDraft(
     messages: [
       {
         role: 'user' as const,
-        content: JSON.stringify({ materials, drafts, materialBoundary: options?.materialBoundary }),
+        content: JSON.stringify({
+          materials,
+          drafts,
+          materialBoundary: options?.materialBoundary,
+          requirements: options?.requirements,
+        }),
       },
     ],
     ctx,
     signal,
   };
   const scoped = options?.product && materials.reviewScopeMode === 'match_question';
-  const result = scoped
+  const result = options?.requirements
     ? await generate({
         ...request,
-        offlineOutput: () => ({ ...request.offlineOutput(), selectedTarget: null }),
-        prompt: scopedVerifyPrompt,
-        schema: options.materialBoundary
-          ? scopedEvidenceVerificationSchema
-          : scopedVerificationSchema,
-        example: scopedExample,
+        offlineOutput: () => ({ ...request.offlineOutput(), confirmedRequirements: [] }),
+        ...mappedVerifyFormat,
+        schema: options.materialBoundary ? mappedVerificationSchema : spokenVerificationSchema,
       })
-    : options?.product && options.materialBoundary
-      ? await generate({ ...request, ...evidenceVerifyFormat })
-      : await generate({
+    : scoped
+      ? await generate({
           ...request,
-          ...verifyFormat,
-          ...(options?.product && { prompt: evidenceVerifyFormat.prompt }),
-        });
+          offlineOutput: () => ({ ...request.offlineOutput(), selectedTarget: null }),
+          prompt: scopedVerifyPrompt,
+          schema: options.materialBoundary
+            ? scopedEvidenceVerificationSchema
+            : scopedVerificationSchema,
+          example: scopedExample,
+        })
+      : options?.product && options.materialBoundary
+        ? await generate({ ...request, ...evidenceVerifyFormat })
+        : await generate({
+            ...request,
+            ...verifyFormat,
+            ...(options?.product && { prompt: evidenceVerifyFormat.prompt }),
+          });
   const ids = new Set(result.output.decisions.map((d) => d.draftId));
   if (result.output.decisions.length !== drafts.length || !drafts.every((d) => ids.has(d.draftId)))
     throw new Error('Verification must decide each draft exactly once.');

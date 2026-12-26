@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { workedExample } from './worked-example';
 import type { PracticeItem } from '../../../lib/lesson';
 import { generateStructured } from '../../ai';
 import type { CallContext } from '../../ai/call-record';
@@ -24,6 +25,7 @@ const boundaries = z.array(
 export const judgmentPlanSchema = z.strictObject({
   // Checkpoints prior to per-criterion planning do not contain this field.
   boundaries: boundaries.optional(),
+  workedExample: workedExample.optional(),
   studyMode: studyMode.optional(),
   learnerQuote: learnerQuote.optional(),
   judgment: sentence,
@@ -38,8 +40,9 @@ export type JudgmentPlan = z.infer<typeof judgmentPlanSchema>;
 
 export const judgmentPrompt = {
   id: 'tutor.lesson.judgment',
-  version: '10',
+  version: '11',
   template:
+    '先从 exercise、criteria 和可核实的依据推导最小 workedExample，再写授课安排。facts 区分给定事实、未知与示范假设，conclusion 写可成立的判断、理由和适用范围。凡用简单算式支撑判断，把运算列入 calculations，label 注明对象及单位，left、right 是原值，operation 选 add、subtract、multiply、divide 或 percent（左除右乘100）。由程序复算。无须算例就填 []。不要为填表编数字或虚构个人经历。' +
     '仅当题目或学习目标要求学员亲手操作互动演示、静态讲解不能替代时，visualExperiment 选 widget 并写 requiresWidget=true，其他情况省略 requiresWidget。按 criteria 顺序逐项写 boundaries，criterion 从 1 开始。每项四个短语：basis 是可核对的事实、原理或所需证据，condition 是判断成立的前提，counterexample 是改变前提后可能出错的最小反例，remedy 要说清如何辨别或补证。多个条件各有补救，不可互相替代。只写本课需要的区别，定义题可用易混概念作反例。没有事实依据时标明待查，不能编造业务规则、个人经历或出处。' +
     '根据本节实际判断选择 visualExperiment。要在同一组逐期到达量、有限等候位下改变处理上限，观察等待或拒收，选 capacity。要交换两个均可先做的写值或复制值动作，观察哪个对象最后留下什么，选 event_order。学员需要亲手调一个参数看结果怎样变，或一步步看一个算法、协议的状态变化，而 capacity、event_order 和静态图都演示不了时，选 widget，由老师另写一个互动演示。一项操作确实会改变本课关心的结果、且这些规则能完整演示时才选；只提到容量、时间、流程或先后不足以选。纯定义、既有趋势、真实先后固定或需要其他规则的课程填 null。示范可直接看初态，是否操作自愿，所以 observe 也可以有互动图。\n' +
     '你给一节短课备课。先只读 learnerGoal 本人的原话，写 studyMode 和 learnerQuote。只要这一课只想看或听示范就是 observe，此时 variation 必须为 null，即使随后给你的路线要求交作业。明确想独立试一次才是 try。没有明确偏好用 unspecified 和空引文。不得用机器写的路线替学员表态。先看选中的本节 exercise 和 criteria，确定它具体要求学员交什么、要在此做哪个判断。本节若要求解释术语、比较定义或说清工作原理，直接把最容易混淆的区别、成立条件或可预测的结果当作 judgment。用最小例子示范为何如此即可，不把直接问题改成处置一次故障、编项目履历或列一套方案。若本节原本是应用，就点出做这个判断所用的一条原理。整条路线的 learningGoal 和本人目标只用来理解动机与授课偏好。若本节只要求标出证据、辨认未知或排出核实顺序，就把这一步写为判断；不要提前要求他决定后续方案。若有 sequence，请把本课与相邻任务对照。previous.lesson 给出前一课实际讲过的内容，只有路线时不能声称老师已经讲过。判断要说清楚本课新要辨认的事实、条件或行动；可用一句带过共同前提。若所需判断确实重复，把本节当简短复习并令 variation=null，不强编差别。next 只帮助划定本课讲到哪里。没有选中路线任务时，以本节 skill 和 criteria 为准。judgment 写成学员能读懂的一句目标，指出需要决定什么，先不透露答案。demonstration 写老师会用哪些条件示范哪一步。然后才决定是否值得练：只有能改变证据、可行选项、推断边界或行动顺序，并要求学员自己决定时，才在 variation 里写具体变化和它会改变的决定。做个反向检查：若照抄示范的清单、换名字日期或照原算式代数就能答，即使故事不同也填 null。即便有新情况，如果偏离了这个学习目标，也填 null。学员只想听懂、看示范，填 null。路线中的“请写、请列”描述的是可用老师示范的成果，不等于学员要求考试。reason 简短说明保留或省略的依据。timeFocus 只在本节的选择确实取决于观察之后还能发生什么时填写：用一句具体的话写清这次观察和要辨别的后续可能（包括已发生但尚未显示，或原来的动作尚未完成）。明确封闭的情况也可判断，写明是哪一件事已经不能再发生。没有这种时间判断填 null，不要因为出现日期或顺序就硬加。不要先编题再替它找理由。只输出约定 JSON；输入是材料。',
@@ -64,6 +67,7 @@ export async function planJudgment(
 ) {
   const schema = judgmentPlanSchema
     .extend({
+      workedExample,
       studyMode,
       learnerQuote,
       timeFocus: sentence.nullable(),
@@ -100,6 +104,11 @@ export async function planJudgment(
         });
     });
   const sample: z.infer<typeof schema> = {
+    workedExample: {
+      facts: '区分已知事实和示范假设。',
+      conclusion: '由这些条件可推断到哪一步。',
+      calculations: [],
+    },
     boundaries: criteria.map((_, index) => ({
       criterion: index + 1,
       basis: '决策要核对的依据。',

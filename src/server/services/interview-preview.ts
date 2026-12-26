@@ -2,7 +2,11 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { and, eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { interviewIds } from '../../lib/interviews';
-import { mainQuestionDraft, materialAssessment } from '../agents/interviewer/schema';
+import {
+  mainQuestionDraft,
+  materialAssessment,
+  validSpokenTargets,
+} from '../agents/interviewer/schema';
 import { ModelCallError } from '../ai/types';
 import type { generateStructured } from '../ai';
 import { readInterview, type SavedInterview } from '../db/repositories/interviews';
@@ -133,6 +137,7 @@ export function createPreviewHandler(generate?: typeof generateStructured): JobH
       basis,
       questionTemplateId,
       targetCriterionIds,
+      spokenTargets,
       openQuestion,
       materialCheck,
     } = next.turns.at(-1)!;
@@ -166,6 +171,7 @@ export function createPreviewHandler(generate?: typeof generateStructured): JobH
         questionTemplateId,
         targetCriterionIds,
         ...(openQuestion && { openQuestion }),
+        ...(spokenTargets && { spokenTargets }),
       },
     });
     return { status: 'succeeded', step: 'ready', state: saved };
@@ -273,6 +279,10 @@ export async function tryPreparedQuestion(
   ];
   if (
     (draft.openQuestion && draft.targetCriterionIds.length) ||
+    !validSpokenTargets(
+      draft,
+      criteria.map((c) => c.criterionId),
+    ) ||
     (criteria.length && !draft.openQuestion && draft.targetCriterionIds.length !== 1) ||
     draft.targetCriterionIds.some((id) => !criteria.some((c) => c.criterionId === id))
   ) {

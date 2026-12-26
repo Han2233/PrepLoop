@@ -38,6 +38,7 @@ export function InterviewSettingsForm({
   start,
   availableTopics,
   sessionAreas,
+  allowAdvanceReview = false,
   returning = false,
 }: {
   initial: InterviewSettings;
@@ -45,6 +46,7 @@ export function InterviewSettingsForm({
   start?: { action: (form: FormData) => Promise<void>; label: string; secondary?: boolean };
   availableTopics?: number;
   returning?: boolean;
+  allowAdvanceReview?: boolean;
   sessionAreas?: readonly { areaId: string; title: string; count: number }[];
 }) {
   const [minutes, setMinutes] = useState<SessionOptions['minutes']>(undefined);
@@ -224,6 +226,12 @@ export function InterviewSettingsForm({
                 </p>
               )}
             </>
+          )}
+          {sessionSetup && allowAdvanceReview && (
+            <label className="text-body flex items-center gap-2">
+              <input type="checkbox" name="advanceReview" className="accent-primary size-4" />
+              提前核对本场文字回答（会使用个人额度，中途退出也可能计费）
+            </label>
           )}
           <SubmitButton
             size="lg"

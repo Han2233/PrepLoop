@@ -75,13 +75,20 @@ const conciseQuestionMessage =
   'Ask one question in at most 160 characters. Retain only the facts needed for the decision.';
 const targetCriterionIds = z.array(z.string());
 const basis = z.strictObject({ source: z.enum(['resume', 'answer']), quote });
-export const mainQuestionDraft = z.strictObject({
+const basicQuestionDraft = z.strictObject({
   question,
   material: text.max(650).optional(),
   openQuestion: z.boolean().optional(),
   basis: basis.nullable(),
   questionTemplateId: z.string().nullable(),
   targetCriterionIds,
+});
+export const mainQuestionDraft = basicQuestionDraft.extend({
+  spokenTargets: z
+    .array(z.strictObject({ criterionId: text, questionQuote: quote }))
+    .min(2)
+    .max(8)
+    .optional(),
 });
 export type MainQuestion = z.infer<typeof mainQuestionDraft>;
 
@@ -232,12 +239,37 @@ function isSingleSpokenQuestion(text: string) {
   );
 }
 
+// A single spoken comparison can explicitly ask for two outcomes. Keep each
+// citation grounded in the same turn and never infer targets from the answer.
+export function validSpokenTargets(draft: MainQuestion, candidates: readonly string[]) {
+  const targets = draft.spokenTargets;
+  if (!targets) return true;
+  const ids = new Set(targets.map((t) => t.criterionId));
+  return (
+    !draft.material &&
+    !draft.openQuestion &&
+    draft.targetCriterionIds.length === 1 &&
+    ids.has(draft.targetCriterionIds[0]!) &&
+    targets.length >= 2 &&
+    targets.length <= 8 &&
+    ids.size === targets.length &&
+    targets.every(
+      ({ criterionId, questionQuote }) =>
+        candidates.includes(criterionId) &&
+        /[\p{L}\p{N}]/u.test(questionQuote) &&
+        draft.question.includes(questionQuote),
+    )
+  );
+}
+
 export function mainQuestionSchema(materials: InterviewMaterials, recovery = false) {
   // The JSON Schema itself is a model instruction. Never advertise a field the turn cannot use.
   const fields =
     materials.session && materials.session.round !== 'hr' && !recovery
-      ? mainQuestionDraft
-      : mainQuestionDraft.omit({ openQuestion: true });
+      ? materials.practice?.routeExercise && materials.otherCriteria?.length
+        ? mainQuestionDraft
+        : basicQuestionDraft
+      : basicQuestionDraft.omit({ openQuestion: true });
   const shape: z.ZodType<MainQuestion, MainQuestion> = materials.materialOpportunity
     ? fields
     : fields.omit({ material: true });
@@ -378,6 +410,18 @@ export function mainQuestionSchema(materials: InterviewMaterials, recovery = fal
     const available = materials.otherCriteria
       ? { ...materials, criteria: [...materials.criteria, ...materials.otherCriteria] }
       : materials;
+    if (
+      !validSpokenTargets(
+        draft,
+        available.criteria.map((c) => c.criterionId),
+      )
+    )
+      ctx.addIssue({
+        code: 'custom',
+        path: ['spokenTargets'],
+        message:
+          'Include only unique, explicitly quoted targets from this spoken question, including its single focus. Otherwise omit spokenTargets.',
+      });
     if (!validCriteria(available, draft.targetCriterionIds))
       ctx.addIssue({
         code: 'custom',

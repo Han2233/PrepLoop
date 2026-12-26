@@ -1,18 +1,28 @@
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
-import { and, desc, eq } from 'drizzle-orm';
+import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 import { lessonResponse, type LessonStepTarget } from '../../lib/lesson';
 import { typicalDuration, type LessonGenerationSnapshot } from '../../lib/lesson-generation';
 import { criteriaCovered } from '../domain/lesson-review';
 import { openingReady } from '../agents/tutor/opening';
-import { lessonProgressSchema, planCheckpointSchema } from '../pipelines/lesson';
+import {
+  hasCurrentLessonAudits,
+  lessonProgressSchema,
+  planCheckpointSchema,
+} from '../pipelines/lesson';
 import { readProject } from '../db/repositories/projects';
 import { jobs, lessonStepAnswers } from '../db/schema';
 import { AppError } from '../errors';
 import { personalSkillUnavailable } from './project-role';
 import { classroomRecords, saveCourseAttempt } from './classroom';
 import type { ServiceContext } from './context';
-import { lessonBriefSchema, lessonJobPayload, lessonJobType, readLesson } from './lessons';
+import {
+  lessonBriefSchema,
+  lessonJobPayload,
+  lessonJobType,
+  lessonPrepJobType,
+  readLesson,
+} from './lessons';
 
 export async function lessonWorkspace(ctx: ServiceContext, projectId: string, lessonId: string) {
   const course = await readLesson(ctx, projectId, lessonId);
@@ -46,7 +56,13 @@ export async function lessonWorkspace(ctx: ServiceContext, projectId: string, le
       runAfter: jobs.runAfter,
     })
     .from(jobs)
-    .where(and(eq(jobs.ownerId, ctx.ownerId), eq(jobs.id, lessonId), eq(jobs.type, lessonJobType)));
+    .where(
+      and(
+        eq(jobs.ownerId, ctx.ownerId),
+        eq(jobs.id, lessonId),
+        inArray(jobs.type, [lessonJobType, lessonPrepJobType]),
+      ),
+    );
   const input = lessonJobPayload.safeParse(job?.payload);
   if (!job || !input.success || input.data.projectId !== projectId) return null;
   const state = job.state;
@@ -69,7 +85,7 @@ export async function lessonWorkspace(ctx: ServiceContext, projectId: string, le
       ? lessonProgressSchema.safeParse(state)
       : undefined;
   const latest =
-    checked?.success && !checked.data.revised
+    checked?.success && hasCurrentLessonAudits(checked.data) && !checked.data.revised
       ? (checked.data.revisions?.at(-1) ?? {
           draft: checked.data.initial,
           audit: checked.data.audit,
@@ -160,6 +176,7 @@ async function typicalLessonDuration(ctx: ServiceContext) {
         eq(jobs.ownerId, ctx.ownerId),
         eq(jobs.type, lessonJobType),
         eq(jobs.status, 'succeeded'),
+        sql`${jobs.state}->>'publicEdition' is null`,
       ),
     )
     .orderBy(desc(jobs.updatedAt))

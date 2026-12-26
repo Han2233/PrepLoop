@@ -137,6 +137,8 @@ const timeCheckSchema = z
   .nullable();
 
 const auditEdit = z.strictObject({
+  criteria: z.array(z.int().positive()).max(32).optional(),
+  impact: z.enum(['wrong', 'blocked', 'uncertain', 'style']).optional(),
   related: z
     .array(
       z

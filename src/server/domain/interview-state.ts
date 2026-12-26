@@ -85,6 +85,7 @@ export interface InterviewTurn extends MainQuestion {
   publishedAt?: string;
   acknowledgedAt?: string;
   reviewScope?: string[];
+  recheckRequirements?: true;
   prepared?: true;
   materialCheck?: MaterialAssessment;
   recovery?: 'invalid_json' | 'invalid_schema' | 'truncated' | 'empty_content' | 'wait_timeout';

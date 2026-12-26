@@ -1,3 +1,6 @@
+import { lessonPreparation } from '@/server/services/lessons';
+import { LessonMetrics } from '@/components/lessons/lesson-metrics';
+import { PrepareNext } from '@/components/lessons/prepare-next';
 import { notFound } from 'next/navigation';
 import { z } from 'zod';
 import { requireOwner } from '@/server/next/auth';
@@ -34,6 +37,14 @@ export default async function LessonPage({
     view.kind === 'ready' &&
     !refresh &&
     (!route || route.some((area) => area.skills.some((s) => s.skillId === view.course.skillId)));
+  const group =
+    view.kind === 'ready' && view.course.source.kind === 'skill' && practiceAvailable
+      ? route?.find((area) => area.skills.some((s) => s.skillId === view.course.skillId))
+      : undefined;
+  const nextSkill =
+    group && view.kind === 'ready'
+      ? group.skills[group.skills.findIndex((s) => s.skillId === view.course.skillId) + 1]
+      : undefined;
   const query = await searchParams;
   const retake =
     view.kind === 'ready' &&
@@ -41,24 +52,51 @@ export default async function LessonPage({
     (query.step === 'practice' || query.step === view.course.content.steps.at(-1)?.id)
       ? await lessonRetakeTarget(ctx, projectId, view.course.source)
       : null;
-  return view.kind === 'job' ? (
-    <LessonGenerationStatus
-      projectId={projectId}
-      view={view}
-      waiting={<QueueNote jobId={lessonId} />}
-    />
-  ) : (
-    <LessonContent
-      projectId={projectId}
-      lessonId={lessonId}
-      practiceEnabled={practiceEnabled}
-      practiceAvailable={practiceAvailable}
-      narrationRate={narrationRates[narration.speed]}
-      selected={query.step}
-      practiceAnswer={query.answer}
-      explain={query.explain === '1'}
-      view={view}
-      retake={retake ?? undefined}
-    />
+  return (
+    <>
+      <LessonMetrics
+        lessonId={lessonId}
+        stage={
+          view.kind === 'ready'
+            ? 'full'
+            : view.preview
+              ? 'opening'
+              : view.brief
+                ? 'source'
+                : view.warmup
+                  ? 'warmup'
+                  : 'waiting'
+        }
+      />
+      {view.kind === 'job' ? (
+        <LessonGenerationStatus
+          projectId={projectId}
+          view={view}
+          waiting={<QueueNote jobId={lessonId} />}
+        />
+      ) : (
+        <LessonContent
+          projectId={projectId}
+          lessonId={lessonId}
+          practiceEnabled={practiceEnabled}
+          practiceAvailable={practiceAvailable}
+          narrationRate={narrationRates[narration.speed]}
+          selected={query.step}
+          practiceAnswer={query.answer}
+          explain={query.explain === '1'}
+          view={view}
+          retake={retake ?? undefined}
+        />
+      )}
+      {nextSkill && (
+        <PrepareNext
+          preparedId={await lessonPreparation(ctx, projectId, nextSkill.skillId)}
+          projectId={projectId}
+          skillId={nextSkill.skillId}
+          title={nextSkill.title}
+          key={nextSkill.skillId}
+        />
+      )}
+    </>
   );
 }

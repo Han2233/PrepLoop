@@ -19,6 +19,7 @@ import {
   retryInterviewReview,
   showPracticeHint,
   skipQuestion,
+  stopAdvance,
 } from '@/app/(workspace)/interviews/actions';
 import { JobProgress } from '@/components/common/job-progress';
 import { QueueNote } from '@/app/(workspace)/queue-note';
@@ -115,6 +116,13 @@ export default async function InterviewPage({
                 : '模拟面试'
         }
       />
+      {view.advanceReview && (
+        <form action={stopAdvance.bind(null, projectId, id)}>
+          <SubmitButton size="sm" variant="secondary" pendingLabel="正在停止…">
+            停止提前核对并清除临时结果
+          </SubmitButton>
+        </form>
+      )}
       {ended ? (
         <>
           <Card className="grid gap-2">

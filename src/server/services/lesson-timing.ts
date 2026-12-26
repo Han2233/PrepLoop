@@ -14,6 +14,8 @@ const saved = z.object({
   otherMs: duration,
   interruptedMs: duration,
   attempts: duration,
+  providerTimeouts: duration,
+  truncations: duration,
 });
 
 // Accumulate completed attempts, not time between user-initiated resumes.
@@ -26,9 +28,13 @@ export function lessonClock(previous: unknown, now: () => number = Date.now) {
     purpose,
     status,
     errorCode,
+    providerErrorType,
   }) => {
     metrics.attempts++;
     if (status !== 'succeeded') {
+      if (errorCode === 'truncated') metrics.truncations++;
+      if (errorCode === 'provider_error' && providerErrorType === 'timeout')
+        metrics.providerTimeouts++;
       if (
         errorCode === 'invalid_schema' ||
         errorCode === 'invalid_json' ||

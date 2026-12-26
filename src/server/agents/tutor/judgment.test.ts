@@ -15,6 +15,7 @@ const materials: LessonMaterials = {
   feedback: null,
 };
 const observation = {
+  workedExample: { facts: '登记时间不同。', conclusion: '先核实事件编号。', calculations: [] },
   studyMode: 'observe',
   visualExperiment: null,
   timeFocus: null,
@@ -95,7 +96,7 @@ it('requires separate statistical and progression findings anchored to the actua
     },
   };
   const base = {
-    delivery: { condition: null, spoken: null },
+    delivery: { condition: null, spoken: [[], []] },
     reading: {
       opening: [{ term: 'P95', role: 'term', gloss: '把耗时从小到大排到百分之九十五的位置' }],
       comparison: null,
@@ -135,6 +136,25 @@ it('requires separate statistical and progression findings anchored to the actua
         'fake',
       ).generateStructured,
     );
+  const mixed = await run({
+    ...base,
+    reviews: [statistics, population, progression],
+    edits: [
+      { ...base.edits[0], field: 'step-1.narration', severity: 'polish', criteria: [1] },
+      {
+        quote: current.title,
+        field: 'title',
+        instruction: '精简措辞，所有条件不变。',
+        severity: 'polish',
+        criteria: [],
+      },
+    ],
+  });
+  expect(mixed.output.edits.map((e) => e.severity)).toEqual(['critical', 'polish']);
+  expect(mixed.assessments).toMatchObject([
+    { raw: 'polish', rule: 'statistics', criteria: [1] },
+    { raw: 'polish', rule: 'model' },
+  ]);
   for (const invalid of [
     { ...base, reviews: [statistics] },
     { ...base, reviews: [statistics, population, statistics] },
@@ -172,7 +192,7 @@ it('anchors a temporal conclusion to visible teaching and requires an actionable
   const audit = {
     checks: [{ criterion: 1, task: 'step-1', evidence: '观察名单。' }],
     edits: [],
-    delivery: { condition: null, spoken: null },
+    delivery: { condition: null, spoken: [[], []] },
     reading: { opening: [], comparison: null },
     timeCheck: check,
   };
@@ -283,7 +303,7 @@ it('allows a revised optional question to cite its actual prompt without inventi
       moreIssues: false,
       rechecks: [{ prior: 1, outcome: 'resolved', line, reason: '现题已明确是两份。', edit: null }],
       reading: { opening: [], comparison: null },
-      delivery: { condition: null, spoken: null },
+      delivery: { condition: null, spoken: [[], []] },
       timeCheck: null,
     };
     return auditLesson(

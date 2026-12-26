@@ -58,9 +58,12 @@ export function generationParams(
     ...(purpose === 'interview.question' &&
       promptId?.startsWith('interview.question.session') && { reasoningEffort: 'low' as const }),
     ...(purpose === 'review.verify' &&
-      promptId === 'review.material_boundary' && {
+      (promptId === 'review.material_boundary' || promptId === 'review.requirements') && {
         reasoningEffort: 'low' as const,
-        maxTokens: Math.min(generationConfig[purpose].maxTokens, 2048),
+        maxTokens: Math.min(
+          generationConfig[purpose].maxTokens,
+          promptId === 'review.requirements' ? 8192 : getEnv().DEEPSEEK_MATERIAL_MAX_TOKENS,
+        ),
       }),
     thinking: 'enabled' as const,
     responseFormat: format,

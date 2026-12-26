@@ -232,3 +232,11 @@
 沿用原有 JSON 列。旧短课计划可不带 boundaries。新计划按 criterion 编号记录依据、条件、反例和补救。审核意见增加 verify 与 related，后者只引用当前版本的句子和图中文字。rechecks 以 prior 序号指向上一轮待改项，edit 指向本轮阻断意见。moreIssues 表示仍有未列完的问题。诊断仅保留位置、变化类别、计数与计时，不能用未再引用推断已经修好。
 
 面试回合可有 openQuestion。明确开放、旧记录的空范围、历史缺失的范围分别处理。重找评价点时核验结果的 selectedTarget 包含 criterionId 和 questionQuote，须匹配本题候选及当前提问原文。未确定时为 null，该题不据此计分。报告和既有回合不回写。jobs.state.reviewTiming 记录各问答的长度、是否有材料、等待、模型各阶段、写入、总时长和复用阶段。短课 diagnostics.timing 按检查点累积有效执行时间与各类模型调用耗时。并发阶段可重叠，已审核预览的可用时间不等于用户看到的时间。无需迁移。
+
+### O18 预备状态与诊断
+
+复用 jobs、lessons、review_items 和 findings，不修改数据库结构。lesson.prepare 与 lesson.generate 以同一资料签名互斥，排队时可以升为前台任务。公共成课只在明确选择后按本人和项目新建记录，状态保存 publicEdition 摘要与 auditRef。短课审核的 assessments 按序对应 edits，诊断位置只记录程序预定义的分类。未完成的旧版审核不与新版续稿混用，既有成课保留原版本。
+
+新口头题可记录 spokenTargets。复测仅在确认过的多要求范围传递 recheckRequirements。现场题面引文和口头发问引文分开，二者都不能充当回答证据。review_items.calls 中的 coverage 以编号记录发现来源、要求、验证状态、撤留及修法检查结果。
+
+review.advance 任务中的序号 0 用于本人授权和延时清理，正序号为各题。stages 只属于当前用户的临时核对。转入正式复盘须验证版本签名，并按最终转写重新绑定证据。完成、撤销或过期清理临时内容，运行计时与调用费用记录保留。

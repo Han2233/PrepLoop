@@ -1,4 +1,5 @@
 'use server';
+import { cancelReviewAdvance } from '@/server/services/review-advance';
 import { retryReview } from '@/server/services/reviews';
 import { startRetake } from '@/server/services/retakes';
 import { revalidatePath } from 'next/cache';
@@ -61,7 +62,17 @@ export async function beginSession(projectId: string, id: string, form: FormData
     intent: form.get('intent') || undefined,
   });
   if (!parsed.success) notFound();
-  return launch(projectId, id, { session: parsed.data });
+  return launch(projectId, id, {
+    session: parsed.data,
+    advanceReview: form.get('advanceReview') === 'on',
+  });
+}
+
+export async function stopAdvance(projectId: string, id: string) {
+  const ctx = await requireOwner();
+  checkIds(projectId, id);
+  await cancelReviewAdvance(ctx, projectId, id);
+  revalidatePath(interviewPath(projectId, id));
 }
 
 export async function beginQuick(projectId: string, id: string, skillId?: string) {
@@ -72,7 +83,7 @@ export async function beginQuick(projectId: string, id: string, skillId?: string
 async function launch(
   projectId: string,
   id: string,
-  options: { quick?: boolean; skillId?: string; session?: SessionOptions },
+  options: { quick?: boolean; skillId?: string; session?: SessionOptions; advanceReview?: boolean },
 ) {
   const ctx = await requireOwner();
   checkIds(projectId, id);

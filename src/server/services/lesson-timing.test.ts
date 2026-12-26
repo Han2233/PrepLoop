@@ -33,3 +33,34 @@ it('tracks active wait separately from parallel work, retries, and time away', (
   });
   expect(saved.repairMs).toEqual(0);
 });
+
+it('separates truncation and provider timeout from unrelated transport failures and cancellation', () => {
+  const timer = lessonClock(undefined, () => 0);
+  timer.record({ purpose: 'lesson.audit', latencyMs: 5, status: 'failed', errorCode: 'truncated' });
+  timer.record({
+    purpose: 'lesson.audit',
+    latencyMs: 6,
+    status: 'failed',
+    errorCode: 'provider_error',
+    providerErrorType: 'timeout',
+  });
+  timer.record({
+    purpose: 'lesson.audit',
+    latencyMs: 7,
+    status: 'failed',
+    errorCode: 'provider_error',
+    providerErrorType: 'connection',
+  });
+  timer.record({
+    purpose: 'lesson.audit',
+    latencyMs: 8,
+    status: 'cancelled',
+    errorCode: 'cancelled',
+  });
+  expect(timer.snapshot()).toMatchObject({
+    truncations: 1,
+    providerTimeouts: 1,
+    invalidMs: 5,
+    interruptedMs: 21,
+  });
+});

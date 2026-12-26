@@ -1,5 +1,6 @@
-import type { ReviewProposal } from '../../agents/reviewer/schema';
+import type { ReviewProposal, Requirement } from '../../agents/reviewer/schema';
 import type { ReviewContext } from './context';
+import { usesRequirements } from './requirements';
 
 type SourceUtterance = ReviewContext['qa']['utterances'][number];
 function audioRange(u: SourceUtterance) {
@@ -19,10 +20,24 @@ function audioRange(u: SourceUtterance) {
   };
 }
 
-export function validateFinding(context: ReviewContext, proposal: ReviewProposal) {
+export function validateFinding(
+  context: ReviewContext,
+  proposal: ReviewProposal,
+  requirement?: Requirement,
+  discovery = false,
+) {
   const { qa, materials, utterances, retrieval } = context;
   const errors: string[] = [];
-  const { questionQuote } = proposal;
+  if (discovery && (proposal.issueType !== 'knowledge_gap' || !proposal.demonstration))
+    errors.push('missing_counterexample');
+  const mapped = usesRequirements(materials.reviewScopeMode);
+  if (mapped && (!requirement || requirement.criterionId !== proposal.criterionId))
+    errors.push('unmatched_requirement');
+  const questionMaterialQuote = requirement?.source === 'material' ? requirement.quote : undefined;
+  if (questionMaterialQuote && !qa.questionMaterial?.includes(questionMaterialQuote))
+    errors.push('requirement_not_in_material');
+  const questionQuote =
+    proposal.questionQuote ?? (requirement?.source === 'question' ? requirement.quote : undefined);
   const questionSources = questionQuote
     ? qa.questionUtteranceIds.filter((id) => {
         const source = utterances.get(id);
@@ -32,7 +47,7 @@ export function validateFinding(context: ReviewContext, proposal: ReviewProposal
   if (
     (materials.reviewScopeMode === 'match_question' ||
       qa.followUpIndex > 0 ||
-      proposal.demonstration ||
+      (proposal.demonstration && !questionMaterialQuote) ||
       questionQuote !== undefined) &&
     questionSources.length !== 1
   )
@@ -104,6 +119,7 @@ export function validateFinding(context: ReviewContext, proposal: ReviewProposal
         criterionId: proposal.criterionId,
         issueType: proposal.issueType,
         claim: proposal.claim,
+        ...(questionMaterialQuote && { questionMaterialQuote }),
         ...(questionQuote ? { questionQuote, questionUtteranceId: questionSources[0]! } : {}),
         ...(proposal.issueType === 'knowledge_gap' && mistakenQuote ? { mistakenQuote } : {}),
         ...(proposal.demonstration ? { demonstration: proposal.demonstration } : {}),

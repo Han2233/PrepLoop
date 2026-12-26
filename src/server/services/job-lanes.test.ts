@@ -58,3 +58,39 @@ databaseTest('places a queued job in its own lane without revealing other jobs',
     .where(eq(jobs.id, review));
   expect((await queueWait(ctx, review))?.retryInSeconds).toBeGreaterThan(25);
 });
+
+databaseTest(
+  'idle slots yield to due foreground jobs and enforce their cap across workers',
+  async ({ db }) => {
+    const [user] = await db
+      .insert(users)
+      .values({ displayName: 'Test', email: 'idle@example.test' })
+      .returning();
+    const ctx = { db, ownerId: user!.id };
+    const add = (type: string, idempotencyKey: string) =>
+      enqueueJob(ctx, { type, idempotencyKey, payload: {} });
+    for (const [type, limit] of [
+      ['lesson.prepare', 1],
+      ['review.advance', 2],
+    ] as const) {
+      const lane = workerLanes.find((l) => l.types?.includes(type))!;
+      expect(lane.slots).toBe(limit);
+      const claim = () => claimNextJob(db, crypto.randomUUID(), [type], lane.policy);
+      for (let i = 0; i <= limit; i++) {
+        const id = await add(type, String(i));
+        expect(await queueWait(ctx, id)).toBeNull();
+      }
+      const front = await add(interviewJobType, type);
+      expect(await claim()).toBeNull();
+      const active = await claimNextJob(db, 'active', [interviewJobType]);
+      expect(active?.id).toBe(front);
+      expect(await claim()).toBeNull();
+      await db
+        .update(jobs)
+        .set({ status: 'cancelled', lockedBy: null, heartbeatAt: null, claimToken: null })
+        .where(eq(jobs.id, front));
+      for (let i = 0; i < limit; i++) expect(await claim()).not.toBeNull();
+      expect(await claim()).toBeNull();
+    }
+  },
+);

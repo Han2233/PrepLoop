@@ -1176,3 +1176,76 @@ it('rejects nonexistent sentence ids or an id attributed to the wrong field', as
     ),
   ).rejects.toMatchObject({ code: 'invalid_schema' });
 });
+
+it('solves the original criteria independently of both author and plan while the author writes', async () => {
+  const role = await loadRoleConfig('backend');
+  const input = prepareLesson(role, [], 'backend.cache.invalidation', null)!;
+  const fake = createModelAdapter(new FakeLLM(), 'fake').generateStructured;
+  const seen: string[] = [];
+  let release!: () => void;
+  const barrier = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const run: typeof fake = async (arg) => {
+    if (arg.purpose === 'lesson.generate' || arg.prompt.id === 'tutor.lesson.independent') {
+      seen.push(arg.prompt.id);
+      if (arg.prompt.id === 'tutor.lesson.independent')
+        expect(JSON.stringify(arg.messages)).not.toMatch(
+          /decisionPlan|workedExample|boundaries|draft/,
+        );
+      if (seen.length === 2) release();
+      await barrier;
+    }
+    if (arg.prompt.id === 'tutor.lesson.audit.independent') {
+      const data = JSON.parse(arg.messages[0]!.content);
+      expect(data.expectations).toHaveLength(input.materials.criteria.length);
+    }
+    return fake(arg);
+  };
+  const result = await runLesson(
+    input,
+    { evalRunId: 'unit', recordCall: vi.fn() },
+    undefined,
+    run,
+    undefined,
+    undefined,
+    [],
+    undefined,
+    true,
+    false,
+    true,
+  );
+  expect(result.reference?.call.promptRef).toContain('tutor.lesson.independent@');
+  expect(result.audit.call.promptRef).toContain('tutor.lesson.audit.independent@');
+}, 1500);
+
+it('never resumes publication or preview from an older whole-draft audit, even mid-chain', async () => {
+  const { hasCurrentLessonAudits, hasPublishableReview } = await import('./index');
+  const input = prepareLesson(
+    await loadRoleConfig('backend'),
+    [],
+    'backend.cache.invalidation',
+    null,
+  )!;
+  const model = createModelAdapter(new FakeLLM(), 'fake').generateStructured;
+  const ctx = { evalRunId: 'unit', recordCall: vi.fn() };
+  const result = await runLesson(input, ctx, undefined, model);
+  const old = {
+    ...result.audit,
+    call: { ...result.audit.call, promptRef: 'tutor.lesson.audit.public-bank@0-1#legacy' },
+  };
+  const stale = {
+    ...result,
+    audit: old,
+    revisions: [{ draft: result.initial, audit: result.audit }],
+  };
+  expect(hasCurrentLessonAudits(result)).toBe(true);
+  expect(hasCurrentLessonAudits(stale)).toBe(false);
+  expect(hasPublishableReview(stale)).toBe(false);
+  ctx.recordCall.mockClear();
+  const resumed = await runLesson(input, ctx, undefined, model, stale);
+  expect(resumed.audit.call.invocationId).not.toBe(result.audit.call.invocationId);
+  expect(resumed.revisions).toHaveLength(0);
+  expect(ctx.recordCall.mock.calls.map(([row]) => row.purpose)).toContain('lesson.audit');
+  expect(hasCurrentLessonAudits(resumed)).toBe(true);
+});

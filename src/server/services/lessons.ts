@@ -1,6 +1,6 @@
 import { readInterview } from '../db/repositories/interviews';
 import { createHash } from 'node:crypto';
-import { and, desc, eq, isNotNull } from 'drizzle-orm';
+import { and, desc, eq, isNotNull, inArray, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { lessonSchema, lessonSourceSchema, type LessonSource } from '../../lib/lesson';
 import { getEnv } from '../env';
@@ -21,6 +21,7 @@ import {
   judgmentPrompt,
   transferPrompt,
 } from '../agents/tutor/judgment';
+import { independentPrompt } from '../agents/tutor/independent';
 import { sourceSelectionPrompt } from '../agents/tutor/select-sources';
 import { lessonPatchPrompt } from '../agents/tutor/local-revision';
 import { widgetReviewPrompt } from '../agents/tutor/widget-review';
@@ -44,7 +45,7 @@ import {
 } from './project-role';
 import { retryFailedJob } from '../db/repositories/jobs';
 import { readProject } from '../db/repositories/projects';
-import { learningTasks, lessons } from '../db/schema';
+import { learningTasks, lessons, jobs, users } from '../db/schema';
 import { AppError } from '../errors';
 import type { LessonSequence, RouteNeighbor } from '../agents/tutor';
 import { prepareLesson } from '../pipelines/lesson';
@@ -54,8 +55,10 @@ import { routeRefreshStatus } from './project-refresh';
 import { reviewDetail } from './review-detail';
 
 import { materialHintSchema, type MaterialHint } from '../../lib/personal-materials';
+import { availablePublicLesson } from './public-lessons';
 import { materialCandidates } from './personal-materials';
 
+export const lessonPrepJobType = 'lesson.prepare';
 export const lessonJobType = 'lesson.generate';
 const payload = z.strictObject({
   projectId: z.uuid(),
@@ -76,7 +79,12 @@ export const lessonBriefSchema = z.strictObject({
   }),
 });
 
+const documentBinding = z.strictObject({
+  resumeId: z.uuid().nullable(),
+  jdId: z.uuid().nullable(),
+});
 const sequencedPayload = payload.extend({
+  documents: documentBinding.optional(),
   staged: z.literal(true).optional(),
   brief: lessonBriefSchema.optional(),
   warmup: z
@@ -205,6 +213,7 @@ export async function resolveLesson(
   pinnedMaterials: MaterialHint[] | 'lookup' = 'lookup',
   pinnedSources?: PublicLessonSources,
   pinnedVersion?: string,
+  pinnedDocuments?: z.infer<typeof documentBinding>,
 ) {
   const origin =
     source.kind === 'finding'
@@ -378,6 +387,12 @@ export async function resolveLesson(
     return inputVersion < 4 ? { ...params, reasoningEffort: 'high' as const } : params;
   };
   // V1 jobs predate route targets. Recompute their enqueue-time signature to authenticate the original inputs.
+  // Explicit lessons may finish on their original archived route. Preparations
+  // additionally compare these pointers with the live project before publishing.
+  const documents = pinnedDocuments ?? {
+    resumeId: project.currentResumeId,
+    jdId: project.currentJdId,
+  };
   const basis = digest([
     ...identifiers,
     ...(publicCandidates
@@ -389,6 +404,7 @@ export async function resolveLesson(
       : []),
     ...(input.materials.personalGoal ? [personalLessonVersion] : []),
     ...(input.materials.teachingBasis ? [publicLessonVersion] : []),
+    ...(inputVersion >= 4 && source.kind === 'skill' ? [documents.resumeId, documents.jdId] : []),
     ...(inputVersion === 1
       ? ['5']
       : [
@@ -399,6 +415,9 @@ export async function resolveLesson(
                 authorParams('lesson.plan'),
                 ...(inputVersion >= 4
                   ? [
+                      ...(getEnv().LESSON_INDEPENDENT_CHECK === 'true'
+                        ? [independentPrompt.id, independentPrompt.version]
+                        : []),
                       choiceSolutionPrompt.version,
                       generationParams('lesson.solve_choice', 'json_object'),
                       choiceCheckPrompt.version,
@@ -446,6 +465,7 @@ export async function resolveLesson(
   ]);
   return {
     input,
+    documents,
     basis,
     sourceHash,
     candidates,
@@ -461,7 +481,13 @@ export async function resolveLesson(
   };
 }
 
-export async function requestLesson(ctx: ServiceContext, projectId: string, source: LessonSource) {
+export async function requestLesson(
+  ctx: ServiceContext,
+  projectId: string,
+  source: LessonSource,
+  mode: 'open' | 'prepare' | 'public' = 'open',
+) {
+  if (mode !== 'open' && source.kind !== 'skill') throw new AppError('validation');
   source = lessonSourceSchema.parse(source);
   if (source.kind === 'skill') {
     const project = await readProject(ctx, projectId);
@@ -475,8 +501,50 @@ export async function requestLesson(ctx: ServiceContext, projectId: string, sour
     throw new AppError('not_found');
   if (source.kind === 'skill' && (await routeRefreshStatus(ctx, projectId)))
     throw new AppError('conflict');
+  if (mode === 'public' && source.kind === 'skill') {
+    const approved = await availablePublicLesson(ctx, projectId, source.skillId);
+    if (!approved) throw new AppError('conflict');
+    const { edition, roleVersion } = approved;
+    const basis = createHash('sha256')
+      .update(JSON.stringify([projectId, source, roleVersion, edition.digest]))
+      .digest('hex');
+    return ctx.db.transaction(async (db) => {
+      // Only a reviewed, immutable pack may take this path. Never silently switch
+      // a public click to a paid generation, or a personal click to this path.
+      const child = { ...ctx, db };
+      const id = await enqueueJob(child, {
+        type: lessonJobType,
+        idempotencyKey: basis,
+        payload: { projectId, source, roleVersion, basis },
+      });
+      if (await readLesson(child, projectId, id)) return id;
+      await db.insert(lessons).values({
+        id,
+        ownerId: ctx.ownerId,
+        projectId,
+        skillId: source.skillId,
+        roleConfigVersion: roleVersion,
+        source,
+        content: { ...edition.content, skillId: source.skillId },
+        retrieval: edition.retrieval,
+        model: edition.model,
+        promptRef: edition.promptRef,
+        idempotencyKey: basis,
+      });
+      await db
+        .update(jobs)
+        .set({
+          status: 'succeeded',
+          step: 'saved',
+          state: { lessonId: id, publicEdition: edition.digest, auditRef: edition.auditRef },
+        })
+        .where(and(eq(jobs.id, id), eq(jobs.ownerId, ctx.ownerId)));
+      return id;
+    });
+  }
   const {
     basis,
+    documents,
     sourceHash,
     previousLessonId,
     candidates,
@@ -485,30 +553,127 @@ export async function requestLesson(ctx: ServiceContext, projectId: string, sour
     brief,
     warmup,
   } = await resolveLesson(ctx, projectId, source);
-  const id = await enqueueJob(ctx, {
-    type: lessonJobType,
-    idempotencyKey: basis,
-    payload: {
-      projectId,
-      source,
-      roleVersion,
-      basis,
-      ...(publicCandidates ? { version: 5, publicCandidates } : { version: 4 }),
-      sourceHash,
-      // A standalone opening needs an exact, already published teaching source.
-      // Without one, write the whole example together so its assumptions stay in scope.
-      ...(brief && { staged: true }),
-      previousLessonId,
-      ...(brief && { brief }),
-      ...(warmup && { warmup }),
-      ...(candidates.length && { materialCandidates: candidates }),
-    },
-    maxAttempts: 2,
+  return ctx.db.transaction(async (db) => {
+    const child = { ...ctx, db };
+    // Serialize enqueue and promotion only, never hold a lock during model work.
+    await db.select({ id: users.id }).from(users).where(eq(users.id, ctx.ownerId)).for('update');
+    const [same] = await db
+      .select({ id: jobs.id, type: jobs.type, status: jobs.status })
+      .from(jobs)
+      .where(
+        and(
+          eq(jobs.ownerId, ctx.ownerId),
+          inArray(jobs.type, [lessonJobType, lessonPrepJobType]),
+          eq(jobs.idempotencyKey, ctx.ownerId + '/' + basis),
+        ),
+      )
+      .for('update');
+    if (same && same.status !== 'failed' && same.status !== 'cancelled') {
+      if (mode === 'open' && same.type === lessonPrepJobType && same.status === 'queued') {
+        await db
+          .update(jobs)
+          .set({ type: lessonJobType })
+          .where(and(eq(jobs.ownerId, ctx.ownerId), eq(jobs.id, same.id)));
+      }
+      return same.id;
+    }
+    const type = mode === 'prepare' ? lessonPrepJobType : lessonJobType;
+    if (mode === 'prepare') {
+      const [active] = await db
+        .select({ id: jobs.id })
+        .from(jobs)
+        .where(
+          and(
+            eq(jobs.ownerId, ctx.ownerId),
+            eq(jobs.type, lessonPrepJobType),
+            inArray(jobs.status, ['queued', 'running']),
+          ),
+        )
+        .limit(1);
+      if (active) throw new AppError('conflict');
+    }
+    if (same) {
+      await db
+        .update(jobs)
+        .set({ type })
+        .where(and(eq(jobs.ownerId, ctx.ownerId), eq(jobs.id, same.id)));
+      await retryFailedJob(child, type, same.id);
+      return same.id;
+    }
+    return enqueueJob(child, {
+      type,
+      idempotencyKey: basis,
+      payload: {
+        projectId,
+        source,
+        roleVersion,
+        basis,
+        ...(publicCandidates ? { version: 5, publicCandidates } : { version: 4 }),
+        sourceHash,
+        ...(source.kind === 'skill' && { documents }),
+        // A standalone opening needs an exact, already published teaching source.
+        // Without one, write the whole example together so its assumptions stay in scope.
+        ...(brief && { staged: true }),
+        previousLessonId,
+        ...(brief && { brief }),
+        ...(warmup && { warmup }),
+        ...(candidates.length && { materialCandidates: candidates }),
+      },
+      maxAttempts: 2,
+    });
   });
-  await retryFailedJob(ctx, lessonJobType, id);
-  return id;
 }
 
+export async function lessonPreparation(ctx: ServiceContext, projectId: string, skillId: string) {
+  const [job] = await ctx.db
+    .select({ id: jobs.id })
+    .from(jobs)
+    .where(
+      and(
+        eq(jobs.ownerId, ctx.ownerId),
+        eq(jobs.type, lessonPrepJobType),
+        sql`${jobs.payload}->>'projectId' = ${projectId}`,
+        sql`${jobs.payload}->'source'->>'skillId' = ${skillId}`,
+        inArray(jobs.status, ['queued', 'running']),
+      ),
+    )
+    .limit(1);
+  return job?.id;
+}
+export async function preparationStatus(ctx: ServiceContext, projectId: string, id: string) {
+  const [job] = await ctx.db
+    .select({ status: jobs.status, type: jobs.type })
+    .from(jobs)
+    .where(
+      and(
+        eq(jobs.id, id),
+        eq(jobs.ownerId, ctx.ownerId),
+        inArray(jobs.type, [lessonPrepJobType, lessonJobType]),
+        sql`${jobs.payload}->>'projectId' = ${projectId}`,
+      ),
+    );
+  if (!job) throw new AppError('not_found');
+  return {
+    status: job.status,
+    cancellable: job.type === lessonPrepJobType && ['queued', 'running'].includes(job.status),
+  };
+}
+export async function cancelLessonPreparation(ctx: ServiceContext, projectId: string, id: string) {
+  const [cancelled] = await ctx.db
+    .update(jobs)
+    .set({ status: 'cancelled', lockedBy: null, heartbeatAt: null, claimToken: null })
+    .where(
+      and(
+        eq(jobs.id, id),
+        eq(jobs.ownerId, ctx.ownerId),
+        eq(jobs.type, lessonPrepJobType),
+        sql`${jobs.payload}->>'projectId' = ${projectId}`,
+        inArray(jobs.status, ['queued', 'running']),
+      ),
+    )
+    .returning({ id: jobs.id });
+  return !!cancelled;
+}
 export async function readLesson(ctx: ServiceContext, projectId: string, id: string) {
   if (!(await readProject(ctx, projectId))) return null;
   const [row] = await ctx.db

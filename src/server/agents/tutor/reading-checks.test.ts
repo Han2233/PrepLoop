@@ -100,7 +100,7 @@ it('sends a draft back for revision when the reviewer endorses a wrong item or l
   };
   const answer = {
     reading: { ...reading, comparison: { ...reading.comparison!, field: 'step-2.body' } },
-    delivery: { condition: null, spoken: null },
+    delivery: { condition: null, spoken: [[], []] },
     timeCheck: null,
     checks: [],
     edits: [],
@@ -144,7 +144,7 @@ it.each([
   };
   const answer = {
     reading: { opening: [], comparison: null },
-    delivery: { condition: null, spoken: null },
+    delivery: { condition: null, spoken: [[], []] },
     timeCheck: null,
     checks: [a, b].map((criterion) => ({
       criterion,
@@ -199,6 +199,8 @@ it('distinguishes conditional statements from a claim about an extra member of a
     );
   for (const line of [
     '只靠本地标记，打开后不会新增条目。',
+    '别只看总数，还要核对原始记录。',
+    '别只看总数，单独计算后金额只剩12。',
     '仅凭一次观察，无法证明用户会再次购买。',
     '比较两套流程，重试时不应再新增一条报名。',
     '只要人数不少于两人，活动就能开展。',
@@ -207,6 +209,8 @@ it('distinguishes conditional statements from a claim about an extra member of a
   }
   for (const line of [
     '丙只在第二份名单中出现。',
+    '更改后只剩丙。',
+    '别只看总数，第二份独有丙。',
     '相比上一批多出丙。',
     '仅第二版保留丙。',
     '未新增甲，但新增了丙。',
@@ -215,4 +219,57 @@ it('distinguishes conditional statements from a claim about an extra member of a
   ]) {
     expect(compare(line, '丙'), line).toHaveLength(1);
   }
+});
+
+it('keeps both instructions but requests one correction when all missing terms are in the quoted sentence', async () => {
+  const quote = opening.split('。')[0] + '。';
+  const draft = {
+    title: '船期核验',
+    objectives: ['说明到港时间'],
+    practice: [],
+    steps: [
+      { title: '确认时间', narration: opening, body: '先查船期。', sourceNumbers: [] },
+      { title: '估计余量', narration: '再查时间。', body: '核对计划。', sourceNumbers: [] },
+    ],
+  };
+  const old = {
+    delivery: {
+      condition: null,
+      spoken: [
+        [
+          { term: 'ETA', gloss: null },
+          { term: 'slack', gloss: null },
+        ],
+        [],
+      ],
+    },
+    checks: [],
+    reading: { ...reading, comparison: null },
+    edits: [
+      {
+        field: 'step-1.narration',
+        severity: 'clarity',
+        quote,
+        instruction: '解释两个时间量的区别。',
+        verify: '能在图上指出两个时刻。',
+      },
+    ],
+    timeCheck: null,
+  };
+  const fake = new FakeLLM({ 'lesson.audit': [{ content: JSON.stringify(old) }] });
+  const r = await auditLesson(
+    { role: '核验', skill: '估算', criteria: [], feedback: null, passages: [], requirements: [] },
+    draft,
+    { evalRunId: 'unit', recordCall: () => {} },
+    undefined,
+    createModelAdapter(fake, 'fake').generateStructured,
+  );
+  expect(r.output.edits).toHaveLength(1);
+  expect(r.output.edits[0]).toMatchObject({
+    severity: 'clarity',
+    quote,
+    verify: old.edits[0]!.verify,
+  });
+  expect(r.output.edits[0]!.instruction).toContain('ETA、slack');
+  expect(r.output.edits[0]!.instruction).toContain(old.edits[0]!.instruction);
 });

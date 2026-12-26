@@ -79,3 +79,21 @@ it('offers an intent for a returning candidate without a second start form', () 
   expect(html).toContain('复练薄弱点');
   expect(html.match(/<form /g)).toHaveLength(2);
 });
+
+it('only offers paid advance checks as an unchecked per-session choice', () => {
+  const setup = (allowAdvanceReview?: boolean) =>
+    renderToStaticMarkup(
+      <InterviewSettingsForm
+        initial={initial}
+        action={async () => ({})}
+        start={{ label: '开始面试', action: async () => {} }}
+        sessionAreas={[{ areaId: 'practice1', title: '判断依据', count: 3 }]}
+        allowAdvanceReview={allowAdvanceReview}
+      />,
+    );
+  expect(setup()).not.toContain('name="advanceReview"');
+  const offered = setup(true);
+  expect(offered).toContain('name="advanceReview"');
+  expect(offered).not.toMatch(/<input[^>]*checked/);
+  expect(offered).toContain('中途退出也可能计费');
+});

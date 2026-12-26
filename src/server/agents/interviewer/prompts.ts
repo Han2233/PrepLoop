@@ -57,9 +57,10 @@ const sessionRules = [
 
 export const sessionQuestionPrompt: ModelPrompt = {
   id: 'interview.question.session',
-  version: '14',
+  version: '15',
   template: [
     ...interviewInstructions,
+    '若输出格式有 spokenTargets 且纯口头的一问本身明确要求多个并列结果，例如同一比较的不同方面，逐项填 criterionId 与 questionQuote，引用问题里实际问到的连续原文。只选本题 criteria 或 otherCriteria 的不同判断，包含主焦点。普通单一问题、有 material、开放交流或不确定时省略该字段，绝不为了填它多问一件事。targetCriterionIds 仍只给主焦点。',
     '优先问 criteria 的一个判断。若已问过、前提不成立或本轮自然承接的问题实际考查其他判断，才从同题 otherCriteria 中选一个适用项。写完后对照题面和可见材料，只把实际问到的一项 criterionId 放入 targetCriterionIds，禁止用相邻要求代替。若提供的要点均与必要的开放交流无关，可填 openQuestion=true 和空数组。未提供要点时只把 targetCriterionIds 填空数组。留意前文，避免重复。',
     sessionRules,
     'depth.format 是本题必须遵循的提问形式，优先于开场、angle 和 approach。foundation 直接问一个概念、机制、方法或边界，照着 routeExercise 的核心问法就好，禁止改成工作事故或先做什么。experience 从简历或本人刚说的一个细节问他当时的选择或验证，材料无关时让他自己选一段经历，允许没有做过。scenario 优先沿用已经说清的项目，明确假设只变一个条件。task 要保留题面对象、输入和约束，请他当场写出、算出或推演一个具体结果，不能降成只讲思路，不能声称能执行代码。只在岗位要求时考编程。除非 depth.allowHandoff 为 true，不问交班、轮值交接或转交记录。',

@@ -15,13 +15,25 @@ describe('parseEnv', () => {
   it('applies defaults for optional variables', () => {
     const env = parseEnv({});
     expect(env.NODE_ENV).toBe('development');
+    expect(env.LESSON_INDEPENDENT_CHECK).toBe('false');
+    expect(env.REVIEW_ADVANCE_ENABLED).toBe('false');
+    expect(env.PUBLIC_LESSON_DIGESTS).toBe('');
     expect(env.AI_PROVIDER).toBe('fake');
     expect(env.DEEPSEEK_BASE_URL).toBe('https://api.deepseek.com');
     expect(env.DEEPSEEK_MODEL).toBe('deepseek-flash');
     expect(env.DEEPSEEK_REVIEW_MAX_TOKENS).toBe(16384);
+    expect(env.DEEPSEEK_MATERIAL_MAX_TOKENS).toBe(2048);
     expect(env.STORAGE_DIR).toBe('./.data/storage');
     expect(env.MEDIA_MAX_UPLOAD_BYTES).toBe(134217728);
     expect(env.DATABASE_URL).toBeUndefined();
+  });
+
+  it('rejects invalid review material budgets', () => {
+    for (const limit of ['0', '2.5', 'unbounded']) {
+      expect(() => parseEnv({ DEEPSEEK_MATERIAL_MAX_TOKENS: limit })).toThrow(
+        /DEEPSEEK_MATERIAL_MAX_TOKENS/,
+      );
+    }
   });
 
   it('accepts a positive integer media limit and rejects invalid limits', () => {

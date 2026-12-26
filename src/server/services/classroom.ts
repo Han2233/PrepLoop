@@ -1,4 +1,4 @@
-import { and, desc, eq, isNull, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import {
   classroomCitationNumbers,
   chatQuestion,
@@ -30,7 +30,7 @@ import { AppError } from '../errors';
 import type { ServiceContext } from './context';
 import { requireAccountModelAccess } from './deepseek-keys';
 import { lessonStepIds } from './lesson-progress';
-import { lessonJobType, readLesson } from './lessons';
+import { lessonJobType, lessonPrepJobType, readLesson } from './lessons';
 
 async function requireCourse(ctx: ServiceContext, target: CourseTarget) {
   const course = await readLesson(ctx, target.projectId, target.lessonId);
@@ -225,7 +225,7 @@ export async function lessonGenerationList(ctx: ServiceContext, projectId?: stri
     .where(
       and(
         eq(jobs.ownerId, ctx.ownerId),
-        eq(jobs.type, lessonJobType),
+        inArray(jobs.type, [lessonJobType, lessonPrepJobType]),
         isNull(projects.archivedAt),
         projectId ? eq(projects.id, projectId) : undefined,
       ),

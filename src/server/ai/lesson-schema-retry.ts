@@ -3,6 +3,9 @@ import { preparePrompt, prepareStructuredPrompt, type ModelPrompt } from './prom
 
 // Only these application-authored refinement messages may be sent verbatim.
 const lessonRules = new Set([
+  'Quote the spoken explanation heard at first use.',
+  'Check each narration once in order.',
+  'List each term once at its first spoken step.',
   'An incomplete review must identify at least one blocking correction.',
   'Specify whether there are further unresolved findings.',
   'Address each prior issue in order with current evidence or a blocking edit.',
@@ -105,11 +108,15 @@ export function prepareLessonSchemaRetry(
     }
     return path + ' — ' + reason(issue);
   });
+  const spokenRetry = purpose === 'lesson.audit' && lessonIssueLocations(issues).includes('spoken');
   const prepared = preparePrompt({
     id: prompt.id + '.schema-retry',
-    version: prompt.version + '.1',
+    version: prompt.version + (spokenRetry ? '.2' : '.1'),
     template:
       originalSystem +
+      (spokenRetry
+        ? '\n本次重审仅对 delivery.spoken 的 gloss 增加一种精确引用方式。若一句完整口播已清楚解释术语，可用 @step-1.narration/2 这样的实际口播原句编号代替逐字摘录。只能引用首次使用之前、同句或紧接的同一步下一句，不能把只出现该词的句子当作解释。没有解释仍填 null，并按原要求给出修改意见。每步都须有一个数组，仅在首次使用的步骤列出该词。'
+        : '') +
       (purpose === 'lesson.audit' || purpose === 'lesson.audit_opening'
         ? '\n\n上次审课结果未通过结构校验。参考最后一条消息的字段位置和约束，重新核对原稿，按审课 schema 返回完整 JSON 对象。'
         : purpose === 'lesson.opening' || prompt.id.includes('.continuation')
@@ -117,6 +124,50 @@ export function prepareLessonSchemaRetry(
           : '\n\n上次课程稿未通过结构校验。参考最后一条消息中的字段位置和约束，保留原任务场景和约束，按原材料与完整 schema 重新生成完整 JSON 对象。只返回完整课程。'),
   });
   return { ...prepared, diagnostics: [...new Set(lines)].join('\n') };
+}
+
+export const lessonIssueLocation = z.enum([
+  'spoken',
+  'condition',
+  'reading',
+  'checks',
+  'timeCheck',
+  'rechecks',
+  'edits',
+  'reviews',
+  'moreIssues',
+  'diagram',
+  'steps',
+  'workedExample',
+  'boundaries',
+  'other',
+]);
+export type LessonIssueLocation = z.infer<typeof lessonIssueLocation>;
+
+// Only application-owned identifiers reach diagnostics. A model can put
+// arbitrary personal information into a property name or a custom message.
+export function lessonIssueLocations(issues: readonly z.core.$ZodIssue[]) {
+  const names = new Set<LessonIssueLocation>();
+  for (const issue of issues) {
+    if (issue.code === 'custom' && lessonRules.has(issue.message)) {
+      if (/spoken|narration once/u.test(issue.message)) {
+        names.add('spoken');
+        continue;
+      }
+      if (issue.path[0] === 'delivery') {
+        names.add('condition');
+        continue;
+      }
+    }
+    const field = issue.path.includes('diagram')
+      ? 'diagram'
+      : issue.path[0] === 'delivery'
+        ? issue.path[1]
+        : issue.path[0];
+    const safe = lessonIssueLocation.safeParse(field);
+    names.add(safe.success ? safe.data : 'other');
+  }
+  return [...names];
 }
 
 export function lessonIssueCategory(issues: readonly z.core.$ZodIssue[]) {
@@ -146,6 +197,53 @@ function auditTarget(json: unknown, issue: z.core.$ZodIssue) {
   const path = issue.path;
   const index = path.at(-2);
   if (typeof index !== 'number' || !Number.isSafeInteger(index) || index < 0) return;
+  if (
+    path.length === 5 &&
+    path[0] === 'delivery' &&
+    path[1] === 'spoken' &&
+    typeof path[2] === 'number' &&
+    Number.isSafeInteger(path[2]) &&
+    path[2] >= 0 &&
+    path[2] < 6 &&
+    index === 0 &&
+    path[4] === 'gloss' &&
+    issue.code === 'custom' &&
+    issue.message === 'Quote the spoken explanation heard at first use.' &&
+    record(json.delivery)
+  ) {
+    const step = path[2];
+    const delivery = json.delivery;
+    const spoken = delivery.spoken;
+    if (!Array.isArray(spoken)) return;
+    const rows: unknown = spoken[step];
+    if (!Array.isArray(rows) || rows.length !== 1) return;
+    const row: unknown = rows[0];
+    if (!record(row) || typeof row.term !== 'string' || typeof row.gloss !== 'string') return;
+    const position = z
+      .object({ start: z.int().min(0).max(999), length: z.int().positive().max(50) })
+      .safeParse(issue.params);
+    if (!position.success) return;
+    const { start, length } = position.data;
+    return {
+      term: row.term.trim(),
+      hint:
+        '$.delivery.spoken[' +
+        step +
+        '][0].gloss — 依次拼接 step-' +
+        (step + 1) +
+        '.narration 的口播原句，找到第 ' +
+        (start + 1) +
+        ' 至 ' +
+        (start + length) +
+        ' 字的术语。term 必须逐字返回这个术语。value 只填首次提及前、同句或紧接下一句已经说清含义的连续原文。没有解释、无法定位或有歧义均填 null，不能引用正文、后续步骤或编写新解释。',
+      type: z.string().trim().min(1).max(220).nullable(),
+      example: '对应的口播解释。',
+      apply: (gloss: string) => ({
+        ...json,
+        delivery: { ...delivery, spoken: spoken.with(step, [{ ...row, gloss }]) },
+      }),
+    };
+  }
   if (
     path.length === 4 &&
     path[0] === 'reading' &&
@@ -220,12 +318,16 @@ export function prepareAuditFieldRetry(
     const probe = schema.safeParse(target.apply(target.example));
     if (!probe.success) return { additionalIssues: probe.error.issues };
   }
-  const envelope = z.strictObject({ value: target.type });
-  const example = { value: target.example };
+  const envelope = target.term
+    ? z.strictObject({ term: z.string().trim().min(1).max(50), value: target.type })
+    : z.strictObject({ value: target.type });
+  const example = target.term
+    ? { term: '术语原文', value: target.example }
+    : { value: target.example };
   const prepared = prepareStructuredPrompt(
     {
       id: prompt.id + '.field-retry',
-      version: prompt.version + '.1',
+      version: prompt.version + (issues[0]!.path[0] === 'delivery' ? '.2' : '.1'),
       template:
         prompt.template +
         '\n\n本次仅补交最后一条消息指定的一项。保留原审课标准，依据原稿独立核验。只返回含 value 的 JSON 对象，禁止输出整份审核表、字段路径或其他内容。',
@@ -239,6 +341,11 @@ export function prepareAuditFieldRetry(
     exampleJson: JSON.stringify(example),
     restore: (reply: unknown) => {
       const result = envelope.safeParse(reply);
+      if (
+        target.term &&
+        (!result.success || !('term' in result.data) || result.data.term !== target.term)
+      )
+        return;
       return result.success && result.data.value !== null
         ? target.apply(result.data.value)
         : undefined;

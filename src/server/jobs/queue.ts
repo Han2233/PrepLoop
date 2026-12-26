@@ -73,7 +73,18 @@ export async function queuePosition(
   };
 }
 
-export async function claimNextJob(db: AppDatabase, workerId: string, types: readonly string[]) {
+export interface IdlePolicy {
+  deferTo: readonly string[];
+  maxRunning: number;
+  preferMaterial?: boolean;
+}
+
+export async function claimNextJob(
+  db: AppDatabase,
+  workerId: string,
+  types: readonly string[],
+  policy?: IdlePolicy,
+) {
   if (!types.length) return null;
   for (;;) {
     const result = await db.transaction(async (tx) => {
@@ -95,7 +106,13 @@ export async function claimNextJob(db: AppDatabase, workerId: string, types: rea
             ),
           ),
         )
-        .orderBy(asc(jobs.runAfter), asc(jobs.id))
+        .orderBy(
+          ...(policy?.preferMaterial
+            ? [sql`case when ${jobs.payload}->>'material' = 'true' then 0 else 1 end`]
+            : []),
+          asc(jobs.runAfter),
+          asc(jobs.id),
+        )
         .limit(1)
         .for('update', { skipLocked: true });
       if (!candidate) return null;
@@ -106,6 +123,36 @@ export async function claimNextJob(db: AppDatabase, workerId: string, types: rea
           .set({ ...released, status: 'failed', lastError: 'lease_expired' })
           .where(ownedRow);
         return 'exhausted' as const;
+      }
+      if (policy) {
+        // Hold this short scheduling lock only while admitting speculative work. The
+        // foreground lanes never acquire it, even when more than one worker runs.
+        await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${'idle:' + types.join(',')}))`);
+        const [priority] = await tx
+          .select({ id: jobs.id })
+          .from(jobs)
+          .where(
+            and(
+              inArray(jobs.type, [...policy.deferTo]),
+              or(
+                and(eq(jobs.status, 'queued'), lte(jobs.runAfter, now)),
+                and(eq(jobs.status, 'running'), gt(jobs.heartbeatAt, expiredBefore)),
+              ),
+            ),
+          )
+          .limit(1);
+        if (priority) return null;
+        const [running] = await tx
+          .select({ active: count() })
+          .from(jobs)
+          .where(
+            and(
+              inArray(jobs.type, [...types]),
+              eq(jobs.status, 'running'),
+              gt(jobs.heartbeatAt, expiredBefore),
+            ),
+          );
+        if ((running?.active ?? 0) >= policy.maxRunning) return null;
       }
       const claimToken = randomUUID();
       const [job] = await tx

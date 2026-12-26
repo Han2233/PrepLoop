@@ -3,6 +3,10 @@ import { z } from 'zod';
 import { productReviewPromptRefs, scopedReviewPromptRefs } from '../../agents/reviewer';
 import {
   draftSchema,
+  mappedBoundarySchema,
+  mappedDraftSchema,
+  mappedVerificationSchema,
+  spokenVerificationSchema,
   evidenceVerificationSchema,
   materialBoundarySchema,
   materialCitations,
@@ -12,6 +16,7 @@ import {
 } from '../../agents/reviewer/schema';
 import { generationParams } from '../../ai/config';
 import type { ReviewContext } from './context';
+import { matchRequirements, needsDiscovery, usesRequirements } from './requirements';
 
 const tokens = z.int().nonnegative().nullable();
 const call = z.strictObject({
@@ -31,10 +36,13 @@ const call = z.strictObject({
   attempt: z.int().positive(),
 });
 const stages = z.strictObject({
-  boundary: call.extend({ output: materialBoundarySchema }),
-  draft: call.extend({ output: draftSchema }),
+  boundary: call.extend({ output: z.union([mappedBoundarySchema, materialBoundarySchema]) }),
+  draft: call.extend({ output: z.union([mappedDraftSchema, draftSchema]) }),
+  discovery: call.extend({ output: mappedDraftSchema }),
   verification: call.extend({
     output: z.union([
+      mappedVerificationSchema,
+      spokenVerificationSchema,
       evidenceVerificationSchema,
       verificationSchema,
       scopedVerificationSchema,
@@ -58,12 +66,17 @@ export interface ReviewProgress {
 }
 
 // Persist only validated calls. Keep the inputs, including the private documents, out of job state.
-function restore(context: ReviewContext, progress: ReviewProgress): Snapshot {
+export function reviewSignature(
+  context: ReviewContext,
+  progress: Pick<ReviewProgress, 'ownerId' | 'reviewId' | 'provider' | 'model'>,
+  discovery = true,
+) {
   const { ownerId, reviewId, provider, model } = progress;
-  const signature = createHash('sha256')
+  return createHash('sha256')
     .update(
       JSON.stringify([
-        'review-stages-v1',
+        'review-stages-v2',
+        discovery,
         ownerId,
         reviewId,
         provider,
@@ -76,24 +89,53 @@ function restore(context: ReviewContext, progress: ReviewProgress): Snapshot {
         ...(context.materials.reviewScopeMode === 'match_question' ? [scopedReviewPromptRefs] : []),
         generationParams('review.generate', 'json_object'),
         generationParams('review.verify', 'json_object'),
-        generationParams('review.verify', 'json_object', 'review.material_boundary'),
+        generationParams(
+          'review.verify',
+          'json_object',
+          usesRequirements(context.materials.reviewScopeMode)
+            ? 'review.requirements'
+            : 'review.material_boundary',
+        ),
         generationParams('review.verify', 'json_object', 'review.locate_material'),
       ]),
     )
     .digest('hex');
+}
+
+export function restore(
+  context: ReviewContext,
+  progress: ReviewProgress,
+  discovery = true,
+): Snapshot {
+  const signature = reviewSignature(context, progress, discovery);
   const saved = snapshot.safeParse(progress.previous).data;
   const material = !!context.qa.questionMaterial;
-  if (saved?.signature !== signature || material !== !!saved.boundary) return { signature };
+  const mapped = usesRequirements(context.materials.reviewScopeMode);
+  if (saved?.signature !== signature || (material || mapped) !== !!saved.boundary)
+    return { signature };
+  const boundary = saved.boundary?.output;
+  if (mapped !== !!(boundary && 'requirements' in boundary)) return { signature };
+  const shouldDiscover =
+    discovery &&
+    !!boundary &&
+    'requirements' in boundary &&
+    needsDiscovery(context, matchRequirements(context, boundary));
   const { draft, verification } = saved;
+  if (draft && !(mapped ? mappedDraftSchema : draftSchema).safeParse(draft.output).success)
+    return { signature };
   const prefix = {
     signature,
     ...(saved.boundary && { boundary: saved.boundary }),
     ...(draft && { draft }),
+    ...(shouldDiscover && saved.discovery && { discovery: saved.discovery }),
   };
-  if (!draft || !verification) return prefix;
+  if (!draft || !verification || shouldDiscover !== !!saved.discovery) return prefix;
   // Recheck the verifier contract on resume, including coverage of every draft ID.
-  const schema =
-    context.materials.reviewScopeMode === 'match_question'
+  const schema = mapped
+    ? material
+      ? mappedVerificationSchema
+      : spokenVerificationSchema
+    : context.materials.reviewScopeMode === 'match_question'
       ? material
         ? scopedEvidenceVerificationSchema
         : scopedVerificationSchema
@@ -101,18 +143,21 @@ function restore(context: ReviewContext, progress: ReviewProgress): Snapshot {
         ? evidenceVerificationSchema
         : verificationSchema;
   const decisions = verification.output.decisions;
+  const count = draft.output.findings.length + (saved.discovery?.output.findings.length ?? 0);
   const ids = new Set(decisions.map((d) => d.draftId));
   if (
     !schema.safeParse(verification.output).success ||
-    decisions.length !== draft.output.findings.length ||
-    !draft.output.findings.every((_, i) => ids.has(i + 1))
+    decisions.length !== count ||
+    ids.size !== count ||
+    decisions.some(({ draftId }) => draftId > count)
   )
     return prefix;
   return saved;
 }
 
-export function reviewStages(context: ReviewContext, progress?: ReviewProgress) {
-  let saved = progress && restore(context, progress);
+export function reviewStages(context: ReviewContext, progress?: ReviewProgress, discovery = true) {
+  let saved = progress && restore(context, progress, discovery);
+  let writes = Promise.resolve();
   return async <K extends keyof ReviewStages>(
     key: K,
     run: () => Promise<ReviewStages[K]>,
@@ -124,7 +169,11 @@ export function reviewStages(context: ReviewContext, progress?: ReviewProgress) 
     if (hit) return hit;
     const result = await run().finally(stop);
     saved = { ...saved, [key]: result };
-    await progress.save(snapshot.parse(saved));
+    // Draft and discovery can complete in either order. A late partial
+    // checkpoint must never overwrite its sibling or a verified result.
+    const value = snapshot.parse(saved);
+    writes = writes.then(() => progress.save(value));
+    await writes;
     return result;
   };
 }

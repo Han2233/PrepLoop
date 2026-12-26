@@ -22,11 +22,15 @@ const envSchema = z
       .default(128 * 1024 * 1024),
 
     // LLM: DeepSeek only (ADR-0003). "fake" = deterministic offline adapter for dev & tests.
+    REVIEW_ADVANCE_ENABLED: z.enum(['true', 'false']).default('false'),
+    LESSON_INDEPENDENT_CHECK: z.enum(['true', 'false']).default('false'),
+    PUBLIC_LESSON_DIGESTS: z.string().default(''),
     AI_PROVIDER: z.enum(['fake', 'deepseek']).default('fake'),
     DEEPSEEK_API_KEY: z.string().optional(),
     DEEPSEEK_BASE_URL: z.url().default('https://api.deepseek.com'),
     DEEPSEEK_MODEL: z.string().min(1).default('deepseek-flash'),
     DEEPSEEK_REVIEW_MAX_TOKENS: z.coerce.number().int().positive().default(16384),
+    DEEPSEEK_MATERIAL_MAX_TOKENS: z.coerce.number().int().positive().default(2048),
 
     // The speech setting selects ASR; production TTS is still pending.
     DASHSCOPE_WORKSPACE_ID: z

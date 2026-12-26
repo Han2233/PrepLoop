@@ -1,8 +1,10 @@
 import { z } from 'zod';
+import { lessonIssueLocation } from '../../ai/lesson-schema-retry';
 import { targetLines } from '../../agents/tutor/audit-links';
 import type { lessonProgressSchema, planCheckpointSchema } from './index';
 
 export const counters = z.object({
+  schemaAt: z.partialRecord(lessonIssueLocation, z.int().nonnegative()).default({}),
   resumes: z.number().int().nonnegative().default(0),
   malformed: z.number().int().nonnegative().default(0),
   field: z.number().int().nonnegative().default(0),
@@ -69,6 +71,11 @@ export function lessonDiagnostics(
                       : 'unknown';
             return {
               source,
+              ...audit.assessments?.[i],
+              impact: e.impact,
+              locations: current.map(([id]) => id),
+              related: e.related,
+              previouslyPresent: before ? priorMatches.length > 0 : undefined,
               linked: e.related?.length ?? 0,
               field: e.field,
               severity: e.severity ?? 'unclassified',

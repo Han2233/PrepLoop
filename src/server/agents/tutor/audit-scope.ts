@@ -78,14 +78,39 @@ export function effectiveSeverity(
   edit: LessonAudit['edits'][number],
   hardCheck: boolean,
 ): 'critical' | 'clarity' | 'polish' {
-  if (hardCheck || !edit.severity || edit.severity === 'critical') return 'critical';
+  if (
+    hardCheck ||
+    !edit.severity ||
+    edit.severity === 'critical' ||
+    edit.impact === 'wrong' ||
+    edit.impact === 'uncertain'
+  )
+    return 'critical';
+  if (edit.impact === 'blocked') return 'clarity';
+  const instruction = edit.instruction.replace(
+    /(?:所有|全部|原有)?(?:条件|前提|口径|分母)(?:均|都)?不变(?=[。，、！；,;!]|$)/gu,
+    '',
+  );
   if (
     /(?:错[误了]|不成立|误导|条件|遗漏|漏掉|矛盾|冲突|前提|缺少|因果|不一致|口径|分母|越权|并非|缺失|不正确|不准确|适用范围|无依据|证据不足|无法确认)/u.test(
-      edit.instruction,
+      instruction,
     )
   )
     return 'critical';
-  // Only clearly stylistic suggestions may skip revision.
+  // A style keyword cannot license an unrelated instruction to change an action.
+  if (edit.severity === 'polish') {
+    const rest = instruction
+      .replace(/(?:这|该|此|第[一二三四五六七八九十])(?:句|处|段)话?/gu, '')
+      .replace(
+        /(?:意思|含义|内容|原意|语义|事实)(?:均|都)?不变|不改变(?:意思|含义|原意|语义)/gu,
+        '',
+      )
+      .replace(
+        /标题|正文|口播|句子|图注|措辞|文风|语气|语序|标点|精简|冗余|自然|简洁|文采|润色|断句|调整|改用|建议|可以|略微|一下|一点|更|的|用|[\s，。？！、；,.!?;]+/gu,
+        '',
+      );
+    if (rest) return 'clarity';
+  }
   if (
     edit.severity === 'polish' &&
     !/措辞|文风|语气|语序|标点|精简|冗余|更自然|更简洁|文采|润色|断句/u.test(edit.instruction)

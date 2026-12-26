@@ -7,7 +7,8 @@ import { ModelCallError } from '../ai/types';
 import { lessons } from '../db/schema';
 import { AppError } from '../errors';
 import { JobLeaseLost } from '../jobs/queue';
-import { JobFailure } from '../jobs/types';
+import { JobFailure, type JobProgress } from '../jobs/types';
+import { getEnv } from '../env';
 import type { JobHandler } from '../jobs/worker';
 import {
   hasPublishableReview,
@@ -17,7 +18,8 @@ import {
   runLesson,
 } from '../pipelines/lesson';
 import { counters, lessonDiagnostics } from '../pipelines/lesson/diagnostics';
-import { lessonJobPayload, readLesson, resolveLesson } from './lessons';
+import { routeRefreshStatus } from './project-refresh';
+import { lessonPrepJobType, lessonJobPayload, readLesson, resolveLesson } from './lessons';
 
 export function createLessonHandler(generate?: typeof generateStructured): JobHandler {
   const processLesson: JobHandler = async ({ ctx, job, signal, checkpoint }) => {
@@ -38,6 +40,7 @@ export function createLessonHandler(generate?: typeof generateStructured): JobHa
         'materialCandidates' in parsed.data ? (parsed.data.materialCandidates ?? []) : [],
         parsed.data.version === 5 ? parsed.data.publicCandidates : undefined,
         parsed.data.roleVersion,
+        'documents' in parsed.data ? parsed.data.documents : undefined,
       );
       signal.throwIfAborted();
       const inputsMatch = parsed.data.sourceHash
@@ -45,6 +48,17 @@ export function createLessonHandler(generate?: typeof generateStructured): JobHa
         : resolved.basis === basis;
       if (!inputsMatch || ((parsed.data.version ?? 1) >= 4 && resolved.basis !== basis))
         throw new JobFailure('lesson_inputs_changed', false);
+      // An advance job has no waiting reader. Never finish it against stale
+      // project inputs or rely on an old pinned material snapshot.
+      const checkPreparation = async (scope: typeof ctx) => {
+        if (job.type !== lessonPrepJobType) return;
+        if (
+          (await routeRefreshStatus(scope, projectId)) ||
+          (await resolveLesson(scope, projectId, source)).basis !== basis
+        )
+          throw new JobFailure('lesson_inputs_changed', false);
+      };
+      await checkPreparation(ctx);
       const reviewed =
         job.step === 'review_failed' ? lessonProgressSchema.safeParse(job.state) : undefined;
       const resumed = ['auditing', 'revising', 'publishing', 'checking_practice'].includes(job.step)
@@ -55,7 +69,10 @@ export function createLessonHandler(generate?: typeof generateStructured): JobHa
           : job.step === 'generating' && job.state.plan
             ? planCheckpointSchema.parse(job.state)
             : undefined;
-      if (!resumed) await checkpoint({ step: 'generating', state: {} });
+      let lastValid: JobProgress = resumed
+        ? { step: stage, state: job.state }
+        : { step: 'generating', state: {} };
+      if (!resumed) await checkpoint(lastValid);
       const prior = job.state.diagnostics;
       const counts = counters.parse(
         resumed && prior && typeof prior === 'object' && 'counts' in prior ? prior.counts : {},
@@ -70,6 +87,7 @@ export function createLessonHandler(generate?: typeof generateStructured): JobHa
         content,
         retrieval,
         sourceSelection,
+        reference,
         call,
         initial,
         widget,
@@ -89,8 +107,9 @@ export function createLessonHandler(generate?: typeof generateStructured): JobHa
         {
           ...ctx,
           onLessonAttempt: timing.record,
-          onLessonIssue: (kind) => {
+          onLessonIssue: (kind, locations) => {
             counts[kind]++;
+            for (const at of locations) counts.schemaAt[at] = (counts.schemaAt[at] ?? 0) + 1;
           },
           related: { type: 'lesson', id: job.id },
         },
@@ -111,7 +130,7 @@ export function createLessonHandler(generate?: typeof generateStructured): JobHa
                 !current.moreIssues &&
                 !current.edits.length &&
                 criteriaCovered(current);
-          await checkpoint({
+          const next: JobProgress = {
             step,
             state: JSON.parse(
               JSON.stringify({
@@ -122,14 +141,33 @@ export function createLessonHandler(generate?: typeof generateStructured): JobHa
                 },
               }),
             ),
-          });
+          };
+          await checkpoint(next);
+          lastValid = next;
           stage = step;
         },
         resolved.candidates,
         resolved.publicCandidates,
         (parsed.data.version ?? 1) >= 4,
         'staged' in parsed.data && parsed.data.staged,
-      );
+        getEnv().LESSON_INDEPENDENT_CHECK === 'true',
+      ).catch(async (error: unknown) => {
+        // Preserve only the previous validated checkpoint and anonymous
+        // counters. A failed response must never replace reviewed data.
+        if (error instanceof ModelCallError && !signal.aborted) {
+          const prior = lastValid.state.diagnostics;
+          const diagnostics =
+            prior && typeof prior === 'object' && !Array.isArray(prior) ? prior : {};
+          await checkpoint({
+            step: lastValid.step,
+            state: {
+              ...lastValid.state,
+              diagnostics: { ...diagnostics, counts, timing: timing.snapshot() },
+            },
+          });
+        }
+        throw error;
+      });
       signal.throwIfAborted();
       const published = {
         ...saved,
@@ -144,6 +182,7 @@ export function createLessonHandler(generate?: typeof generateStructured): JobHa
               timing: timing.snapshot(),
             }),
           ),
+          ...(reference && { reference }),
           ...(widgetReview && { widgetReview }),
           ...(detached && { detached }),
           initial,
@@ -162,6 +201,7 @@ export function createLessonHandler(generate?: typeof generateStructured): JobHa
       };
       await ctx.db.transaction(async (db) => {
         signal.throwIfAborted();
+        await checkPreparation({ ...ctx, db });
         await checkpoint(published, db);
         await db.insert(lessons).values({
           id: job.id,

@@ -11,6 +11,7 @@ import {
 import { generationParams, type LlmPurpose } from './config';
 import {
   lessonIssueCategory,
+  lessonIssueLocations,
   prepareAuditFieldRetry,
   prepareLessonSchemaRetry,
 } from './lesson-schema-retry';
@@ -168,9 +169,14 @@ export function createModelAdapter(
       } catch (cause) {
         const error = callError(cause, signal);
         await finishAttempt(ctx, row, error);
-        if (purpose.startsWith('lesson.') && retryable.has(error.code))
+        if (
+          purpose.startsWith('lesson.') &&
+          error.code !== 'truncated' &&
+          retryable.has(error.code)
+        )
           ctx.onLessonIssue?.(
             attempt === 1 && restoreAudit ? 'field' : lessonIssueCategory(issues),
+            lessonIssueLocations(issues),
           );
         if (attempt === 1 && retryable.has(error.code)) {
           if (purpose === 'interview.question' || purpose === 'interview.follow_up') {

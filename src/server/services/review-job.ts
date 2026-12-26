@@ -1,6 +1,7 @@
 import { scheduleReview, type ReviewDispatch } from '../domain/review-schedule';
 import { nowMs, reviewDispatch, trackItem, type ReviewItemTime } from './review-timing';
-import { reviewQuestionScope } from '../pipelines/interview-review-scope';
+import { prepareReviewItem, reviewUsesInterviewContext } from './review-item';
+import { takeReviewAdvance, cancelReviewAdvance, reviewAdvanceActive } from './review-advance';
 import { materialForTurn } from '../domain/interview-material';
 import { and, eq, inArray, ne, or } from 'drizzle-orm';
 import { z } from 'zod';
@@ -22,41 +23,13 @@ import { JobFailure, type JobData } from '../jobs/types';
 import type { JobHandler } from '../jobs/worker';
 import { getEnv } from '../env';
 import { readDeepSeekKeySuffix } from '../db/repositories/deepseek-keys';
-import { runReview, type ReviewInput, type ReviewResult } from '../pipelines/review';
+import { runReview, type ReviewResult } from '../pipelines/review';
 import type { ServiceContext } from './context';
 import { queueActionPlan } from './action-plans';
 import { reviewKey, reviewPayload, matchingPromptRefs } from './reviews';
 
 type Archive = NonNullable<Awaited<ReturnType<typeof readReviewArchive>>>;
 type Item = Archive['items'][number];
-
-function reviewUsesInterviewContext(archive: Archive, item: Item) {
-  if (archive.kind !== 'mock' && archive.kind !== 'retake') return false;
-  const { turns, plan } = archive.interview.state;
-  const turn = turns.find((t) => t.seq === item.seq);
-  return turn !== undefined && !!plan[turn.mainIndex]?.contextSkillId && item.skillIds.length === 0;
-}
-
-function relatedSpeech(archive: Archive, item: Item): ReviewInput['utterances'] {
-  const mainId = item.parentQaItemId ?? item.id;
-  const ids = new Set(
-    archive.items
-      .filter((q) => q.seq <= item.seq && (q.id === mainId || q.parentQaItemId === mainId))
-      .flatMap((q) => [...q.questionUtteranceIds, ...q.answerUtteranceIds]),
-  );
-  return archive.speech
-    .filter((u) => ids.has(u.id))
-    .map((u) => ({
-      utteranceId: u.id,
-      revisionId: u.revisionId,
-      speakerRole: z.enum(['candidate', 'interviewer', 'unknown']).parse(u.speakerRole),
-      text: u.text,
-      mediaAssetId: archive.mediaAssetId,
-      timingPrecision: z.enum(['none', 'chunk', 'segment']).parse(u.timingPrecision),
-      startMs: u.startMs,
-      endMs: u.endMs,
-    }));
-}
 
 /** Publish all downstream effects and the completed report together in the caller's transaction. */
 async function publishReview({ db, ownerId }: ServiceContext, reviewId: string, archive: Archive) {
@@ -260,7 +233,7 @@ async function resolveRetakeTasks(
 
 export function createReviewHandler(
   generate?: typeof generateStructured,
-  dispatch: ReviewDispatch = { schedule: 'length' },
+  dispatch: ReviewDispatch & { discovery?: boolean } = { schedule: 'length' },
 ): JobHandler {
   return async ({ ctx, job, signal, checkpoint, queueMs }) => {
     const started = nowMs();
@@ -366,6 +339,11 @@ export function createReviewHandler(
       model: env.DEEPSEEK_MODEL,
       provider: personalKey ? 'deepseek' : env.AI_PROVIDER,
     };
+    const useAdvance =
+      archive.kind === 'mock' &&
+      archive.revisionNo === 1 &&
+      !!archive.interview.state.session &&
+      (await reviewAdvanceActive(ctx, projectId, interviewId));
     const remaining = archive.items.filter((item) => !reviewed.has(item.id));
     const size = (item: Item) =>
       item.answerUtteranceIds.reduce((sum, id) => sum + (lengths.get(id) ?? 0), 0);
@@ -417,95 +395,43 @@ export function createReviewHandler(
     };
     const reviewItem = async (item: Item, timer: ReturnType<typeof trackItem>) => {
       signal.throwIfAborted();
-      const responseSkill = role.roleId + '.interview.response';
-      const interviewTurn =
-        archive.kind === 'mock' || archive.kind === 'retake'
-          ? archive.interview.state.turns.find((t) => t.seq === item.seq)
-          : undefined;
-      const { ids: scope, mode: reviewScopeMode } = reviewQuestionScope(
-        role,
-        archive.interview.state,
-        interviewTurn,
-      );
-      const contextual = reviewUsesInterviewContext(archive, item) || reviewScopeMode === 'open';
-      const plan = interviewTurn && archive.interview.state.plan[interviewTurn.mainIndex];
-      const pinnedCard =
-        !contextual && plan && item.skillIds.some((skillId) => plan.skillIds.includes(skillId))
-          ? plan.practice?.publicCard
-          : undefined;
-      const responseRole = contextual
-        ? {
-            ...role,
-            skills: [
-              {
-                areaId: 'interview',
-                title: '面试沟通',
-                topics: [{ skillId: responseSkill, title: '面试回答' }],
-              },
-            ],
-            criteria:
-              reviewScopeMode === 'open'
-                ? [
-                    {
-                      skillId: responseSkill,
-                      criterionId: responseSkill + '.expression',
-                      description:
-                        '开放交流，仅依照回答原话说明表达是否清楚，不评价岗位能力，不追加问题或要求。',
-                    },
-                  ]
-                : [
-                    {
-                      skillId: responseSkill,
-                      criterionId: responseSkill + '.relevance',
-                      description: '回答紧扣本题，说明自己的动机、选择或行动。',
-                    },
-                    {
-                      skillId: responseSkill,
-                      criterionId: responseSkill + '.specificity',
-                      description: '用本轮原话说明具体理由或个人贡献，区分自己的行动与团队结果。',
-                    },
-                  ],
-          }
-        : scope
-          ? { ...role, criteria: role.criteria.filter((c) => scope.includes(c.criterionId)) }
-          : role;
-      const input: ReviewInput = {
-        revisionId,
-        qaItemId: item.id,
-        roleId,
-        roleConfigVersion,
-        rubricVersion,
-        resume: !contextual && resume ? { id: resume.id, text: resume.text } : null,
-        jobDescription: !contextual && jd ? { id: jd.id, text: jd.text } : null,
-        skillIds: contextual ? [responseSkill] : item.skillIds,
-        followUpIndex: archive.interview.state.retake?.followUpIndex ?? item.followUpIndex,
-        supplements: contextual ? undefined : archive.interview.state.retake?.supplements,
-        originalContext: archive.interview.state.retake?.context,
-        questionMaterial: interviewTurn && materialForTurn(archive.interview.state, interviewTurn),
-        questionUtteranceIds: item.questionUtteranceIds,
-        answerUtteranceIds: item.answerUtteranceIds,
-        utterances: relatedSpeech(archive, item),
-      };
-      // Imported private question IDs do not exist as tags in the public reference library.
-      const references = archive.interview.state.materialInterview
-        ? cards.map((card) => ({ ...card, skills: [...card.skills, ...item.skillIds] }))
-        : cards;
+      const prepared = prepareReviewItem(archive, item, revisionId, role, cards, resume, jd);
+      const { input, responseRole, references, contextual, reviewScopeMode, pinnedCard } = prepared;
+      let previous: unknown = stages[item.id];
+      if (!previous && useAdvance) {
+        const checking = nowMs();
+        const early = await takeReviewAdvance(
+          ctx,
+          archive.interview,
+          item.seq,
+          prepared,
+          report.id,
+          mode,
+          signal,
+          dispatch.discovery,
+        );
+        previous = early;
+        timer.item.advanced = !!early?.verification;
+        timer.item.advancePartial = !!early && !early.verification;
+        timer.item.advanceMs = nowMs() - checking;
+      }
       return runReview(
         input,
         responseRole,
-        contextual ? [] : references,
+        references,
         { ...ctx, related: { type: 'review', id: report.id } },
         signal,
         generate,
         {
           checkMaterialEvidence: true,
+          discovery: dispatch.discovery,
           reviewScopeMode,
           pinnedCard,
           progress: {
             ownerId: ctx.ownerId,
             reviewId: report.id,
             ...mode,
-            previous: stages[item.id],
+            previous,
             stage: timer.stage,
             save: (value) => timer.write(() => persist(item.id, { stage: z.json().parse(value) })),
           },
@@ -552,6 +478,7 @@ export function createReviewHandler(
     await ctx.db.transaction(async (db) => {
       await checkpoint({ step: done.step, state: { ...done.state, reviewTiming: timing } }, db);
       await publishReview({ ...ctx, db }, report.id, archive);
+      if (useAdvance) await cancelReviewAdvance({ ...ctx, db }, projectId, interviewId, 'consumed');
     });
     timing.publishMs = nowMs() - publishing;
     timing.elapsedMs = nowMs() - started;

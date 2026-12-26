@@ -14,11 +14,15 @@ const itemTime = z.strictObject({
   waitMs: ms,
   boundaryMs: ms,
   draftMs: ms,
+  discoveryMs: ms.default(0),
+  advanceMs: ms.optional(),
+  advanced: z.boolean().optional(),
+  advancePartial: z.boolean().optional(),
   verificationMs: ms,
   citationsMs: ms,
   writeMs: ms,
   elapsedMs: ms,
-  resumed: z.array(z.enum(['boundary', 'draft', 'verification', 'citations'])),
+  resumed: z.array(z.enum(['boundary', 'draft', 'discovery', 'verification', 'citations'])),
 });
 export type ReviewItemTime = z.infer<typeof itemTime>;
 
@@ -35,7 +39,11 @@ export function reviewSamples(value: unknown, mode: Mode): ReviewSample[] {
   if (data?.provider !== mode.provider || data.model !== mode.model) return [];
   return data.items.flatMap((item) => {
     if (item.resumed.length || !item.size || !item.elapsedMs) return [];
-    const durationMs = item.boundaryMs + item.draftMs + item.verificationMs + item.citationsMs;
+    const durationMs =
+      item.boundaryMs +
+      Math.max(item.draftMs, item.discoveryMs) +
+      item.verificationMs +
+      item.citationsMs;
     return durationMs > 0 ? [{ material: item.material, size: item.size, durationMs }] : [];
   });
 }
@@ -74,6 +82,7 @@ export function trackItem(seq: number, size: number, material: boolean, queueSta
     waitMs: start - queueStart,
     boundaryMs: 0,
     draftMs: 0,
+    discoveryMs: 0,
     verificationMs: 0,
     citationsMs: 0,
     writeMs: 0,

@@ -88,6 +88,7 @@ export function LessonGenerationStatus({
       <h1 className="text-heading font-semibold">{active ? '正在生成短课' : '生成短课'}</h1>
       {view.preview ? (
         <section
+          data-lesson-opening=""
           aria-label="第一节已核验"
           className="border-raised-border bg-muted/40 rounded-item grid min-w-0 gap-3 border p-4"
         >
@@ -102,6 +103,7 @@ export function LessonGenerationStatus({
         </section>
       ) : view.brief ? (
         <section
+          data-lesson-source=""
           aria-label="先看知识要点"
           className="border-raised-border bg-muted/40 rounded-item grid min-w-0 gap-2 border p-4"
         >
@@ -116,6 +118,7 @@ export function LessonGenerationStatus({
         </section>
       ) : view.warmup ? (
         <section
+          data-lesson-warmup=""
           aria-label="课前自查"
           className="border-raised-border bg-muted/40 rounded-item grid min-w-0 gap-3 border p-4"
         >
@@ -162,7 +165,11 @@ export function LessonGenerationStatus({
             </Link>
             找到这节课。
           </p>
-          <RefreshWhilePending />
+          <RefreshWhilePending
+            interactive={
+              view.generation.step === 'publishing' || view.generation.step === 'checking_practice'
+            }
+          />
         </>
       )}
     </Card>
@@ -408,7 +415,9 @@ export async function LessonContent({
             />
           )}
         </div>
-        <h1 className="text-title sm:text-heading font-semibold">{content.title}</h1>
+        <h1 data-lesson-ready="" className="text-title sm:text-heading font-semibold">
+          {content.title}
+        </h1>
         <details className="text-meta text-muted-foreground">
           <summary className="w-fit cursor-pointer">课程来源与目标</summary>
           <div className="mt-2 grid gap-2">

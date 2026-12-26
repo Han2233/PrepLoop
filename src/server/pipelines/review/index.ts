@@ -1,5 +1,6 @@
 import {
   generateReviewDraft,
+  discoverReviewErrors,
   reviewMaterialBoundary,
   locateMaterialCitations,
   verifyReviewDraft,
@@ -18,6 +19,15 @@ import { reviewStages, type ReviewProgress, type ReviewStages } from './checkpoi
 import { prepareReview, type ReviewInput } from './context';
 import { quantityError, unsupportedDerivation } from './quantity-check';
 import { validateFinding } from './validate-finding';
+import {
+  approvedRepair,
+  practiceFeedback,
+  descriptivePrefix,
+  matchRequirements,
+  needsDiscovery,
+  requirementFor,
+  usesRequirements,
+} from './requirements';
 
 export type { ReviewInput } from './context';
 
@@ -34,6 +44,7 @@ export async function runReview(
     checkMaterialEvidence: boolean;
     pinnedCard?: PublicCard;
     progress?: ReviewProgress;
+    discovery?: boolean;
   },
 ) {
   signal?.throwIfAborted();
@@ -44,12 +55,14 @@ export async function runReview(
     options?.pinnedCard,
     options?.checkMaterialEvidence ? options.reviewScopeMode : undefined,
   );
-  const { source, materials, retrieval } = context;
+  const { source, retrieval } = context;
   if (!context.hasAnswer)
     return {
       status: 'no_candidate_answer' as const,
       source,
-      criteria: materials.criteria,
+      criteria: usesRequirements(context.materials.reviewScopeMode)
+        ? []
+        : context.materials.criteria,
       retrieval,
       draft: [],
       verified: [],
@@ -61,36 +74,75 @@ export async function runReview(
   const stage = reviewStages(
     context,
     options?.checkMaterialEvidence ? options.progress : undefined,
+    options?.discovery,
   );
-  const rawBoundary = material
-    ? await stage('boundary', () =>
-        reviewMaterialBoundary(
-          context.qa.questionUtteranceIds.map((id) => context.utterances.get(id)!.text),
-          material,
-          ctx,
-          signal,
-          generate,
-        ),
-      )
-    : undefined;
+  const mapped = usesRequirements(context.materials.reviewScopeMode);
+  const rawBoundary =
+    material || mapped
+      ? await stage('boundary', () =>
+          reviewMaterialBoundary(
+            context.qa.questionUtteranceIds.map((id) => context.utterances.get(id)!.text),
+            material ?? '',
+            ctx,
+            signal,
+            generate,
+            mapped ? context.materials.criteria : undefined,
+          ),
+        )
+      : undefined;
   const { output: boundaryOutput, ...boundaryCall } = rawBoundary ?? {};
   const materialBoundary =
     material && boundaryOutput
       ? {
-          ...boundaryOutput,
+          unknown: boundaryOutput.unknown,
           observable: boundaryOutput.observable.filter(({ quote }) => material.includes(quote)),
         }
       : undefined;
-  const reviewOptions = { product: options?.checkMaterialEvidence ?? false, materialBoundary };
-
-  const { output: proposals, ...draftCall } = await stage('draft', () =>
-    generateReviewDraft(materials, ctx, signal, generate, reviewOptions),
-  );
-  const draft = proposals.findings.map((proposal, index) => ({
-    draftId: index + 1,
-    proposal,
-    ...validateFinding(context, proposal),
-  }));
+  const requirements =
+    mapped && boundaryOutput && 'requirements' in boundaryOutput
+      ? matchRequirements(context, boundaryOutput)
+      : undefined;
+  if (mapped && !requirements) throw new Error('Missing material requirements.');
+  const materials = requirements
+    ? {
+        ...context.materials,
+        criteria: context.materials.criteria.filter((c) =>
+          requirements.some((r) => r.criterionId === c.criterionId),
+        ),
+      }
+    : context.materials;
+  const reviewOptions = {
+    product: options?.checkMaterialEvidence ?? false,
+    materialBoundary,
+    requirements,
+  };
+  const discover =
+    options?.discovery !== false && requirements && needsDiscovery(context, requirements);
+  // Both readers start with the question and original answer. Neither may see the
+  // other's findings until both are persisted; preserve either success on a retry.
+  const [initial, independent] = await Promise.allSettled([
+    stage('draft', () => generateReviewDraft(materials, ctx, signal, generate, reviewOptions)),
+    discover && requirements
+      ? stage('discovery', () =>
+          discoverReviewErrors(materials, requirements, ctx, signal, generate),
+        )
+      : undefined,
+  ]);
+  if (initial.status === 'rejected') throw initial.reason;
+  if (independent.status === 'rejected') throw independent.reason;
+  const { output: proposals, ...draftCall } = initial.value;
+  const { output: additions, ...discoveryCall } = independent.value ?? {};
+  const draft = [...proposals.findings, ...(additions?.findings ?? [])].map((proposal, index) => {
+    const requirement = requirementFor(requirements, proposal);
+    const discovery = index >= proposals.findings.length;
+    return {
+      draftId: index + 1,
+      proposal,
+      requirement,
+      discovery,
+      ...validateFinding(context, proposal, requirement, discovery),
+    };
+  });
   signal?.throwIfAborted();
   const { output: verification, ...verifyCall } = await stage('verification', () =>
     verifyReviewDraft(
@@ -137,6 +189,26 @@ export async function runReview(
         });
     }
   }
+  const confirmed = new Set(
+    'confirmedRequirements' in verification ? verification.confirmedRequirements : [],
+  );
+  if (requirements) {
+    for (const entry of draft) {
+      const decision = decisions.get(entry.draftId)!;
+      if (decision.verdict !== 'keep' && decision.verdict !== 'revise') continue;
+      if (
+        !entry.requirement ||
+        !confirmed.has(entry.requirement.requirementId) ||
+        (decision.verdict === 'revise' &&
+          decision.replacement.criterionId !== entry.requirement.criterionId)
+      )
+        decisions.set(entry.draftId, {
+          draftId: entry.draftId,
+          verdict: 'withdraw',
+          reason: '未能从本轮题目确认这一要求，不计入练习结果。',
+        });
+    }
+  }
   // Recheck only a failed literal citation, never retry a substantive rejection.
   // Do not send documents, candidate answers or the earlier (possibly false) quote.
   const claims = material
@@ -148,7 +220,14 @@ export async function runReview(
             : undefined;
         if (check?.relation !== 'supported' || material.includes(check.materialQuote)) return [];
         const checked =
-          decision.verdict === 'revise' ? validateFinding(context, decision.replacement) : original;
+          decision.verdict === 'revise'
+            ? validateFinding(
+                context,
+                decision.replacement,
+                original.requirement,
+                original.discovery,
+              )
+            : original;
         return checked.finding && !checked.validationErrors.length
           ? [{ draftId: original.draftId, claim: checked.finding.claim }]
           : [];
@@ -184,13 +263,11 @@ export async function runReview(
   const verified = draft.map((original) => {
     const decision = decisions.get(original.draftId)!;
     const checked =
-      decision.verdict === 'revise' ? validateFinding(context, decision.replacement) : original;
+      decision.verdict === 'revise'
+        ? validateFinding(context, decision.replacement, original.requirement, original.discovery)
+        : original;
     const accepted = decision.verdict === 'keep' || decision.verdict === 'revise';
     const missingReplay = accepted && checked.finding?.demonstration && !decision.replay;
-    const quantityProblem =
-      accepted && checked.finding
-        ? quantityError(context, checked.finding, decision.quantityCheck)
-        : undefined;
     const check = 'evidenceCheck' in decision ? decision.evidenceCheck : undefined;
     const before = materialEvidenceCheck.safeParse(check).data;
     const replacement =
@@ -203,6 +280,17 @@ export async function runReview(
           }
         : undefined;
     const evidenceCheck = restored?.evidenceCheck ?? before;
+    const quantityProblem =
+      accepted && checked.finding
+        ? quantityError(
+            context,
+            checked.finding,
+            decision.quantityCheck,
+            mapped && evidenceCheck?.relation === 'supported'
+              ? evidenceCheck.materialQuote
+              : undefined,
+          )
+        : undefined;
     const materialProblem =
       accepted &&
       material &&
@@ -220,7 +308,14 @@ export async function runReview(
     if (materialProblem) validationErrors.push('invalid_material_evidence');
     if (missingReplay) validationErrors.push('missing_independent_replay');
     if (quantityProblem) validationErrors.push(quantityProblem);
-    const candidate = accepted && !validationErrors.length ? checked.finding : null;
+    const validated = accepted && !validationErrors.length ? checked.finding : null;
+    const needsRepair = mapped && validated?.issueType === 'knowledge_gap';
+    const repair =
+      needsRepair && 'repairChecks' in verification
+        ? approvedRepair(verification.repairChecks, original.draftId, validated.suggestion)
+        : undefined;
+    const practiceOnly = needsRepair && !repair;
+    const candidate = practiceOnly ? { ...validated, ...practiceFeedback(validated) } : validated;
     const key = reviewOptions.product && candidate ? JSON.stringify(candidate) : undefined;
     const duplicate = key !== undefined && acceptedKeys.has(key);
     if (key) acceptedKeys.add(key);
@@ -231,9 +326,24 @@ export async function runReview(
         ? ('insufficient_evidence' as const)
         : decision.verdict;
     const type = reviewAction(verdict, finding?.issueType ?? null);
+    const publicReason = mapped
+      ? descriptivePrefix(decision.reason, checked.finding?.suggestion) ||
+        (finding ? '已核对提问和回答中的原话。' : '这项判断没有作为独立反馈保留。')
+      : decision.reason;
     return {
       draftId: original.draftId,
-      decision: restored ? { ...decision, ...restored } : decision,
+      decision: {
+        ...decision,
+        ...restored,
+        ...(requirements && {
+          ...(needsRepair && {
+            repairStatus: repair ? ('checked' as const) : ('practice_only' as const),
+          }),
+          ...(repair && { repair }),
+          source: original.discovery ? ('discovery' as const) : ('draft' as const),
+          ...(original.requirement && { requirement: original.requirement }),
+        }),
+      },
       verdict,
       reason: duplicate
         ? '相同依据和结论已在本题保留，不重复计入。'
@@ -249,18 +359,80 @@ export async function runReview(
                 ? '缺少反例的独立复算，无法确认这条判断。'
                 : accepted && !finding
                   ? '引用校验未通过，无法确认这条判断。'
-                  : decision.reason,
+                  : practiceOnly
+                    ? '这条判断有依据，具体改法还需要换条件验证。'
+                    : publicReason,
       finding,
       validationErrors,
       nextAction: type && finding ? { type, instruction: finding.suggestion! } : null,
     };
   });
+  // Anonymous stage-level export. Text and literal quotes stay with the
+  // owner-scoped item; diagnostic links use only numbers and reason codes.
+  const publishedCriteria = requirements
+    ? materials.criteria.filter((c) =>
+        requirements.some((r) => r.criterionId === c.criterionId && confirmed.has(r.requirementId)),
+      )
+    : materials.criteria;
+  const coverage = reviewOptions.product
+    ? {
+        requirements:
+          requirements?.map(({ requirementId, criterionIndex, criterionId, source }) => ({
+            requirementId,
+            criterionIndex,
+            publishedIndex: publishedCriteria.findIndex((c) => c.criterionId === criterionId) + 1,
+            source,
+            confirmed: confirmed.has(requirementId),
+          })) ?? [],
+        discardedRequirements:
+          boundaryOutput && 'requirements' in boundaryOutput
+            ? boundaryOutput.requirements.length - (requirements?.length ?? 0)
+            : 0,
+        entries: draft.map((entry, index) => {
+          const final = verified[index]!;
+          const originalVerdict = verification.decisions.find(
+            (d) => d.draftId === entry.draftId,
+          )!.verdict;
+          const accepted = originalVerdict === 'keep' || originalVerdict === 'revise';
+          return {
+            draftId: entry.draftId,
+            source: entry.discovery ? 'discovery' : 'draft',
+            requirementId: entry.requirement?.requirementId ?? null,
+            criterionIndex:
+              context.materials.criteria.findIndex(
+                (c) => c.criterionId === entry.proposal.criterionId,
+              ) + 1,
+            initialIssue: entry.proposal.issueType,
+            initialErrors: entry.validationErrors,
+            verifier: originalVerdict,
+            repairStatus: final.decision.repairStatus ?? null,
+            finalIssue: final.finding?.issueType ?? null,
+            finalErrors: final.validationErrors,
+            outcome: final.finding
+              ? final.verdict === 'revise'
+                ? 'revised'
+                : 'kept'
+              : accepted && final.decision.verdict === 'withdraw'
+                ? 'unmatched'
+                : accepted && final.verdict === 'withdraw'
+                  ? 'duplicate'
+                  : accepted
+                    ? 'validation_failed'
+                    : final.verdict,
+          };
+        }),
+      }
+    : undefined;
   const calls = [
     ...(boundaryOutput
       ? [
           {
             purpose: 'review.verify' as const,
-            params: generationParams('review.verify', 'json_object', 'review.material_boundary'),
+            params: generationParams(
+              'review.verify',
+              'json_object',
+              mapped ? 'review.requirements' : 'review.material_boundary',
+            ),
             ...(boundaryCall as Omit<NonNullable<typeof rawBoundary>, 'output'>),
           },
         ]
@@ -269,7 +441,17 @@ export async function runReview(
       purpose: 'review.generate' as const,
       params: generationParams('review.generate', 'json_object'),
       ...draftCall,
+      ...(coverage && { coverage }),
     },
+    ...(independent.value
+      ? [
+          {
+            purpose: 'review.generate' as const,
+            params: generationParams('review.generate', 'json_object'),
+            ...(discoveryCall as Omit<ReviewStages['discovery'], 'output'>),
+          },
+        ]
+      : []),
     {
       purpose: 'review.verify' as const,
       params: generationParams('review.verify', 'json_object'),
@@ -287,10 +469,16 @@ export async function runReview(
   ];
   return {
     status: 'reviewed' as const,
+    ...(coverage && { coverage }),
     source,
-    criteria: materials.criteria,
+    criteria: publishedCriteria,
     retrieval,
-    draft,
+    draft: draft.map(({ draftId, proposal, finding, validationErrors }) => ({
+      draftId,
+      proposal,
+      finding,
+      validationErrors,
+    })),
     verified,
     findings: verified.flatMap<ComparisonFinding>(({ finding }) =>
       finding

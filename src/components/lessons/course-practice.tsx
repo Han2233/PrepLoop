@@ -44,7 +44,7 @@ export function CoursePractice({
   return (
     <section className="border-border-subtle grid gap-3 border-t pt-4">
       <form action={action} className="grid gap-3">
-        <fieldset disabled={pending} className="grid gap-2">
+        <fieldset data-lesson-exercise="" disabled={pending} className="grid gap-2">
           <legend className="text-body mb-2 font-medium">
             {itemIndex + 1}. {question.prompt}
           </legend>

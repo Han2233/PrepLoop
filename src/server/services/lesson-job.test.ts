@@ -297,10 +297,13 @@ databaseTest(
       );
     await run(new FakeLLM({ 'lesson.audit': [{ content: '{}' }, { content: '{}' }] }));
     const [checkpoint] = await db.select().from(jobs).where(eq(jobs.id, id));
+    expect(checkpoint!.state.diagnostics).toMatchObject({
+      counts: { constraint: 2, schemaAt: { checks: 2 } },
+    });
     const draft = lessonProgressSchema.parse(checkpoint!.state).initial.output;
     const { input } = await resolveLesson(ctx, projectId, source);
     const rejecting = {
-      delivery: { condition: null, spoken: null },
+      delivery: { condition: null, spoken: [[], []] },
       reading: { opening: [], comparison: null },
       timeCheck: null,
       checks: input.materials.criteria.map((_, i) => ({
@@ -501,7 +504,7 @@ databaseTest(
       );
     const { input } = await resolveLesson(ctx, projectId, source);
     const audit = (draftTitle: string, task: string | null) => ({
-      delivery: { condition: null, spoken: null },
+      delivery: { condition: null, spoken: [[], []] },
       reading: { opening: [], comparison: null },
       timeCheck: null,
       checks: input.materials.criteria.map((_, i) => ({
@@ -998,5 +1001,49 @@ databaseTest(
     const [rejected] = await db.select().from(jobs).where(eq(jobs.id, id));
     expect(rejected).toMatchObject({ status: 'failed', lastError: 'lesson_inputs_changed' });
     expect(await readLesson(ctx, projectId, id)).toBeNull();
+  },
+);
+
+databaseTest(
+  'stores independent expectations separately and leaves the full audit in charge',
+  async ({ db }) => {
+    const env = await import('../env');
+    const config = env.getEnv();
+    const stub = vi
+      .spyOn(env, 'getEnv')
+      .mockReturnValue({ ...config, LESSON_INDEPENDENT_CHECK: 'true' });
+    try {
+      const [owner] = await db
+        .insert(users)
+        .values({ email: 'independent@example.test', displayName: '独立核对' })
+        .returning({ ownerId: users.id });
+      const ctx = { db, ...owner! };
+      const { id: projectId } = await createProject(ctx, randomUUID(), {
+        title: '练习',
+        roleId: 'ai_app',
+      });
+      const id = await requestLesson(ctx, projectId, {
+        kind: 'skill',
+        skillId: 'ai_app.rag.retrieval',
+      });
+      await runNextJob(
+        db,
+        'independent',
+        registerJobHandlers([
+          [
+            lessonJobType,
+            createLessonHandler(createModelAdapter(new FakeLLM(), 'fake').generateStructured),
+          ],
+        ]),
+      );
+      const [saved] = await db.select().from(jobs).where(eq(jobs.id, id));
+      expect(saved?.status).toBe('succeeded');
+      const state = lessonProgressSchema.parse(saved!.state);
+      expect(state.reference?.call.promptRef).toContain('tutor.lesson.independent@');
+      expect(state.audit?.call.promptRef).toContain('.independent@');
+      expect(state.reference?.call.invocationId).not.toBe(state.audit?.call.invocationId);
+    } finally {
+      stub.mockRestore();
+    }
   },
 );

@@ -87,3 +87,29 @@ it('does not extend an identifier exemption to uncertain values, distributions o
   ])
     expect(needsStatistics([...fields, line]), line).toBe(true);
 });
+
+it('keeps a style-only suggestion stable when it restates what must stay unchanged', () => {
+  for (const instruction of ['精简措辞，所有条件不变。', '精简措辞，意思不变。']) {
+    expect(effectiveSeverity({ quote: '原文', instruction, severity: 'polish' }, false)).toBe(
+      'polish',
+    );
+  }
+  expect(
+    effectiveSeverity(
+      { quote: '原文', instruction: '精简措辞，所有条件不变，但缺少依据。', severity: 'polish' },
+      false,
+    ),
+  ).toBe('critical');
+});
+
+it('rejects hidden changes to quantities and obligations even with a stylistic label', () => {
+  for (const instruction of [
+    '润色一下，把可以改为必须。',
+    '调整措辞，让人数变成120人。',
+    '精简措辞，删除审批要求。',
+  ]) {
+    expect(
+      effectiveSeverity({ severity: 'polish', impact: 'style', quote: '例句', instruction }, false),
+    ).not.toBe('polish');
+  }
+});

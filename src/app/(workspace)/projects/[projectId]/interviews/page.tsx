@@ -1,3 +1,4 @@
+import { getEnv } from '@/server/env';
 import Link from 'next/link';
 import { randomUUID } from 'node:crypto';
 import { beginSession } from '@/app/(workspace)/interviews/actions';
@@ -144,6 +145,7 @@ export default async function ProjectInterviewsPage({
               availableTopics={availableTopics}
               action={saveSettings}
               sessionAreas={areas}
+              allowAdvanceReview={getEnv().REVIEW_ADVANCE_ENABLED === 'true'}
               returning={interviews.some(
                 (session) =>
                   session.source === 'mock' &&

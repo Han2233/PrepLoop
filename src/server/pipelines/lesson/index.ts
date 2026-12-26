@@ -1,4 +1,7 @@
 import { z } from 'zod';
+import { deriveExpectations, referenceSchema } from '../../agents/tutor/independent';
+import { lessonAuditPrompt, lessonTimingAuditPrompt } from '../../agents/tutor/prompts';
+import { assessmentSchema } from '../../agents/tutor/assessment';
 import { retainedChecks } from '../../agents/tutor/audit-links';
 import { lessonSchema } from '../../../lib/lesson';
 import { reviewWidget, widgetReviewSchema } from '../../agents/tutor/widget-review';
@@ -134,8 +137,13 @@ const planned = z.object({ output: judgmentPlanSchema, call: callSchema });
 const selectedHints = z.array(materialHintSchema).max(2).optional();
 const selectionSchema = z.object({ passages: selectedPassagesSchema, call: callSchema.nullable() });
 const authored = z.object({ output: draftSchema, call: callSchema });
-const audited = z.object({ output: lessonAuditSchema, call: callSchema });
+const audited = z.object({
+  output: lessonAuditSchema,
+  call: callSchema,
+  assessments: z.array(assessmentSchema).max(5).optional(),
+});
 const openingProgress = {
+  reference: z.object({ output: referenceSchema, call: callSchema }).optional(),
   opening: z.object({ output: openingDraftSchema, call: callSchema }).optional(),
   openingAudit: z.object({ output: openingAuditSchema, call: callSchema }).nullable().optional(),
 };
@@ -209,9 +217,26 @@ function optionalQuestionOnly(draft: LessonProgress['initial']['output'], quote:
   );
 }
 
+// A published lesson is read from its immutable record. These checks apply
+// only to unfinished work: no new decision may rely on an older review chain.
+export function hasCurrentLessonAudits(progress: LessonProgress) {
+  const revisions = progress.revisions ?? [];
+  if (!progress.audit && (progress.revised || revisions.length)) return false;
+  return [progress.audit, ...revisions.map((pass) => pass.audit)].every((audit) => {
+    if (!audit) return true;
+    const ref = audit.call.promptRef;
+    const expected = ref.startsWith(lessonTimingAuditPrompt.id)
+      ? lessonTimingAuditPrompt.version
+      : lessonAuditPrompt.version;
+    return (
+      /^tutor\.lesson\.audit(?:\.[\w-]+)*@(\d+)(?:[-.]\d+)*#[a-f0-9]+$/u.exec(ref)?.[1] === expected
+    );
+  });
+}
+
 /** Never revive a draft with a known or unclassified defect in its teaching. */
 export function hasPublishableReview(progress: LessonProgress) {
-  if (progress.plan?.output.requiresWidget) return false;
+  if (!hasCurrentLessonAudits(progress) || progress.plan?.output.requiresWidget) return false;
   const audits = [
     progress.audit,
     ...(progress.revisions ?? []).map((pass) =>
@@ -236,7 +261,19 @@ export async function runLesson(
   publicCandidates?: PublicLessonSources,
   localRevision = false,
   staged = false,
+  independent = false,
 ) {
+  if (progress && 'initial' in progress && !hasCurrentLessonAudits(progress)) {
+    // Keep the selected materials and example, but never revive a rejected
+    // version without the checks and unresolved obligations that went with it.
+    progress = progress.plan?.output.workedExample
+      ? {
+          plan: progress.plan,
+          selectedHints: progress.selectedHints,
+          sourceSelection: progress.sourceSelection,
+        }
+      : undefined;
+  }
   const previous = progress && 'initial' in progress ? progress : undefined;
   let widget = previous?.widget;
   let detached = previous?.detached;
@@ -301,6 +338,22 @@ export async function runLesson(
   const authorMaterials = hints?.length
     ? { ...teaching, personalAngles: hints.map((h) => h.focus) }
     : teaching;
+  let reference = progress?.reference;
+  // This extra paid call is opt-in. Keep it separate from the author, wait for both
+  // to settle on cancellation, and preserve the verified shape across rechecks.
+  const author = async (...args: Parameters<typeof generateLesson>) => {
+    if (!independent || reference) return generateLesson(...args);
+    const [writing, solving] = await Promise.allSettled([
+      generateLesson(...args),
+      deriveExpectations(teaching, ctx, signal, generate),
+    ]);
+    signal?.throwIfAborted();
+    if (solving.status === 'rejected') throw solving.reason;
+    const { output, ...call } = solving.value;
+    reference = { output, call: callSchema.parse(call) };
+    if (writing.status === 'rejected') throw writing.reason;
+    return writing.value;
+  };
   const openingProgress: OpeningProgress = {
     ...(progress?.opening && { opening: progress.opening }),
     ...(progress?.openingAudit !== undefined && { openingAudit: progress.openingAudit }),
@@ -315,6 +368,7 @@ export async function runLesson(
       ...(detached && { detached }),
       ...(widgetReview && { widgetReview }),
       ...(assembledFromOpening && openingProgress),
+      ...(reference && { reference }),
       ...state,
       ...(plan && { plan }),
       ...(hints && { selectedHints: hints }),
@@ -333,6 +387,7 @@ export async function runLesson(
           ...(sourceSelection && { sourceSelection }),
           ...(hints && { selectedHints: hints }),
           ...openingProgress,
+          ...(reference && { reference }),
           ...(pendingDraft && { pendingDraft }),
         }),
       );
@@ -340,7 +395,7 @@ export async function runLesson(
     };
     if (!openingProgress.opening) {
       try {
-        const { output, ...call } = await generateLesson(
+        const { output, ...call } = await author(
           authorMaterials,
           ctx,
           signal,
@@ -379,7 +434,7 @@ export async function runLesson(
       };
       const continueDraft = async () => {
         if (pendingDraft) return pendingDraft;
-        const { output, ...call } = await generateLesson(
+        const { output, ...call } = await author(
           authorMaterials,
           ctx,
           signal,
@@ -414,7 +469,7 @@ export async function runLesson(
     }
   }
   if (!initial) {
-    const { output, ...call } = await generateLesson(
+    const { output, ...call } = await author(
       authorMaterials,
       ctx,
       signal,
@@ -434,7 +489,7 @@ export async function runLesson(
   let audit = previous?.audit;
   const initialDraft = initial;
   const initialReview = async (linked?: Parameters<typeof auditLesson>[7]) => {
-    const { output, ...call } = await auditLesson(
+    const { output, assessments, ...call } = await auditLesson(
       teaching,
       initialDraft.output,
       ctx,
@@ -445,8 +500,9 @@ export async function runLesson(
       linked,
       assembledFromOpening ? openingConcerns : undefined,
       plan?.output,
+      reference?.output.expectations,
     );
-    return { output, call: callSchema.parse(call) };
+    return { output, assessments, call: callSchema.parse(call) };
   };
   const buildWidget = async () => {
     if (widget || plan?.output.visualExperiment !== 'widget' || !widgetStep?.widgetPlan) return;
@@ -648,7 +704,7 @@ export async function runLesson(
       throw new LessonQualityError('Revision did not change the rejected draft.');
     }
     if (!pass.audit) {
-      const { output, ...call } = await auditLesson(
+      const { output, assessments, ...call } = await auditLesson(
         teaching,
         final.output,
         ctx,
@@ -659,8 +715,9 @@ export async function runLesson(
         reviewedWidget(final.output),
         undefined,
         plan?.output,
+        reference?.output.expectations,
       );
-      pass.audit = { output, call: callSchema.parse(call) };
+      pass.audit = { output, assessments, call: callSchema.parse(call) };
       await save(teachingEdits(pass).length ? 'revising' : 'publishing', {
         initial,
         audit,
@@ -816,6 +873,7 @@ export async function runLesson(
     sourceSelection,
     call,
     initial,
+    reference,
     widget,
     widgetReview,
     detached,
