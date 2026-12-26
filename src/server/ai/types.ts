@@ -50,6 +50,7 @@ export type CallErrorCode =
   | 'invalid_schema'
   | 'unexpected_finish'
   | 'invalid_response'
+  | 'lesson_provider_changed'
   | 'provider_error'
   | 'cancelled';
 

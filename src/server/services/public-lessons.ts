@@ -1,3 +1,6 @@
+import { independentPrompt } from '../agents/tutor/independent';
+import { listeningPrompt, challengePrompt, lessonDigest } from '../agents/tutor/claims';
+import { lessonEvidenceVersion } from '../agents/tutor/lesson-evidence';
 import { createHash, randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -95,7 +98,12 @@ export async function publicCourseSpec(id: string) {
     lockedCardId: id,
   });
   if (!sources) throw new Error('Missing public source catalog');
+  const verified = getEnv().LESSON_CLAIM_CHECK === 'true';
+  const independent = getEnv().LESSON_INDEPENDENT_CHECK === 'true';
   const policy = [
+    ...(independent ? [independentPrompt] : []),
+    lessonEvidenceVersion,
+    ...(verified ? [listeningPrompt, challengePrompt] : []),
     publicLessonVersion,
     ...[
       lessonPrompt,
@@ -115,10 +123,24 @@ export async function publicCourseSpec(id: string) {
     getEnv().DEEPSEEK_MODEL,
   ];
   const key = editionHash(JSON.stringify(['foundation-v1', card, input, sources, policy]));
-  return { key, input, sources };
+  return { key, input, sources, verified, independent };
 }
 type Spec = Awaited<ReturnType<typeof publicCourseSpec>>;
+function currentPolicy(spec: Spec) {
+  return (
+    spec.independent === (getEnv().LESSON_INDEPENDENT_CHECK === 'true') &&
+    spec.verified === (getEnv().LESSON_CLAIM_CHECK === 'true')
+  );
+}
 const editionSchema = z.strictObject({
+  verification: z
+    .strictObject({
+      steps: z.int().positive(),
+      listenerRef: z.string().min(1),
+      challengeRef: z.string().min(1),
+      digest: z.string().regex(/^[0-9a-f]{64}$/),
+    })
+    .optional(),
   key: z.string().length(64),
   content: lessonSchema,
   retrieval: publicLessonSourcesSchema,
@@ -142,6 +164,8 @@ export async function buildPublicEdition(
     calls: number;
   }) => void,
 ) {
+  if (!currentPolicy(spec)) throw new Error('Public lesson policy changed');
+  let started = 0;
   let calls = 0,
     costUsd: number | null = 0;
   const result = await runLesson(
@@ -161,7 +185,7 @@ export async function buildPublicEdition(
         });
       },
       beforeCall: async () => {
-        if (calls >= 20) throw new Error('Public draft exceeded its call budget');
+        if (++started > 20) throw new Error('Public draft exceeded its call budget');
       },
     },
     signal,
@@ -172,8 +196,27 @@ export async function buildPublicEdition(
     spec.sources,
     true,
     false,
+    spec.independent,
+    spec.verified,
   );
+  const proof = result.finalAudit.proof;
+  const receipt = proof && {
+    steps: proof.checks.length,
+    listenerRef: proof.listening.call.promptRef,
+    challengeRef: proof.call.promptRef,
+  };
+  if (
+    spec.verified &&
+    (!proof || proof.problems.length || proof.checks.length !== result.content.steps.length)
+  )
+    throw new Error('A public edition requires an undisputed verification of every step');
   return editionSchema.parse({
+    ...(receipt && {
+      verification: {
+        ...receipt,
+        digest: lessonDigest([spec.key, result.content, result.retrieval, receipt]),
+      },
+    }),
     key: spec.key,
     content: result.content,
     retrieval: result.retrieval,
@@ -189,7 +232,16 @@ export function verifyEdition(spec: Spec, bytes: string, approved: string) {
   if (!/^[a-f0-9]{64}$/.test(approved) || editionHash(bytes) !== approved) return null;
   try {
     const edition = editionSchema.parse(JSON.parse(bytes));
-    const { content, retrieval, key } = edition;
+    const { content, retrieval, key, verification } = edition;
+    if (!currentPolicy(spec) || spec.verified !== Boolean(verification)) return null;
+    if (verification) {
+      const { digest, ...receipt } = verification;
+      if (
+        receipt.steps !== content.steps.length ||
+        digest !== lessonDigest([key, content, retrieval, receipt])
+      )
+        return null;
+    }
     const { exercise, criteria, teachingBasis } = spec.input.materials;
     if (
       key !== spec.key ||

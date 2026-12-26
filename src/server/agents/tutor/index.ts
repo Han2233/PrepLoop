@@ -20,7 +20,8 @@ import {
 import { auditReading, auditOutline, needsStatistics } from './audit-scope';
 import { assessEdits } from './assessment';
 import type { Expectations } from './independent';
-import { exampleReadings } from './worked-example';
+import { exampleReadings, exampleEvidence } from './worked-example';
+import { lessonEvidence } from './lesson-evidence';
 import { anchoredSpoken, deliveryReviewIssues, spokenChecks } from './delivery-review';
 import {
   openingIdentifiers,
@@ -272,6 +273,8 @@ export async function generateLesson(
         content: JSON.stringify({
           materials: materials.personalGoal ? { ...materials, learnerGoal: undefined } : materials,
           decisionPlan,
+          sourceNote: lessonEvidence(materials.teachingBasis),
+          verifiedExample: exampleEvidence(decisionPlan?.workedExample),
           exampleReadings: exampleReadings(decisionPlan?.workedExample),
           ...(segment && segment !== 'opening' && segment),
           ...current,
@@ -340,7 +343,12 @@ export async function auditLesson(
     title: step.title,
   }));
   const reviewKinds: ('statistics' | 'population' | 'progression')[] = [];
-  if (needsStatistics(fields)) reviewKinds.push('statistics', 'population');
+  if (
+    needsStatistics(fields) ||
+    decisionPlan?.workedExample?.probe?.kind === 'rows' ||
+    decisionPlan?.workedExample?.probe?.kind === 'rank'
+  )
+    reviewKinds.push('statistics', 'population');
   if (materials.sequence) reviewKinds.push('progression');
   const reviews = reviewKinds.map((kind) => ({
     kind,
@@ -692,6 +700,8 @@ export async function auditLesson(
               workedExample: decisionPlan.workedExample,
             },
           }),
+          sourceNote: lessonEvidence(materials.teachingBasis),
+          verifiedExample: exampleEvidence(decisionPlan?.workedExample),
           exampleReadings: exampleReadings(decisionPlan?.workedExample),
           expectations,
           priorEdits,

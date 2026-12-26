@@ -38,6 +38,8 @@ export const generationConfig = {
   'lesson.opening': { reasoningEffort: 'low', maxTokens: 8192 },
   'lesson.audit_opening': { reasoningEffort: 'high', maxTokens: 12288 },
   'lesson.audit': { reasoningEffort: 'high', maxTokens: 49152 },
+  'lesson.listen': { reasoningEffort: 'low', maxTokens: 6144 },
+  'lesson.challenge': { reasoningEffort: 'high', maxTokens: 24576 },
   'lesson.patch': { reasoningEffort: 'low', maxTokens: 4096 },
   'lesson.revise': { reasoningEffort: 'low', maxTokens: 24576 },
   'lesson.widget': { reasoningEffort: 'low', maxTokens: 32768 },

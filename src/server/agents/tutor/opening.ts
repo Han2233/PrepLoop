@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { lessonEvidence } from './lesson-evidence';
 import { generateStructured } from '../../ai';
 import type { CallContext } from '../../ai/call-record';
 import type { LessonMaterials } from './index';
@@ -57,7 +58,17 @@ export function auditOpening(
       }
     }),
     example: { accuracy: sample, scope: sample, delivery: sample },
-    messages: [{ role: 'user', content: JSON.stringify({ materials, opening, lines }) }],
+    messages: [
+      {
+        role: 'user',
+        content: JSON.stringify({
+          materials,
+          sourceNote: lessonEvidence(materials.teachingBasis),
+          opening,
+          lines,
+        }),
+      },
+    ],
     ctx,
     signal,
   });

@@ -22,6 +22,7 @@ type RunContext = {
 };
 export type CallContext = (ServiceContext | RunContext) & {
   related?: { type: string; id: string };
+  expectedLessonProvider?: ModelTransport['provider'];
   onInterviewIssue?: (category: string) => void;
   onLessonAttempt?: (
     record: Pick<CallRecord, 'purpose' | 'status' | 'latencyMs' | 'errorCode'> &

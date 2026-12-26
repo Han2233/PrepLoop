@@ -1,5 +1,7 @@
 import { z } from 'zod';
-import { workedExample } from './worked-example';
+import { workedExample, exampleIssues, exampleGuidance } from './worked-example';
+import { lessonEvidence } from './lesson-evidence';
+import { selectedPassagesSchema } from './select-sources';
 import type { PracticeItem } from '../../../lib/lesson';
 import { generateStructured } from '../../ai';
 import type { CallContext } from '../../ai/call-record';
@@ -25,6 +27,7 @@ const boundaries = z.array(
 export const judgmentPlanSchema = z.strictObject({
   // Checkpoints prior to per-criterion planning do not contain this field.
   boundaries: boundaries.optional(),
+  selections: selectedPassagesSchema.optional(),
   workedExample: workedExample.optional(),
   studyMode: studyMode.optional(),
   learnerQuote: learnerQuote.optional(),
@@ -40,8 +43,10 @@ export type JudgmentPlan = z.infer<typeof judgmentPlanSchema>;
 
 export const judgmentPrompt = {
   id: 'tutor.lesson.judgment',
-  version: '11',
+  version: '12',
   template:
+    '先审材料再举例。有 candidates 时先按原题和每项要求选能独立支持、限制或反驳结论的段落，selections 按有用性填原 number，最多五段，不选近义重复或仅术语相似的段落，无合适依据填 []。核实版本、行为主体、状态和例外。其余资料列表仅代表可能相关。sourceNote 为锁定版本的补充事实与教学示范，不能把示范冒充原文或学员经历。题卡摘要和网址不等于独立证据。没有依据的产品行为缩小到可证明的范围。' +
+    exampleGuidance +
     '先从 exercise、criteria 和可核实的依据推导最小 workedExample，再写授课安排。facts 区分给定事实、未知与示范假设，conclusion 写可成立的判断、理由和适用范围。凡用简单算式支撑判断，把运算列入 calculations，label 注明对象及单位，left、right 是原值，operation 选 add、subtract、multiply、divide 或 percent（左除右乘100）。由程序复算。无须算例就填 []。不要为填表编数字或虚构个人经历。' +
     '仅当题目或学习目标要求学员亲手操作互动演示、静态讲解不能替代时，visualExperiment 选 widget 并写 requiresWidget=true，其他情况省略 requiresWidget。按 criteria 顺序逐项写 boundaries，criterion 从 1 开始。每项四个短语：basis 是可核对的事实、原理或所需证据，condition 是判断成立的前提，counterexample 是改变前提后可能出错的最小反例，remedy 要说清如何辨别或补证。多个条件各有补救，不可互相替代。只写本课需要的区别，定义题可用易混概念作反例。没有事实依据时标明待查，不能编造业务规则、个人经历或出处。' +
     '根据本节实际判断选择 visualExperiment。要在同一组逐期到达量、有限等候位下改变处理上限，观察等待或拒收，选 capacity。要交换两个均可先做的写值或复制值动作，观察哪个对象最后留下什么，选 event_order。学员需要亲手调一个参数看结果怎样变，或一步步看一个算法、协议的状态变化，而 capacity、event_order 和静态图都演示不了时，选 widget，由老师另写一个互动演示。一项操作确实会改变本课关心的结果、且这些规则能完整演示时才选；只提到容量、时间、流程或先后不足以选。纯定义、既有趋势、真实先后固定或需要其他规则的课程填 null。示范可直接看初态，是否操作自愿，所以 observe 也可以有互动图。\n' +
@@ -59,11 +64,13 @@ export async function planJudgment(
     criteria,
     feedback,
     sequence,
+    passages,
     teachingBasis,
   }: LessonMaterials,
   ctx: CallContext,
   signal?: AbortSignal,
   generate = generateStructured,
+  candidates?: { number: number; title: string; text: string }[],
 ) {
   const schema = judgmentPlanSchema
     .extend({
@@ -80,6 +87,17 @@ export async function planJudgment(
         ),
     })
     .superRefine((plan, ctx) => {
+      if (
+        candidates &&
+        (!plan.selections || plan.selections.some((n) => !candidates.some((c) => c.number === n)))
+      )
+        ctx.addIssue({
+          code: 'custom',
+          path: ['selections'],
+          message: 'Select only original candidate numbers before preparing the example.',
+        });
+      for (const message of exampleIssues(plan.workedExample))
+        ctx.addIssue({ code: 'custom', path: ['workedExample', 'probe'], message });
       if (plan.requiresWidget && plan.visualExperiment !== 'widget')
         ctx.addIssue({
           code: 'custom',
@@ -104,6 +122,7 @@ export async function planJudgment(
         });
     });
   const sample: z.infer<typeof schema> = {
+    ...(candidates && { selections: [] }),
     workedExample: {
       facts: '区分已知事实和示范假设。',
       conclusion: '由这些条件可推断到哪一步。',
@@ -154,6 +173,9 @@ export async function planJudgment(
           criteria,
           feedback,
           sequence,
+          candidates,
+          passages: candidates || !passages.length ? undefined : passages,
+          sourceNote: lessonEvidence(teachingBasis),
           ...(teachingBasis && { teachingBasis }),
         }),
       },

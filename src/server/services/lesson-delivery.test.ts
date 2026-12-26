@@ -207,3 +207,36 @@ databaseTest(
     }
   },
 );
+
+it('requires the matching verification receipt when approving a checked edition', async () => {
+  const env = getEnv();
+  const flags = {
+    LESSON_CLAIM_CHECK: env.LESSON_CLAIM_CHECK,
+    LESSON_INDEPENDENT_CHECK: env.LESSON_INDEPENDENT_CHECK,
+  };
+  try {
+    env.LESSON_CLAIM_CHECK = 'true';
+    env.LESSON_INDEPENDENT_CHECK = 'true';
+    const id = publicCards[0]!.id;
+    const spec = await publicCourseSpec(id);
+    const pack = await buildPublicEdition(spec, AbortSignal.timeout(10000));
+    const body = JSON.stringify(pack);
+    expect(verifyEdition(spec, body, editionHash(body))?.verification?.steps).toBe(
+      pack.content.steps.length,
+    );
+    for (const verification of [
+      undefined,
+      { ...pack.verification, steps: 0 },
+      { ...pack.verification, digest: 'a'.repeat(64) },
+    ]) {
+      const damaged = JSON.stringify({ ...pack, verification });
+      expect(verifyEdition(spec, damaged, editionHash(damaged))).toBeNull();
+    }
+    env.LESSON_INDEPENDENT_CHECK = 'false';
+    expect((await publicCourseSpec(id)).key).not.toBe(spec.key);
+    expect(verifyEdition(spec, body, editionHash(body))).toBeNull();
+    await expect(buildPublicEdition(spec, AbortSignal.timeout(10000))).rejects.toThrow('policy');
+  } finally {
+    Object.assign(env, flags);
+  }
+});

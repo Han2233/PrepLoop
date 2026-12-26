@@ -18,6 +18,7 @@ export const assessmentSchema = z.object({
     'coverage',
     'opening',
     'comparison',
+    'counterexample',
   ]),
   criteria: z.array(z.int().positive()),
 });

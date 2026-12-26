@@ -27,6 +27,8 @@ import { lessonPatchPrompt } from '../agents/tutor/local-revision';
 import { widgetReviewPrompt } from '../agents/tutor/widget-review';
 import { lessonOpeningPrompt } from '../agents/tutor/prompts';
 import { lessonWidgetPrompt } from '../agents/tutor/widget';
+import { lessonEvidence, lessonEvidenceVersion } from '../agents/tutor/lesson-evidence';
+import { listeningPrompt, challengePrompt } from '../agents/tutor/claims';
 import { findPublicLessonSources } from '../retrieval/search-knowledge-cards';
 import {
   publicLessonSourcesSchema,
@@ -322,12 +324,15 @@ export async function resolveLesson(
   const excerpt = input.retrieval.hits.find(
     (hit) => matchingCards.has(hit.cardId) && hit.text.length <= 2400,
   );
+  const note = lessonEvidence(teaching);
   const brief =
     teaching?.knowledge && teaching.reference
       ? lessonBriefSchema.parse({
           title: input.materials.skill,
-          text: teaching.knowledge,
-          ...(teaching.pitfall && { pitfall: teaching.pitfall }),
+          text: note ? note.rule + ' ' + note.condition : teaching.knowledge,
+          ...(note
+            ? { pitfall: note.boundary }
+            : teaching.pitfall && { pitfall: teaching.pitfall }),
           reference: {
             title: teaching.reference.title,
             url: teaching.reference.url,
@@ -393,6 +398,7 @@ export async function resolveLesson(
     resumeId: project.currentResumeId,
     jdId: project.currentJdId,
   };
+  const provider = (await readDeepSeekKeySuffix(ctx)) ? 'deepseek' : getEnv().AI_PROVIDER;
   const basis = digest([
     ...identifiers,
     ...(publicCandidates
@@ -415,6 +421,15 @@ export async function resolveLesson(
                 authorParams('lesson.plan'),
                 ...(inputVersion >= 4
                   ? [
+                      lessonEvidenceVersion,
+                      ...(getEnv().LESSON_CLAIM_CHECK === 'true'
+                        ? [
+                            listeningPrompt,
+                            challengePrompt,
+                            generationParams('lesson.listen', 'json_object'),
+                            generationParams('lesson.challenge', 'json_object'),
+                          ]
+                        : []),
                       ...(getEnv().LESSON_INDEPENDENT_CHECK === 'true'
                         ? [independentPrompt.id, independentPrompt.version]
                         : []),
@@ -432,7 +447,7 @@ export async function resolveLesson(
                 inputVersion < 4 ? '27' : lessonRevisionPrompt.version,
                 ...(inputVersion >= 4
                   ? [
-                      (await readDeepSeekKeySuffix(ctx)) ? 'deepseek' : getEnv().AI_PROVIDER,
+                      provider,
                       getEnv().DEEPSEEK_MODEL,
                       lessonOpeningAuditPrompt.version,
                       generationParams('lesson.opening', 'json_object'),
@@ -466,6 +481,7 @@ export async function resolveLesson(
   return {
     input,
     documents,
+    provider,
     basis,
     sourceHash,
     candidates,

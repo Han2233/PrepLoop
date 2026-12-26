@@ -45,7 +45,12 @@ export function lessonClock(previous: unknown, now: () => number = Date.now) {
     } else if (purpose === 'lesson.plan') metrics.planMs += ms;
     else if (purpose === 'lesson.select_sources') metrics.sourcesMs += ms;
     else if (purpose === 'lesson.generate' || purpose === 'lesson.opening') metrics.authorMs += ms;
-    else if (purpose === 'lesson.audit' || purpose === 'lesson.audit_opening')
+    else if (
+      purpose === 'lesson.audit' ||
+      purpose === 'lesson.listen' ||
+      purpose === 'lesson.challenge' ||
+      purpose === 'lesson.audit_opening'
+    )
       metrics.auditMs += ms;
     else if (purpose === 'lesson.patch' || purpose === 'lesson.revise') metrics.repairMs += ms;
     else metrics.otherMs += ms;

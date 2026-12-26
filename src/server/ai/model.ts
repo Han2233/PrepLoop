@@ -37,6 +37,13 @@ function requireComplete(reason: string | null, hasText: boolean) {
   if (!hasText) throw new ModelCallError('empty_content');
 }
 
+// A personal key can be added or removed between attempts. Never mix
+// offline and paid output under the same lesson identity.
+function checkLessonProvider(ctx: CallContext, transport: ModelTransport) {
+  if (ctx.expectedLessonProvider && ctx.expectedLessonProvider !== transport.provider)
+    throw new ModelCallError('lesson_provider_changed');
+}
+
 function parseOutput<S extends z.ZodType>(
   content: string,
   schema: S,
@@ -121,6 +128,7 @@ export function createModelAdapter(
       if (signal?.aborted) throw new ModelCallError('cancelled');
       const transport = await resolveTransport(ctx);
       if (signal?.aborted) throw new ModelCallError('cancelled');
+      checkLessonProvider(ctx, transport);
       const row = newAttempt(transport.provider, request, promptRef, ctx, invocationId, attempt);
       let output: z.output<S>;
       let issues: readonly z.core.$ZodIssue[] = [];
@@ -140,7 +148,10 @@ export function createModelAdapter(
             for (const kind of new Set(issues.map(interviewIssue))) ctx.onInterviewIssue(kind);
           if (
             attempt === 1 &&
-            (purpose === 'lesson.generate' ||
+            (purpose === 'lesson.plan' ||
+              purpose === 'lesson.listen' ||
+              purpose === 'lesson.challenge' ||
+              purpose === 'lesson.generate' ||
               purpose === 'lesson.revise' ||
               purpose === 'lesson.audit' ||
               purpose === 'lesson.opening' ||
@@ -267,6 +278,7 @@ export function createModelAdapter(
       if (signal.aborted) throw new ModelCallError('cancelled');
       const transport = await resolveTransport(ctx);
       if (signal.aborted) throw new ModelCallError('cancelled');
+      checkLessonProvider(ctx, transport);
       const row = newAttempt(transport.provider, request, promptRef, ctx);
       let failure: ModelCallError | undefined = new ModelCallError('cancelled');
       let hasText = false;

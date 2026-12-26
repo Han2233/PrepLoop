@@ -44,6 +44,14 @@ export function lessonDiagnostics(
       return {
         strategy: index === 0 ? 'initial' : local ? 'patch' : 'rewrite',
         reason,
+        ...(audit?.proof && {
+          verification: {
+            checkedSteps: audit.proof.checks.length,
+            problems: audit.proof.problems.map((p) => p.problem),
+            reused: audit.proof.reused,
+            probe: state.plan?.output.workedExample?.probe?.kind,
+          },
+        }),
         ...(audit && {
           missing: audit.output.checks.filter((c) => c.task === null).length,
           checks: (audit.output.reviews ?? []).map((r) => r.kind),

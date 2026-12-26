@@ -23,6 +23,7 @@ const envSchema = z
 
     // LLM: DeepSeek only (ADR-0003). "fake" = deterministic offline adapter for dev & tests.
     REVIEW_ADVANCE_ENABLED: z.enum(['true', 'false']).default('false'),
+    LESSON_CLAIM_CHECK: z.enum(['true', 'false']).default('false'),
     LESSON_INDEPENDENT_CHECK: z.enum(['true', 'false']).default('false'),
     PUBLIC_LESSON_DIGESTS: z.string().default(''),
     AI_PROVIDER: z.enum(['fake', 'deepseek']).default('fake'),

@@ -1,6 +1,4 @@
 import { lessonClock } from './lesson-timing';
-import { openingReady } from '../agents/tutor/opening';
-import { criteriaCovered } from '../domain/lesson-review';
 import type { generateStructured } from '../ai';
 import { isPersonalKeyErrorCode } from '../../lib/deepseek-key';
 import { ModelCallError } from '../ai/types';
@@ -12,6 +10,7 @@ import { getEnv } from '../env';
 import type { JobHandler } from '../jobs/worker';
 import {
   hasPublishableReview,
+  lessonPreview,
   LessonQualityError,
   lessonProgressSchema,
   planCheckpointSchema,
@@ -106,6 +105,7 @@ export function createLessonHandler(generate?: typeof generateStructured): JobHa
         resolved.input,
         {
           ...ctx,
+          expectedLessonProvider: resolved.provider,
           onLessonAttempt: timing.record,
           onLessonIssue: (kind, locations) => {
             counts[kind]++;
@@ -120,16 +120,12 @@ export function createLessonHandler(generate?: typeof generateStructured): JobHa
           // Some optional presentation fields normalize to undefined when the model sends
           // an invalid cue. The persisted checkpoint represents their absence in JSON.
           signal.throwIfAborted();
-          const current =
-            'initial' in state ? (state.revisions?.at(-1) ?? state).audit?.output : undefined;
-          const ready =
-            step === 'generating' || (step === 'auditing' && !current)
-              ? !!state.openingAudit && openingReady(state.openingAudit.output)
-              : (step === 'publishing' || step === 'checking_practice') &&
-                !!current &&
-                !current.moreIssues &&
-                !current.edits.length &&
-                criteriaCovered(current);
+          const ready = !!lessonPreview(
+            step,
+            state,
+            'staged' in parsed.data && !!parsed.data.staged,
+            getEnv().LESSON_CLAIM_CHECK === 'true',
+          );
           const next: JobProgress = {
             step,
             state: JSON.parse(
@@ -151,6 +147,7 @@ export function createLessonHandler(generate?: typeof generateStructured): JobHa
         (parsed.data.version ?? 1) >= 4,
         'staged' in parsed.data && parsed.data.staged,
         getEnv().LESSON_INDEPENDENT_CHECK === 'true',
+        getEnv().LESSON_CLAIM_CHECK === 'true',
       ).catch(async (error: unknown) => {
         // Preserve only the previous validated checkpoint and anonymous
         // counters. A failed response must never replace reviewed data.
@@ -221,6 +218,8 @@ export function createLessonHandler(generate?: typeof generateStructured): JobHa
       });
       return { status: 'succeeded', ...published };
     } catch (error) {
+      if (error instanceof ModelCallError && error.code === 'lesson_provider_changed')
+        throw new JobFailure('lesson_inputs_changed', false);
       if (error instanceof LessonQualityError) throw new JobFailure('lesson_quality_review', false);
       if (error instanceof AppError && !isPersonalKeyErrorCode(error.code))
         throw new JobFailure('lesson_source_missing', false);

@@ -3,13 +3,8 @@ import { z } from 'zod';
 import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 import { lessonResponse, type LessonStepTarget } from '../../lib/lesson';
 import { typicalDuration, type LessonGenerationSnapshot } from '../../lib/lesson-generation';
-import { criteriaCovered } from '../domain/lesson-review';
-import { openingReady } from '../agents/tutor/opening';
-import {
-  hasCurrentLessonAudits,
-  lessonProgressSchema,
-  planCheckpointSchema,
-} from '../pipelines/lesson';
+import { getEnv } from '../env';
+import { lessonPreview, lessonProgressSchema, planCheckpointSchema } from '../pipelines/lesson';
 import { readProject } from '../db/repositories/projects';
 import { jobs, lessonStepAnswers } from '../db/schema';
 import { AppError } from '../errors';
@@ -76,28 +71,19 @@ export async function lessonWorkspace(ctx: ServiceContext, projectId: string, le
           : undefined
       : undefined;
   const early = introductory?.success ? introductory.data : undefined;
-  const earlyAudit = early?.openingAudit?.output;
-  const verifiedOpening =
-    earlyAudit && openingReady(earlyAudit) ? early?.opening?.output.steps[0] : undefined;
-  // The existing full-draft gate remains as a fallback and for jobs queued before staged writing.
   const checked =
     active && (job.step === 'checking_practice' || job.step === 'publishing')
       ? lessonProgressSchema.safeParse(state)
       : undefined;
-  const latest =
-    checked?.success && hasCurrentLessonAudits(checked.data) && !checked.data.revised
-      ? (checked.data.revisions?.at(-1) ?? {
-          draft: checked.data.initial,
-          audit: checked.data.audit,
-        })
-      : undefined;
+  const progress = checked?.success ? checked.data : early;
   const first =
-    latest?.audit &&
-    !latest.audit.output.moreIssues &&
-    criteriaCovered(latest.audit.output) &&
-    latest.audit.output.edits.length === 0
-      ? latest.draft.output.steps[0]
-      : verifiedOpening;
+    progress &&
+    lessonPreview(
+      job.step,
+      progress,
+      'staged' in input.data && !!input.data.staged,
+      getEnv().LESSON_CLAIM_CHECK === 'true',
+    );
   const publicHits = input.data.version === 5 ? input.data.publicCandidates.hits : [];
   const selected = (checked?.success ? checked.data : early)?.sourceSelection?.passages;
   // A source choice is only an index into the immutable public snapshot, never model-authored text.

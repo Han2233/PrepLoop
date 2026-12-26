@@ -3,6 +3,17 @@ import { preparePrompt, prepareStructuredPrompt, type ModelPrompt } from './prom
 
 // Only these application-authored refinement messages may be sent verbatim.
 const lessonRules = new Set([
+  'Rank the same unique items twice and choose a cutoff within the list.',
+  'Check eligibility within the stated cutoff in each order.',
+  'Count both missing and additional occurrences, including duplicates.',
+  'Count unique group keys and distinct non-null identities across all rows.',
+  'Use each one-based start index once in the completion order.',
+  'Return the winning start index under the specified policy.',
+  'Allow the action only if every required condition is present.',
+  'Use the numbered line from the corresponding step.',
+  'Use a numbered line from this draft.',
+  'Select only original candidate numbers before preparing the example.',
+
   'Quote the spoken explanation heard at first use.',
   'Check each narration once in order.',
   'List each term once at its first spoken step.',
@@ -90,6 +101,9 @@ export function prepareLessonSchemaRetry(
   schema: z.ZodType,
   issues: readonly z.core.$ZodIssue[],
   purpose:
+    | 'lesson.plan'
+    | 'lesson.listen'
+    | 'lesson.challenge'
     | 'lesson.generate'
     | 'lesson.revise'
     | 'lesson.audit'

@@ -47,6 +47,39 @@ function setup(scripts: FakeScripts = {}) {
 }
 
 describe('structured output', () => {
+  it('rejects a fallback to offline output before sending or recording a lesson request', async () => {
+    const { rows, input } = setup();
+    const fake = new FakeLLM();
+    const complete = vi.spyOn(fake, 'complete');
+    const model = createModelAdapter(fake, 'deepseek-flash');
+    await expect(
+      model.generateStructured({
+        ...input,
+        purpose: 'lesson.plan',
+        ctx: { ...input.ctx, expectedLessonProvider: 'deepseek' },
+      }),
+    ).rejects.toMatchObject({ code: 'lesson_provider_changed' });
+    expect(complete).not.toHaveBeenCalled();
+    expect(rows).toHaveLength(0);
+  });
+  it('blocks a switch to a paid provider on the schema retry and records only the first attempt', async () => {
+    const { rows, input } = setup();
+    const first = new FakeLLM({ 'lesson.generate': [{ content: '{' }] });
+    const changed = { provider: 'deepseek' as const, complete: vi.fn(), stream: vi.fn() };
+    const resolve = vi.fn().mockResolvedValueOnce(first).mockResolvedValue(changed);
+    const model = createModelAdapter(resolve, 'deepseek-flash');
+    await expect(
+      model.generateStructured({
+        ...input,
+        purpose: 'lesson.generate',
+        ctx: { ...input.ctx, expectedLessonProvider: 'fake' },
+      }),
+    ).rejects.toMatchObject({ code: 'lesson_provider_changed' });
+    expect(resolve).toHaveBeenCalledTimes(2);
+    expect(changed.complete).not.toHaveBeenCalled();
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ provider: 'fake', errorCode: 'invalid_json' });
+  });
   it('returns validated data and records only version and usage metadata', async () => {
     const { rows, model, input } = setup();
     const result = await model.generateStructured(input);
@@ -259,6 +292,22 @@ describe('lesson schema retries', () => {
 });
 
 describe('stream lifecycle', () => {
+  it('checks a pinned provider before the stream starts', async () => {
+    const { rows, input } = setup();
+    const fake = new FakeLLM();
+    const stream = vi.spyOn(fake, 'stream');
+    const model = createModelAdapter(fake, 'deepseek-flash');
+    const reader = model
+      .streamChat({
+        ...input,
+        purpose: 'tutor.chat',
+        ctx: { ...input.ctx, expectedLessonProvider: 'deepseek' },
+      })
+      .getReader();
+    await expect(reader.read()).rejects.toMatchObject({ code: 'lesson_provider_changed' });
+    expect(stream).not.toHaveBeenCalled();
+    expect(rows).toHaveLength(0);
+  });
   it('reports a truncated stream after delivering text once and does not replay it', async () => {
     const { model, rows, input } = setup({
       'tutor.chat': [{ chunks: [{ content: 'first' }, { finishReason: 'length' }] }],
