@@ -12,6 +12,7 @@ scripts/**
 !scripts/migrate.ts
 !content/
 content/**
+!content/interview-bank.json
 !content/roles/
 !content/roles/**
 !content/knowledge-cards/

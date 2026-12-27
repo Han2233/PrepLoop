@@ -16,6 +16,8 @@ describe('parseEnv', () => {
     const env = parseEnv({});
     expect(env.NODE_ENV).toBe('development');
     expect(env.LESSON_INDEPENDENT_CHECK).toBe('false');
+    expect(env.LESSON_CLAIM_CHECK).toBe('false');
+    expect(env.LESSON_AUDIT_SHADOW).toBe('off');
     expect(env.REVIEW_ADVANCE_ENABLED).toBe('false');
     expect(env.PUBLIC_LESSON_DIGESTS).toBe('');
     expect(env.AI_PROVIDER).toBe('fake');

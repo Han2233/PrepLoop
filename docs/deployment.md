@@ -34,6 +34,15 @@ docker compose -f compose.production.yml logs --tail 10 worker
 
 Compose 等待 PostgreSQL 健康，执行版本里的追加迁移，迁移成功后启动 Web 和 worker。迁移容器应以 0 退出。Web 应报告 healthy，worker 应记录 `worker.ready`。更新前先备份，再切换镜像标签并执行相同命令。
 
+### 升级到 v1.0.0
+
+1. 暂停新请求，等待正在处理的任务结束。按[备份与恢复](#备份与恢复)保存数据、媒体与配置。升级时在备份步骤中先停在复制配置之后，保持旧 Web 和 worker 停止。
+2. 使用新标签构建镜像。镜像会用运行账户加载公共题库并校验格式。保留旧镜像、数据库卷、媒体卷和 `BETTER_AUTH_SECRET`。更新 `PREPLOOP_IMAGE` 后用上面的 Compose 命令启动，确保 Web 和 worker 同步更新。
+3. 用 `docker compose -f compose.production.yml logs migrate` 和 `ps -a` 确认迁移成功。最后一项迁移 `0030_lesson_practice.sql` 增加每课练习记录和账户选择标记，保留已有课程、阅读进度与练习开关。若旧备课任务提示输入已变更，在当前项目重新发起。
+4. 核对首页示例、旧项目与课内进度。免登录示例使用预设内容。测试真实项目时，已保存的个人 Key 可能产生费用，即使管理员在本地将 `AI_PROVIDER` 设为 `fake`。离线验收请使用独立数据库、未保存 Key 的账号，网站和 worker 均设为 `AI_PROVIDER=fake`、`SPEECH_PROVIDER=fake`。
+
+本版沿用整课审核。额外独立解题、事实核验试验、并行整审和文字面试提前复盘默认关闭，公共成课批准列表为空。自行维护环境变量时可对照 [.env.example](../.env.example) 检查两端设置。更新公共考点按照[题库维护说明](interview-bank-maintenance.md)操作，检查通过后重新构建镜像。
+
 ## 入口与账户
 
 反向代理转发到 `http://127.0.0.1:3210`，传递真实的公开 Host 和 `X-Forwarded-Proto: https`。关闭响应缓冲以支持流式回复，为录音上传保留足够的请求体大小（当前上限 128 MiB，代理可设 130 MiB）。证书由入口维护者自动续期。PostgreSQL 无宿主机端口映射。

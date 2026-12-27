@@ -27,6 +27,12 @@ it('sets up an independent checkout with registration and leaves existing settin
     expect(stdout).not.toContain(secret);
     expect(env.AI_PROVIDER).toBe('fake');
     expect(env.DEEPSEEK_API_KEY).toBe('');
+    expect(env.SPEECH_PROVIDER).toBe('fake');
+    expect(env.REVIEW_ADVANCE_ENABLED).toBe('false');
+    expect(env.LESSON_INDEPENDENT_CHECK).toBe('false');
+    expect(env.LESSON_CLAIM_CHECK).toBe('false');
+    expect(env.LESSON_AUDIT_SHADOW).toBe('off');
+    expect(env.PUBLIC_LESSON_DIGESTS).toBe('');
     return { dir, secret, contents };
   }
   const first = await checkout();

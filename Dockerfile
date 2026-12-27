@@ -9,6 +9,7 @@ ENV NEXT_TELEMETRY_DISABLED=1
 COPY tsconfig.json next.config.ts ./
 COPY src ./src
 COPY scripts/worker.ts scripts/migrate.ts ./scripts/
+COPY --chmod=0644 content/interview-bank.json ./content/interview-bank.json
 COPY content/roles ./content/roles
 COPY content/knowledge-cards ./content/knowledge-cards
 COPY drizzle ./drizzle
@@ -31,5 +32,7 @@ COPY --from=build /app/scripts ./scripts
 COPY --from=build /app/tsconfig.json ./tsconfig.json
 RUN mkdir -p .next/cache /data && chown -R node:node .next/cache /data
 USER node
+# Verify the worker can read and validate the shipped bank as the runtime user.
+RUN node --import tsx -e "require('./src/server/domain/public-bank.ts')"
 EXPOSE 3000
 CMD ["node", "server.js"]
