@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { lessonV2MetaSchema, type LessonV2Meta } from './compose-v2';
 import { groundClassroomQuestion } from './classroom-grounding';
 import { isSmallTalk } from './small-talk';
 import type { Lesson, PracticeItem } from '../../../lib/lesson';
@@ -8,6 +9,26 @@ import type { CallContext } from '../../ai/call-record';
 import type { LessonRetrievalSnapshot } from '../../retrieval/retrieval-snapshot';
 
 type Course = { content: Lesson; retrieval: LessonRetrievalSnapshot };
+
+const v2SimulatorKinds = new Set(['interleaving', 'budget_sim', 'pipeline_probe']);
+
+function readLessonV2Meta(content: unknown): LessonV2Meta | null {
+  if (!content || typeof content !== 'object') return null;
+  const record = content as Record<string, unknown>;
+  for (const key of ['v2', 'lessonV2Meta'] as const) {
+    const parsed = lessonV2MetaSchema.safeParse(record[key]);
+    if (parsed.success) return parsed.data;
+  }
+  return null;
+}
+
+function isV2Lesson(content: Lesson): boolean {
+  if (readLessonV2Meta(content)) return true;
+  return content.steps.some((step) => {
+    const diagram = step.diagram as { kind?: unknown } | undefined;
+    return typeof diagram?.kind === 'string' && v2SimulatorKinds.has(diagram.kind);
+  });
+}
 function visibleQuestion(item: PracticeItem) {
   return {
     kind: item.kind,
@@ -47,8 +68,12 @@ export async function tutorReply(
   };
   // A greeting or a thank-you asks nothing about the exercise: answer it without the task (M5-04).
   const casual = input.intent !== 'hint' && isSmallTalk(input.question);
+  const v2Meta = readLessonV2Meta(course.content);
+  const v2Lesson = Boolean(v2Meta) || isV2Lesson(course.content);
+  // V2 lessons skip the context-stripping tutor.ground round-trip so tutor.chat keeps full
+  // lesson context, conversation history, and optional simulator state with fast TTFT.
   const relation =
-    input.intent !== 'hint' && !casual
+    !v2Lesson && input.intent !== 'hint' && !casual
       ? await groundClassroomQuestion(caseInput, ctx, signal, generate)
       : null;
   const materials =
@@ -59,6 +84,10 @@ export async function tutorReply(
         }
       : {
           title,
+          ...(v2Meta && {
+            pitch60s: v2Meta.pitch60s,
+            speakBackPrompt: v2Meta.speakBackDrill.prompt,
+          }),
           steps: steps.map(({ id, title, body, narration, check, diagram, widget }) => ({
             id,
             title,

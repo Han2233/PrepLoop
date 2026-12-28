@@ -498,3 +498,92 @@ it('answers a greeting without checking a relation or bringing up the exercise',
     stepQuestion: question.prompt,
   });
 });
+
+it('skips tutor.ground for v2 lessons so tutor.chat keeps full lesson context, history, and simulator state', async () => {
+  const v2Course = {
+    content: {
+      title: '补贴与 ROI 权衡实战短课',
+      objectives: ['掌握主指标与护栏指标权衡'],
+      skillId: 'product_ops.roi',
+      sourcePassageIds: [],
+      practice: [],
+      steps: [
+        {
+          id: 'step-1',
+          title: '指标权衡推演',
+          body: '拉高补贴会提升转化，但会压低 ROI。',
+          narration: '试着调高补贴比例观察 ROI 变化。',
+          sourcePassageIds: [],
+        },
+      ],
+      v2: {
+        version: 2 as const,
+        format: 'interactive' as const,
+        pitch60s: '先明确主指标与护栏指标，再设定止损阈值。',
+        interviewTraps: [
+          {
+            trapQuestion: '转化涨了但 ROI 跌破 1 怎么办？',
+            weakAnswer: '继续观察一段时间。',
+            strongAnswer: '立即触发护栏阈值收紧门槛或缩减补贴档位。',
+            why: '强答给出了明确止损动作。',
+          },
+        ],
+        speakBackDrill: {
+          prompt: '60 秒讲清补贴权衡框架。',
+          keySignals: ['主指标与护栏指标', '止损阈值'],
+          sampleStrongAnswer: '先看转化与 ROI，触线即回滚。',
+        },
+      },
+    } as unknown as Parameters<typeof tutorReply>[1]['content'],
+    retrieval: { ...retrievalDefaults, roleId: 'product_ops', query: '', skillIds: [], hits: [] },
+  };
+  const history = [
+    {
+      turnId: '7a1d2c3b-4e5f-4a6b-8c7d-9e0f1a2b3c40',
+      stepId: 'step-1',
+      role: 'user' as const,
+      content: '护栏指标一般怎么定？',
+      citedPassageIds: [],
+    },
+    {
+      turnId: '7a1d2c3b-4e5f-4a6b-8c7d-9e0f1a2b3c40',
+      stepId: 'step-1',
+      role: 'assistant' as const,
+      content: '按盈亏平衡线设定下限。',
+      citedPassageIds: [],
+    },
+  ];
+  const llm = new FakeLLM();
+  const complete = vi.spyOn(llm, 'complete');
+  const stream = vi.fn(
+    (_request: Parameters<typeof streamChat>[0]) => new ReadableStream<string>(),
+  );
+  const turnId = '7a1d2c3b-4e5f-4a6b-8c7d-9e0f1a2b3c41';
+
+  await tutorReply(
+    ctx,
+    v2Course,
+    history,
+    {
+      turnId,
+      stepId: 'step-1',
+      question: '把激励比例拉到 25% 后 ROI 为什么告警了？',
+      widgetState: '激励比例=25%, 预估转化率=23.6%, ROI=1.1x (告警)',
+    },
+    undefined,
+    stream,
+    createModelAdapter(llm, 'fake').generateStructured,
+  );
+
+  expect(complete).not.toHaveBeenCalled();
+  expect(stream).toHaveBeenCalledTimes(1);
+  const sent = stream.mock.calls[0]![0].messages;
+  expect(sent[0]!.content).toContain('先明确主指标与护栏指标，再设定止损阈值。');
+  expect(sent[0]!.content).toContain('指标权衡推演');
+  expect(JSON.stringify(sent)).toContain('按盈亏平衡线设定下限。');
+  expect(JSON.parse(sent.at(-1)!.content as string)).toMatchObject({
+    stepId: 'step-1',
+    question: '把激励比例拉到 25% 后 ROI 为什么告警了？',
+    widgetState: '激励比例=25%, 预估转化率=23.6%, ROI=1.1x (告警)',
+  });
+});
