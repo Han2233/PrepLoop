@@ -4,7 +4,7 @@ import { InterviewSettingsForm, hasUnsavedInterviewSettings } from './settings-f
 
 const initial = { mainQuestionCount: 3, maxFollowUps: 2 };
 
-it('keeps the start action separate from saving and shows the estimate first', () => {
+it('renders a single unified form with inline steppers and estimate before starting', () => {
   const html = renderToStaticMarkup(
     <InterviewSettingsForm
       initial={initial}
@@ -14,16 +14,17 @@ it('keeps the start action separate from saving and shows the estimate first', (
   );
   expect(html).toContain('3 道主问题 · 每题最多追问 2 次 · 约 9–15 分钟');
   expect(html.indexOf('约 9–15 分钟')).toBeLessThan(html.indexOf('开始面试'));
-  expect(html.match(/<form /g)).toHaveLength(2);
+  expect(html.match(/<form /g)).toHaveLength(1);
+  expect(html).not.toContain('<select');
 });
 
-it('requires saving a change to either setting before starting', () => {
+it('tracks unsaved changes to either question count or follow-up limit', () => {
   expect(hasUnsavedInterviewSettings(initial, initial)).toBe(false);
   expect(hasUnsavedInterviewSettings({ ...initial, mainQuestionCount: 1 }, initial)).toBe(true);
   expect(hasUnsavedInterviewSettings({ ...initial, maxFollowUps: 0 }, initial)).toBe(true);
 });
 
-it('shows the available questions for this interview without changing the saved preference', () => {
+it('shows the available questions for this interview without mutating the saved preference', () => {
   const html = renderToStaticMarkup(
     <InterviewSettingsForm
       initial={{ ...initial, mainQuestionCount: 10 }}
@@ -33,18 +34,19 @@ it('shows the available questions for this interview without changing the saved 
     />,
   );
   expect(html).toContain('本场 6 道主问题 · 最多回答 18 次 · 约 18–30 分钟');
-  expect(html).toContain('<option value="10" selected="">10 道</option>');
+  expect(html).toContain('name="mainQuestionCount" value="10"');
 });
 
-it('shows the settings but withholds the start action when no topics are ready', () => {
+it('shows account settings steppers without start action when no topics are ready', () => {
   const html = renderToStaticMarkup(
     <InterviewSettingsForm initial={initial} availableTopics={0} action={async () => ({})} />,
   );
   expect(html).not.toContain('0 道主问题');
   expect(html).not.toContain('开始面试');
+  expect(html).toContain('保存设置');
 });
 
-it('offers an optional session setup with role and time while keeping saved question preferences', () => {
+it('renders modern pill groups for interview mode, duration, and interviewer pressure in one form', () => {
   const html = renderToStaticMarkup(
     <InterviewSettingsForm
       initial={{ ...initial, mainQuestionCount: 10 }}
@@ -54,17 +56,33 @@ it('offers an optional session setup with role and time while keeping saved ques
       start={{ label: '开始面试', action: async () => {} }}
     />,
   );
-  expect(html).toContain('HR 初面');
-  expect(html).toContain('业务主管面');
-  expect(html).toContain('按保存题量');
-  expect(html).toContain('30 分钟');
+  for (const label of [
+    '综合面',
+    '简历项目深挖',
+    '专业技术面',
+    '业务主管面',
+    'HR 初面',
+    '5 分钟',
+    '15 分钟',
+    '30 分钟',
+    '45 分钟',
+    '自定义题量',
+    '温和引导',
+    '标准大厂',
+    '压力深挖',
+  ]) {
+    expect(html).toContain(label);
+  }
+  expect(html).toContain('name="round" value="combined"');
+  expect(html).toContain('name="minutes" value=""');
+  expect(html).toContain('name="durationMinutes" value=""');
+  expect(html).toContain('name="pressure" value="standard"');
   expect(html).toContain('本场 6 道主问题 · 最多回答 18 次');
-  expect(html).toContain('<option value="10" selected="">10 道</option>');
-  expect(html.indexOf('预计用时')).toBe(-1);
-  expect(html.match(/<form /g)).toHaveLength(2);
+  expect(html).not.toContain('<select');
+  expect(html.match(/<form /g)).toHaveLength(1);
 });
 
-it('offers an intent for a returning candidate without a second start form', () => {
+it('offers intent pills for returning candidates without creating a second form', () => {
   const html = renderToStaticMarkup(
     <InterviewSettingsForm
       initial={initial}
@@ -74,10 +92,10 @@ it('offers an intent for a returning candidate without a second start form', () 
       start={{ label: '开始面试', action: async () => {} }}
     />,
   );
-  expect(html).toContain('name="intent"');
+  expect(html).toContain('name="intent" value="expand"');
   expect(html).toContain('拓展新场景');
   expect(html).toContain('复练薄弱点');
-  expect(html.match(/<form /g)).toHaveLength(2);
+  expect(html.match(/<form /g)).toHaveLength(1);
 });
 
 it('only offers paid advance checks as an unchecked per-session choice', () => {

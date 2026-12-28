@@ -52,6 +52,14 @@ export async function startAnswerRecording() {
       release();
     }
     return {
+      stream,
+      pause() {
+        if (recorder.state === 'recording' && typeof recorder.pause === 'function')
+          recorder.pause();
+      },
+      resume() {
+        if (recorder.state === 'paused' && typeof recorder.resume === 'function') recorder.resume();
+      },
       cancel: stop,
       async finish() {
         stop();

@@ -10,8 +10,15 @@ import {
 } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { Keyboard, Lightbulb, Mic } from 'lucide-react';
+import { Keyboard, Lightbulb, Mic, NotebookPen } from 'lucide-react';
 import type { ClipTarget } from '@/lib/answer-clips';
+import type { RoleArchetype, ScratchpadMode } from '@/lib/role-archetype';
+import { cn } from '@/lib/utils';
+import {
+  defaultScratchpadMode,
+  formatScratchpadAttachment,
+  ScratchpadPanel,
+} from './scratchpad-panel';
 import { VoiceAnswer, type RecordingState } from './voice-answer';
 import { answerLimit } from '@/lib/interviews';
 import { Button } from '../ui/button';
@@ -68,11 +75,13 @@ export function AnswerForm({
   hint,
   hintLevel,
   guide,
+  archetype = 'design_general',
 }: {
   skip?: () => Promise<string>;
   hint?: (level: 1 | 2) => Promise<string>;
   hintLevel?: 1 | 2;
   guide?: PracticeGuide;
+  archetype?: RoleArchetype;
   action: (previous: string, form: FormData) => Promise<string>;
   onCapture: (active: boolean) => void;
   onSubmitAnswer: () => void;
@@ -135,6 +144,12 @@ export function AnswerForm({
   }
   const [typed, setTyped] = useState<string | null>(null);
   const text = typed ?? storedText;
+  const [scratchpadOpen, setScratchpadOpen] = useState(false);
+  const [scratchpadMode, setScratchpadMode] = useState<ScratchpadMode>(() =>
+    defaultScratchpadMode(archetype),
+  );
+  const [scratchpadText, setScratchpadText] = useState('');
+  const [includeScratchpad, setIncludeScratchpad] = useState(true);
   const [recording, setRecording] = useState<RecordingState>({ phase: 'idle', atRisk: false });
   const atRisk = voice && recording.atRisk;
   const voiceReady = recording.phase === 'ready';
@@ -212,6 +227,14 @@ export function AnswerForm({
   const [error, submit, pending] = useActionState(async (previous: string, form: FormData) => {
     onSubmitAnswer();
     if (confirmation === 'end') form.set('finish', 'yes');
+    if (includeScratchpad && scratchpadText.trim()) {
+      const currentAnswer = String(form.get('answer') ?? '');
+      const attachment = formatScratchpadAttachment(scratchpadMode, scratchpadText);
+      if (attachment) {
+        const combined = (currentAnswer + attachment).slice(0, answerLimit);
+        form.set('answer', combined);
+      }
+    }
     let result: string;
     try {
       result = await action(previous, form);
@@ -219,6 +242,7 @@ export function AnswerForm({
       return submitRetry;
     }
     if (!result) {
+      setScratchpadText('');
       try {
         const clip = sessionStorage.getItem(draftKey + ':clip');
         if (clip) sessionStorage.removeItem(draftKey + ':clip:' + clip);
@@ -284,33 +308,50 @@ export function AnswerForm({
       >
         <div className="flex flex-wrap items-center justify-between gap-2">
           <span className="text-body font-semibold">你的回答</span>
-          <div role="group" aria-label="回答方式" className="bg-muted flex gap-1 rounded-full p-1">
+          <div className="flex flex-wrap items-center gap-2">
             <Button
               type="button"
-              variant={voice ? 'ghost' : 'secondary'}
+              variant={scratchpadOpen ? 'soft' : 'ghost'}
               size="sm"
-              aria-pressed={!voice}
-              onClick={() => {
-                if (voice) choose(false);
-              }}
-              disabled={busy || atRisk || confirmation === 'end'}
-            >
-              <Keyboard aria-hidden />
-              文字回答
-            </Button>
-            <Button
-              type="button"
-              variant={voice ? 'secondary' : 'ghost'}
-              size="sm"
-              aria-pressed={voice}
-              onClick={() => {
-                if (!voice) choose(true);
-              }}
+              aria-pressed={scratchpadOpen}
               disabled={busy || confirmation === 'end'}
+              onClick={() => setScratchpadOpen((open) => !open)}
             >
-              <Mic aria-hidden />
-              语音回答
+              <NotebookPen aria-hidden />
+              工作台草稿板
             </Button>
+            <div
+              role="group"
+              aria-label="回答方式"
+              className="bg-muted flex gap-1 rounded-full p-1"
+            >
+              <Button
+                type="button"
+                variant={voice ? 'ghost' : 'secondary'}
+                size="sm"
+                aria-pressed={!voice}
+                onClick={() => {
+                  if (voice) choose(false);
+                }}
+                disabled={busy || atRisk || confirmation === 'end'}
+              >
+                <Keyboard aria-hidden />
+                文字回答
+              </Button>
+              <Button
+                type="button"
+                variant={voice ? 'secondary' : 'ghost'}
+                size="sm"
+                aria-pressed={voice}
+                onClick={() => {
+                  if (!voice) choose(true);
+                }}
+                disabled={busy || confirmation === 'end'}
+              >
+                <Mic aria-hidden />
+                语音回答
+              </Button>
+            </div>
           </div>
         </div>
         {hint && (
@@ -348,53 +389,68 @@ export function AnswerForm({
             </p>
           </div>
         )}
-        {voice ? (
-          <VoiceAnswer
-            key={voiceResetKey}
-            target={target}
-            draftKey={draftKey}
-            disabled={busy || confirmation === 'end'}
-            onRecording={setRecording}
-            onCapture={onCapture}
-            onClipChange={notifyDraftChange}
-          />
-        ) : (
-          <textarea
-            value={text}
-            aria-label="你的回答"
-            name="answer"
-            id="answer"
-            required
-            maxLength={answerLimit}
-            rows={5}
-            readOnly={busy || confirmation === 'end'}
-            onChange={(e) => {
-              setTyped(e.target.value);
-              try {
-                sessionStorage.setItem(draftKey, e.target.value);
-              } catch {
-                /* Storage is optional. */
-              }
-              notifyDraftChange();
-            }}
-            onKeyDown={(e) => {
-              if (
-                !isSubmitShortcut({
-                  key: e.key,
-                  metaKey: e.metaKey,
-                  ctrlKey: e.ctrlKey,
-                  isComposing: e.nativeEvent.isComposing,
-                })
-              )
-                return;
-              if (busy || confirmation === 'end' || draft === 'other') return;
-              e.preventDefault();
-              formRef.current?.requestSubmit();
-            }}
-            className="border-input bg-background text-body w-full resize-y rounded-lg border p-3 leading-relaxed"
-            placeholder="写下你的思路…"
-          />
-        )}
+        <div className={cn('grid gap-3', scratchpadOpen && 'lg:grid-cols-2 lg:items-start')}>
+          <div className="grid min-w-0 gap-3">
+            {voice ? (
+              <VoiceAnswer
+                key={voiceResetKey}
+                target={target}
+                draftKey={draftKey}
+                disabled={busy || confirmation === 'end'}
+                onRecording={setRecording}
+                onCapture={onCapture}
+                onClipChange={notifyDraftChange}
+              />
+            ) : (
+              <textarea
+                value={text}
+                aria-label="你的回答"
+                name="answer"
+                id="answer"
+                required
+                maxLength={answerLimit}
+                rows={scratchpadOpen ? 8 : 5}
+                readOnly={busy || confirmation === 'end'}
+                onChange={(e) => {
+                  setTyped(e.target.value);
+                  try {
+                    sessionStorage.setItem(draftKey, e.target.value);
+                  } catch {
+                    /* Storage is optional. */
+                  }
+                  notifyDraftChange();
+                }}
+                onKeyDown={(e) => {
+                  if (
+                    !isSubmitShortcut({
+                      key: e.key,
+                      metaKey: e.metaKey,
+                      ctrlKey: e.ctrlKey,
+                      isComposing: e.nativeEvent.isComposing,
+                    })
+                  )
+                    return;
+                  if (busy || confirmation === 'end' || draft === 'other') return;
+                  e.preventDefault();
+                  formRef.current?.requestSubmit();
+                }}
+                className="border-input bg-background text-body w-full resize-y rounded-lg border p-3 leading-relaxed"
+                placeholder="写下你的思路…"
+              />
+            )}
+          </div>
+          {scratchpadOpen && (
+            <ScratchpadPanel
+              mode={scratchpadMode}
+              onModeChange={setScratchpadMode}
+              value={scratchpadText}
+              onChange={setScratchpadText}
+              includeWithAnswer={includeScratchpad}
+              onIncludeChange={setIncludeScratchpad}
+              disabled={busy || confirmation === 'end'}
+            />
+          )}
+        </div>
         {!voice && confirmation !== 'end' && text && (
           <p className="text-meta text-muted-foreground">草稿仅在此标签页保留</p>
         )}

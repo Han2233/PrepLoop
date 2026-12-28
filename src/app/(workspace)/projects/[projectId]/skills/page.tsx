@@ -1,7 +1,7 @@
 import { QuickPractice } from '@/components/interviews/quick-practice';
 import { PageHeader } from '@/components/common/page-header';
 import { comparisonPath } from '@/lib/answer-comparison';
-import { ArrowLeft, ArrowRight, Layers3, Route } from 'lucide-react';
+import { ArrowLeft, ArrowRight, ChevronDown, Layers3, Route } from 'lucide-react';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { z } from 'zod';
@@ -9,7 +9,7 @@ import { EmptyState } from '@/components/common/page-state';
 import { StartLesson } from '@/components/lessons/start-lesson';
 import { ProjectDate } from '@/components/projects/document-meta';
 import { AnswerQuote } from '@/components/skills/answer-quote';
-import { CoreDutyRing, RouteProgressRing } from '@/components/skills/route-progress';
+import { RouteProgressRing } from '@/components/skills/route-progress';
 import { SkillArea } from '@/components/skills/skill-area';
 import { SkillStatusBadge } from '@/components/skills/skill-status-badge';
 import { Button } from '@/components/ui/button';
@@ -136,6 +136,90 @@ function RecordCard({
   );
 }
 
+const dutyStatusMeta = [
+  { key: 'confirmed', label: '已有回答证据', dot: 'bg-status-demonstrated' },
+  { key: 'needs_evidence', label: '答过待补', dot: 'bg-status-gap' },
+  { key: 'unpracticed', label: '未练', dot: 'bg-track' },
+  { key: 'missing', label: '缺可练题', dot: 'bg-status-unverified' },
+] as const;
+
+function FeaturedDutyProgress({
+  duties,
+}: {
+  duties: readonly { title: string; status: (typeof dutyStatusMeta)[number]['key'] }[];
+}) {
+  const total = duties.length;
+  const confirmed = duties.filter((d) => d.status === 'confirmed').length;
+  const pct = total > 0 ? (confirmed / total) * 100 : 0;
+  const counts = Object.fromEntries(
+    dutyStatusMeta.map(({ key }) => [key, duties.filter((d) => d.status === key).length]),
+  ) as Record<(typeof dutyStatusMeta)[number]['key'], number>;
+  return (
+    <div className="grid gap-3">
+      <div className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-4 gap-y-2 sm:gap-x-6">
+        <div
+          role="img"
+          aria-label={
+            '路线共 ' +
+            total +
+            ' 项核心职责，' +
+            dutyStatusMeta.map(({ key, label }) => label + ' ' + counts[key]).join('，')
+          }
+          className="relative grid size-28 shrink-0 place-items-center sm:size-36"
+        >
+          <svg viewBox="0 0 120 120" aria-hidden className="absolute inset-0 size-full -rotate-90">
+            <circle cx="60" cy="60" r="52" className="stroke-track fill-none" strokeWidth="11" />
+            {confirmed > 0 && (
+              <circle
+                cx="60"
+                cy="60"
+                r="52"
+                pathLength="100"
+                strokeWidth="11"
+                className="stroke-status-demonstrated fill-none"
+                strokeDasharray={`${Math.max(pct - 1.2, 0.4)} 100`}
+              />
+            )}
+          </svg>
+          <span className="grid justify-items-center text-center" aria-hidden>
+            <span className="text-heading leading-none font-bold tabular-nums">
+              {confirmed}
+              <span className="text-meta text-muted-foreground font-semibold"> / {total}</span>
+            </span>
+            <span className="text-caption text-muted-foreground mt-1">已有回答证据</span>
+          </span>
+        </div>
+        <ul className="grid min-w-0 gap-1.5" aria-label="核心职责状态">
+          {dutyStatusMeta.map(({ key, label, dot }) => (
+            <li key={key} className="text-caption sm:text-meta flex items-center gap-2">
+              <span aria-hidden className={cn('size-2.5 shrink-0 rounded-full', dot)} />
+              <span className="flex-1">{label}</span>
+              <span className="font-semibold tabular-nums">{counts[key]}</span>
+            </li>
+          ))}
+        </ul>
+      </div>
+      <details className="group min-w-0">
+        <summary className="text-caption text-primary-soft-foreground flex w-fit cursor-pointer list-none items-center gap-1 font-medium hover:underline">
+          查看 {total} 项核心职责明细
+          <ChevronDown aria-hidden className="size-3.5 group-open:rotate-180" />
+        </summary>
+        <ul className="bg-card/80 rounded-item text-caption text-muted-foreground mt-2 grid gap-1.5 p-3">
+          {duties.map(({ title, status }) => {
+            const meta = dutyStatusMeta.find((item) => item.key === status);
+            return (
+              <li key={title} className="flex items-center justify-between gap-2">
+                <span className="wrap-anywhere">{title}</span>
+                <span className="shrink-0 font-medium">{meta?.label}</span>
+              </li>
+            );
+          })}
+        </ul>
+      </details>
+    </div>
+  );
+}
+
 export default async function SkillMapPage({
   params,
   searchParams,
@@ -198,7 +282,7 @@ export default async function SkillMapPage({
           </div>
           <div className="w-full max-w-md min-w-0 lg:justify-self-end">
             {view.duties ? (
-              <CoreDutyRing duties={view.duties} />
+              <FeaturedDutyProgress duties={view.duties} />
             ) : (
               <RouteProgressRing
                 completedLessons={view.completedLessons}

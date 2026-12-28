@@ -14,6 +14,11 @@ import { Card } from '../ui/card';
 import { actionIcons, groupStyles } from './feedback-groups';
 
 const tileOrder = ['demonstrated', 'practice', 'clarify'] as const;
+const tileLabels: Record<(typeof tileOrder)[number], string> = {
+  demonstrated: '已展现',
+  practice: '待补强',
+  clarify: '待澄清',
+};
 /** Follow-up actions shown before the list folds. */
 const shownActions = 5;
 
@@ -110,10 +115,11 @@ export function ReportOverview({
             </p>
           </div>
         </div>
-        {hasFeedback && !compact && (
+        {hasFeedback && (
           <ul aria-label="本场反馈" className="grid grid-cols-3 gap-2 sm:gap-2.5">
             {tileOrder.map((group) => {
-              const { label, icon: Icon, ink, hover } = groupStyles[group];
+              const { icon: Icon, ink, hover } = groupStyles[group];
+              const label = tileLabels[group];
               const count = findings.filter((f) => feedbackGroup(f) === group).length;
               const first = firstFindingOf(questions, group);
               return (
@@ -124,19 +130,26 @@ export function ReportOverview({
                     aria-label={label + ' ' + count + ' 条' + (first ? '，定位到第一条' : '')}
                     onClick={() => first && onSelect(first.id)}
                     className={cn(
-                      'rounded-item border-border bg-card grid w-full justify-items-start gap-0.5 border px-3 py-2.5 text-left transition-colors disabled:cursor-default sm:px-3.5 sm:py-3',
+                      'rounded-item border-border bg-card grid w-full justify-items-start gap-0.5 border text-left transition-colors disabled:cursor-default',
+                      compact ? 'px-2.5 py-2' : 'px-3 py-2.5 sm:px-3.5 sm:py-3',
                       hover,
                     )}
                   >
-                    <Icon aria-hidden className={cn('size-[18px]', ink)} />
-                    <span aria-hidden className="text-heading leading-tight font-bold tabular-nums">
+                    <Icon aria-hidden className={cn(compact ? 'size-4' : 'size-[18px]', ink)} />
+                    <span
+                      aria-hidden
+                      className={cn(
+                        'leading-tight font-bold tabular-nums',
+                        compact ? 'text-title' : 'text-heading',
+                      )}
+                    >
                       {count}
                     </span>
                     <span
                       aria-hidden
                       className={cn(
-                        'text-meta text-muted-foreground font-semibold',
-                        compact && 'text-caption',
+                        'text-muted-foreground font-semibold',
+                        compact ? 'text-caption' : 'text-meta',
                       )}
                     >
                       {label}

@@ -1,6 +1,13 @@
 'use client';
 
-import { ChevronDown, CircleCheck, CornerUpLeft, MessageSquareText } from 'lucide-react';
+import {
+  AlertTriangle,
+  ChevronDown,
+  CircleCheck,
+  CornerUpLeft,
+  MessageSquareText,
+  Sparkles,
+} from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import Link from 'next/link';
 import { supplementLabels } from '@/lib/fact-supplement';
@@ -12,6 +19,7 @@ import {
   type ReportSpeech,
   type ReviewActionItem,
 } from '@/lib/review-detail';
+import { cn } from '@/lib/utils';
 import { Button } from '../ui/button';
 import { Card } from '../ui/card';
 import { evidenceAudioLabel, questionRange, speechAt, type SpeechRange } from '@/lib/review-audio';
@@ -21,6 +29,7 @@ import { ContinueLesson, type LessonResume } from '../lessons/continue-lesson';
 import { StartLesson } from '../lessons/start-lesson';
 import { FindingCard } from './finding-card';
 import { QuestionNav } from './question-nav';
+import { StrongHireDiff, verdictMeta, type CoachSummary } from './strong-hire-diff';
 import { TranscriptView } from './transcript-view';
 
 const hashListeners = new Set<() => void>();
@@ -73,6 +82,7 @@ export function ReportReader({
   actions = [],
   ranking,
   recordingId,
+  coachSummary,
 }: {
   projectId: string;
   reviewId: string;
@@ -87,6 +97,8 @@ export function ReportReader({
   actions?: ReviewActionItem[];
   ranking?: ActionRanking;
   recordingId?: string | null;
+  /** Optional hiring-coach summary (bar verdict, top rejection risks, per-question rewrites). */
+  coachSummary?: CoachSummary | null;
 }) {
   const location = useSyncExternalStore(subscribe, hash, initialHash);
   const [fragment, number] = location.slice(1).split('/');
@@ -113,6 +125,7 @@ export function ReportReader({
   );
   const [followed, setFollowed] = useState<{ location: string; id: string } | null>(null);
   const [position, setPosition] = useState<number | null>(null);
+  const [transcriptOpen, setTranscriptOpen] = useState(false);
   const audioRef = useRef<HTMLAudioElement>(null);
   const pendingSeek = useRef<SpeechRange | null>(null);
   // Set when the overview opens a finding: show its card instead of jumping to the transcript.
@@ -215,8 +228,65 @@ export function ReportReader({
   const retake = retakeControls?.[question.id];
   const comparisons = comparisonControls?.[question.id];
   const finishUrl = '/projects/' + projectId + '?finishedReview=' + encodeURIComponent(reviewId);
+  const questionCoach = coachSummary?.byQuestion[question.id];
+  const originalAnswerText = question.answerIds
+    .map((id) => byId.get(id)?.text)
+    .filter(Boolean)
+    .join('\n');
+  const showDrawerTranscript =
+    transcriptOpen || Boolean(span) || !visible.some((f) => f.evidence.length);
   return (
     <>
+      {coachSummary && (
+        <Card
+          aria-label="Top 拒录风险与教练总评"
+          className="border-card-border grid min-w-0 gap-3 border p-4 sm:p-5"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-title flex items-center gap-2 font-semibold">
+              <AlertTriangle aria-hidden className="text-status-gap size-5 shrink-0" />
+              Top 拒录风险
+            </h2>
+            <span
+              className={cn(
+                'text-caption inline-flex items-center gap-1.5 rounded-full px-3 py-1 font-semibold',
+                verdictMeta[coachSummary.overallVerdict].tone,
+              )}
+            >
+              <Sparkles aria-hidden className="size-3.5 shrink-0" />
+              {verdictMeta[coachSummary.overallVerdict].label}
+            </span>
+          </div>
+          {coachSummary.topRejectionRisks.length > 0 ? (
+            <ul className="grid gap-1.5 sm:grid-cols-2">
+              {coachSummary.topRejectionRisks.map((risk, idx) => (
+                <li
+                  key={idx}
+                  className="bg-status-gap-soft text-status-gap rounded-item text-meta flex items-start gap-2 px-3 py-2 font-medium"
+                >
+                  <AlertTriangle aria-hidden className="mt-0.5 size-4 shrink-0" />
+                  <span className="wrap-anywhere">{risk}</span>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="text-meta text-muted-foreground">表现扎实 · 暂无明显硬伤。</p>
+          )}
+          {coachSummary.topStrengths.length > 0 && (
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-caption text-muted-foreground font-semibold">亮点表现</span>
+              {coachSummary.topStrengths.map((strength, idx) => (
+                <span
+                  key={idx}
+                  className="bg-status-demonstrated-soft text-status-demonstrated text-caption rounded-full px-2.5 py-0.5 font-medium"
+                >
+                  {strength}
+                </span>
+              ))}
+            </div>
+          )}
+        </Card>
+      )}
       {recordingId && (
         <AudioTimeline
           recordingId={recordingId}
@@ -234,7 +304,7 @@ export function ReportReader({
           }}
         />
       )}
-      <div className="grid min-w-0 items-start gap-3 lg:grid-cols-[minmax(11.5rem,30%)_minmax(0,1fr)] lg:gap-5">
+      <div className="grid min-w-0 items-start gap-3 lg:grid-cols-[minmax(11.5rem,30%)_minmax(0,1fr)] lg:gap-5 xl:grid-cols-[minmax(11.5rem,24%)_minmax(0,1fr)_minmax(18rem,32%)]">
         <aside className="grid min-w-0 gap-4">
           <ReportOverview
             compact
@@ -295,13 +365,24 @@ export function ReportReader({
                 )}
                 selected={f.id === finding?.id}
                 index={index}
-                onLocate={(i) => select('f-' + f.id + (i ? '/' + i : ''))}
+                onLocate={(i) => {
+                  setTranscriptOpen(true);
+                  select('f-' + f.id + (i ? '/' + i : ''));
+                }}
               />
             ))}
             {!visible.length && (
               <Card variant="inset" className="text-meta text-muted-foreground">
-                {question.answered ? '本题没有保留的反馈。' : '这道题未作答，复盘跳过了评价。'}
+                {question.answered ? '表现扎实 · 暂无明显硬伤。' : '这道题未作答，复盘跳过了评价。'}
               </Card>
+            )}
+            {questionCoach && (
+              <StrongHireDiff
+                barSignal={questionCoach.barSignal}
+                deliveryCheck={questionCoach.deliveryCheck}
+                strongRewrite={questionCoach.strongRewrite}
+                originalAnswer={originalAnswerText}
+              />
             )}
             {withdrawn.length > 0 && (
               <details className="group">
@@ -355,23 +436,31 @@ export function ReportReader({
               </ul>
             </details>
           )}
-          <details
-            open={!visible.some((f) => f.evidence.length)}
-            className="rounded-item border-card-border border p-4"
-          >
-            <summary className="text-meta cursor-pointer font-medium">查看问答全文</summary>
-            <div className="mt-4">
-              <TranscriptView
-                question={question}
-                speech={speech}
-                span={span}
-                finding={finding}
-                current={current}
-                onSeek={recordingId ? seek : undefined}
-              />
-            </div>
-          </details>
         </section>
+        <div className="grid min-w-0 gap-2 lg:col-start-2 xl:sticky xl:top-4 xl:col-start-3">
+          <button
+            type="button"
+            aria-expanded={showDrawerTranscript}
+            onClick={() => setTranscriptOpen((open) => !open)}
+            className="bg-card border-card-border shadow-card text-meta rounded-item flex w-full items-center justify-between border px-4 py-3 font-medium xl:hidden"
+          >
+            <span>查看问答全文</span>
+            <ChevronDown
+              aria-hidden
+              className={cn('size-4 transition-transform', showDrawerTranscript && 'rotate-180')}
+            />
+          </button>
+          <div className={cn(!showDrawerTranscript && 'max-xl:hidden')}>
+            <TranscriptView
+              question={question}
+              speech={speech}
+              span={span}
+              finding={finding}
+              current={current}
+              onSeek={recordingId ? seek : undefined}
+            />
+          </div>
+        </div>
       </div>
       <div className="flex justify-end">
         <Button asChild variant="secondary">
