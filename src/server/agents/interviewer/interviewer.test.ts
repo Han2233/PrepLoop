@@ -67,7 +67,7 @@ describe('interviewer grounding', () => {
       adapter.generateStructured,
     );
     expect(result.output.question).not.toBe('如何验证查询？');
-    expect(result.promptRef).toMatch(/^interview\.question\.adaptive@4#/);
+    expect(result.promptRef).toMatch(/^interview\.question\.adaptive@5#/);
   });
   it('requests a new main question if a generated route question is overly long or asks multiple explicit questions', async () => {
     const input = {
@@ -79,7 +79,7 @@ describe('interviewer grounding', () => {
       },
     };
     const rejected = [
-      '场景'.repeat(100) + '。你会先核对哪一项？',
+      '场景'.repeat(140) + '。你会先核对哪一项？',
       '你会先检查哪个环节？你又会怎样向同事解释？',
     ];
     for (const question of rejected) {
@@ -105,7 +105,7 @@ describe('interviewer grounding', () => {
     expect(result).toMatchObject({
       output: valid,
       attempt: 2,
-      promptRef: expect.stringMatching(/^interview\.question\.adaptive\.retry@4\.2#/),
+      promptRef: expect.stringMatching(/^interview\.question\.adaptive\.retry@5\.2#/),
     });
     expect(transport).toHaveBeenCalledTimes(2);
     const retry = transport.mock.calls[1]?.[0];
@@ -205,7 +205,7 @@ describe('interviewer grounding', () => {
     const { generateStructured } = createModelAdapter(fake, 'fake');
     const result = await decideFollowUp(input, ctx, undefined, generateStructured);
     expect(result.output).toEqual(next);
-    expect(result.promptRef).toMatch(/^interview\.follow_up\.retry@3\.2#/);
+    expect(result.promptRef).toMatch(/^interview\.follow_up\.retry@4\.2#/);
     expect(transport).toHaveBeenCalledTimes(2);
     const retry = transport.mock.calls[1]?.[0];
     expect(retry?.system).toContain('上次输出截断');
@@ -237,14 +237,21 @@ it('rejects unsupported personal assertions and recycled numerical cases in a se
   expect(accepts('如果参与者同时来自三个班，你会怎么安排场地？')).toBe(true);
 });
 
-it('rejects unseen figures in a new session probe even when its quote exists', () => {
+it('allows realistic scale and constraint figures in a session follow-up probe', () => {
   const checked = followUpSchema({
     ...materials,
     session: { round: 'manager', angle: 'ownership' },
   });
-  expect(checked.safeParse({ ...follow, question: '那你如何处理余下的57条？' }).success).toBe(
-    false,
-  );
+  expect(
+    checked.safeParse({
+      ...follow,
+      question: '如果流量涨到 10 倍 QPS 或预算砍半 50%，你会先改哪一层？',
+    }).success,
+  ).toBe(true);
+  expect(
+    checked.safeParse({ ...follow, question: '假如表膨胀到 10000 万行数据，分开读写还够吗？' })
+      .success,
+  ).toBe(true);
   expect(checked.safeParse(follow).success).toBe(true);
 });
 
@@ -400,14 +407,15 @@ it('allows different work using the same counts but prevents replaying the same 
   expect(ok('假设一个小展厅只有两个出口，安排人流前你会先确认什么？')).toBe(true);
 });
 
-it('does not turn a clarification into an extra task or an unsupported numerical guess', () => {
+it('allows natural two-beat follow-ups while blocking multi-question prompts and unsupported threshold guesses', () => {
   const checked = followUpSchema({
     ...materials,
     session: { round: 'manager', angle: 'ownership' },
   });
   const ok = (question: string) => checked.safeParse({ ...follow, question }).success;
-  expect(ok('你会先查哪一项，又根据什么来定方向？')).toBe(false);
-  expect(ok('先看记录的时候，你会重点看哪一段、想确认什么？')).toBe(false);
+  expect(ok('你会先查哪一项，又根据什么来定方向？')).toBe(true);
+  expect(ok('如果流量涨到 10 倍，你会先改哪一层，并说明怎么验证？')).toBe(true);
+  expect(ok('你会先查哪一项？又根据什么来定方向？')).toBe(false);
   expect(ok('具体的门槛你会定在多少？')).toBe(false);
   expect(ok('你会先核对哪一项？')).toBe(true);
 });
@@ -431,11 +439,18 @@ it('respects a candidate who explicitly asks to skip the current question', () =
   ).toBe(true);
 });
 
-it('keeps the closing quote but drops a suggestion that assumes an unstated schedule', async () => {
+it('keeps the closing quote, simulated reply, and coaching while dropping an unstated schedule suggestion', async () => {
   const suggestion = '培训那周，学员能跟督导一起实践吗？';
+  const payload = {
+    quoteIndex: 0,
+    reply: '岗位描述里提到新员工会接受督导培训，具体安排会在入职前同步。',
+    simulated: false,
+    coaching: '资深信号点评：关注入职培养机制很务实，可进一步追问试用期里程碑。',
+    suggestion,
+  };
   const fake = createModelAdapter(
     new FakeLLM({
-      'interview.closing': [{ content: JSON.stringify({ quoteIndex: 0, suggestion }) }],
+      'interview.closing': [{ content: JSON.stringify(payload) }],
     }),
     'fake',
   );
@@ -447,7 +462,7 @@ it('keeps the closing quote but drops a suggestion that assumes an unstated sche
     new AbortController().signal,
     fake.generateStructured,
   );
-  expect(result.output).toEqual({ quoteIndex: 0, suggestion: null });
+  expect(result.output).toEqual({ ...payload, suggestion: null });
 });
 
 it('preserves the original standard or dimension in a follow-up', () => {
@@ -679,7 +694,7 @@ it('requires an explicit goal and two distinct actions before probing how a solu
     },
     true,
   );
-  expect(second.safeParse({ ...suggestion, probeReason }).success).toBe(false);
+  expect(second.safeParse({ ...suggestion, probeReason }).success).toBe(true);
 });
 
 it('only extends a concrete first answer within its professional scope', () => {
@@ -699,15 +714,27 @@ it('only extends a concrete first answer within its professional scope', () => {
   expect(valid({ ...context, depth: { format: 'task' } })).toBe(true);
   expect(valid({ ...context, session: { round: 'manager', angle: 'practice' } })).toBe(false);
   expect(valid({ ...context, history: [{ ...materials.history[0]!, followUpIndex: 1 }] })).toBe(
-    false,
+    true,
   );
-  const answer = (text: string) => ({
+  expect(
+    valid({
+      ...context,
+      depth: undefined,
+      session: { round: 'project_deep_dive', angle: 'tradeoff' },
+      history: [{ ...materials.history[0]!, followUpIndex: 3 }],
+    }),
+  ).toBe(true);
+  const answer = (text: string, pressure: InterviewMaterials['pressure'] = 'standard') => ({
     ...context,
+    pressure,
     history: [{ ...materials.history[0]!, answer: text }],
   });
   expect(valid(answer('后面的测试数据记不清。我确定当时是分开读写。'))).toBe(true);
   expect(valid(answer('我确定当时是分开读写，但测试数据记不清。'))).toBe(true);
-  expect(valid(answer('分开读写我没测过，但我确定维护过报表。'))).toBe(false);
+  expect(valid(answer('分开读写我没测过，但我确定维护过报表。', 'standard'))).toBe(true);
+  expect(valid(answer('分开读写我没测过。', 'grilling'))).toBe(true);
+  expect(valid(answer('分开读写我没测过，但我确定维护过报表。', 'supportive'))).toBe(false);
+  expect(valid(answer('分开读写我没测过。', 'supportive'))).toBe(false);
   for (const refusal of [
     '我想跳过这道题。',
     '这题我不方便回答。',
@@ -736,7 +763,11 @@ it('only extends a concrete first answer within its professional scope', () => {
     }).success,
   ).toBe(false);
   expect(
-    valid({ ...context, history: [{ ...materials.history[0]!, answer: '分开读写我没测过。' }] }),
+    valid({
+      ...context,
+      pressure: 'supportive',
+      history: [{ ...materials.history[0]!, answer: '分开读写我没测过。' }],
+    }),
   ).toBe(false);
   expect(
     followUpSchema(context, true).safeParse({
@@ -744,6 +775,47 @@ it('only extends a concrete first answer within its professional scope', () => {
       probeReason: { kind: 'extension', anchorQuote: '没有说过的话' },
     }).success,
   ).toBe(false);
+});
+
+it('injects pressure persona, grilling stage, archetype focus, and scratchpad dry-run guidance into prompts', async () => {
+  const input: InterviewMaterials = {
+    ...materials,
+    pressure: 'grilling',
+    grillingStage: {
+      stage: 3,
+      name: '线上翻车与异常兜底',
+      focus: '探测真实故障与异常回滚机制',
+    },
+    archetype: {
+      archetype: 'product_ops',
+      label: '产品与运营',
+      pressureFocusHints: ['核心指标拆解与异常波动归因'],
+    },
+    session: { round: 'project_deep_dive', angle: 'outcome' },
+    history: [
+      {
+        mainIndex: 0,
+        followUpIndex: 0,
+        question: '这个增长活动你是怎么拆解指标的？',
+        answer:
+          '我负责漏斗分析。\n\n[工作台草稿 · 指标树 / PRD]\n1: 曝光 -> 点击\n2: 点击 -> 领券 -> 下单',
+      },
+    ],
+  };
+  const fake = new FakeLLM();
+  const spy = vi.spyOn(fake, 'complete');
+  await decideFollowUp(
+    input,
+    { evalRunId: 'unit', recordCall: vi.fn() },
+    undefined,
+    createModelAdapter(fake, 'fake').generateStructured,
+  );
+  const system = spy.mock.calls[0]![0].system;
+  expect(system).toContain('压力深挖');
+  expect(system).toContain('线上翻车与异常兜底');
+  expect(system).toContain('产品与运营');
+  expect(system).toContain('[工作台草稿]');
+  expect(system).toContain('dry-run');
 });
 it('keeps shift logistics out of ordinary technical questions and probes', () => {
   const context: InterviewMaterials = {

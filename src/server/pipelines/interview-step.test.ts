@@ -306,11 +306,17 @@ it('keeps HR prompts, follow-ups and time limits isolated from professional rubr
   expect(calls).toHaveBeenCalledTimes(2);
 });
 
-it('probes only the conversation the candidate actually saw, never private exercise details', async () => {
-  const { step, calls } = harness({ 'interview.question': [reply(main)] });
+it('restores real documents, criteria, rules, pressure, archetype, and prior summaries in session follow-ups while hiding private exercise details', async () => {
+  const { step, calls } = harness({
+    'interview.question': [
+      reply(main),
+      reply({ ...main, openQuestion: true }),
+      reply({ ...second, openQuestion: true }),
+    ],
+  });
   const asking = {
     ...start(),
-    session: { round: 'professional' as const },
+    session: { round: 'professional' as const, pressure: 'grilling' as const },
     plan: [
       {
         ...plan[0]!,
@@ -321,6 +327,10 @@ it('probes only the conversation the candidate actually saw, never private exerc
           recentQuestions: ['旧场次问题？'],
         },
       },
+      {
+        ...plan[1]!,
+        angle: 'diagnosis' as const,
+      },
     ],
   };
   const asked = await step(asking);
@@ -329,9 +339,62 @@ it('probes only the conversation the candidate actually saw, never private exerc
   const input = calls.mock.calls[1]![0].messages[0]!.content;
   expect(input).not.toContain('57');
   expect(input).not.toContain('旧场次问题');
-  expect(input).not.toContain(documents.resume);
+  expect(input).toContain(documents.resume);
+  expect(input).toContain(documents.job_description);
   expect(input).toContain(main.question);
-  expect(JSON.parse(input)).toMatchObject({ criteria: [], templates: [], rules: [] });
+  const parsed = JSON.parse(input);
+  expect(parsed).toMatchObject({
+    pressure: 'grilling',
+    archetype: { archetype: 'engineering', label: '工程研发' },
+    documents,
+    templates: [],
+  });
+  expect(parsed.rules.length).toBeGreaterThan(0);
+
+  // Also verify compact summaries of earlier main turns + grillingStage in project_deep_dive
+  const deepDive = {
+    ...start(),
+    maxFollowUps: 5,
+    session: { round: 'project_deep_dive' as const, pressure: 'grilling' as const },
+    plan: [
+      { ...plan[0]!, angle: 'experience' as const },
+      { ...plan[1]!, angle: 'tradeoff' as const },
+    ],
+  };
+  const firstAsked = await step(deepDive);
+  const firstAnswered = advanceInterview(firstAsked, {
+    type: 'answer',
+    text: '我主导了订单幂等改造，用唯一键拦截重复回调。',
+  });
+  const switched = advanceInterview(firstAnswered, {
+    type: 'decision',
+    proposal: {
+      decision: 'next_question',
+      rationale: '进入下一项目环节。',
+      targetCriterionIds: [],
+    },
+    call: { invocationId: 'u', attempt: 1, promptRef: 'u' },
+  });
+  const secondAsked = await step(switched);
+  const secondAnswered = advanceInterview(secondAsked, {
+    type: 'answer',
+    text: '我加了耗时指标和慢日志告警。',
+  });
+  await step(secondAnswered);
+  const lastCall = calls.mock.calls.at(-1)![0];
+  const lastInput = JSON.parse(lastCall.messages[0]!.content);
+  expect(lastInput.grillingStage).toMatchObject({ stage: 1, name: '关键取舍与权衡' });
+  expect(lastInput.priorTurnsSummary).toEqual([
+    {
+      mainIndex: 0,
+      question: main.question,
+      answerSummary: '我主导了订单幂等改造，用唯一键拦截重复回调。',
+    },
+  ]);
+  expect(lastInput.documents).toEqual(documents);
+  expect(lastInput.criteria).toEqual([]);
+  expect(lastCall.system).toContain('压力深挖');
+  expect(lastCall.system).toContain('关键取舍与权衡');
 });
 
 it('rotates the single scoped criterion when a responsibility is practiced again', () => {

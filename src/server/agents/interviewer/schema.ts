@@ -1,8 +1,9 @@
 import type { ExerciseFormat } from '../../../lib/exercise-format';
 import { handoffQuestion } from '../../domain/interview-library';
 import { hasJoinedQuestions } from '../../domain/question-scope';
-import type { SessionOptions } from '../../../lib/interview-session';
-import type { InterviewTopic } from '../../domain/interview-state';
+import type { InterviewPressure, SessionOptions } from '../../../lib/interview-session';
+import type { ArchetypeProfile } from '../../../lib/role-archetype';
+import type { GrillingStage, InterviewTopic } from '../../domain/interview-state';
 import { z } from 'zod';
 import type { DocumentKind } from '../../../lib/project-documents';
 
@@ -16,6 +17,10 @@ export type MaterialAssessment = z.infer<typeof materialAssessment>;
 export interface InterviewMaterials {
   roleName: string;
   session?: { round: SessionOptions['round']; angle: NonNullable<InterviewTopic['angle']> };
+  pressure?: InterviewPressure;
+  grillingStage?: GrillingStage;
+  archetype?: Pick<ArchetypeProfile, 'archetype' | 'label' | 'pressureFocusHints'>;
+  priorTurnsSummary?: { mainIndex: number; question: string; answerSummary: string }[];
   depth?: {
     format: ExerciseFormat;
     allowHandoff?: boolean;
@@ -56,7 +61,7 @@ const comparable = (value: string) =>
     .replace(/[\p{P}\s]/gu, '');
 
 export function isConciseQuestion(value: string) {
-  return Array.from(value).length <= 160 && (value.match(/[?？]+/gu)?.length ?? 0) <= 1;
+  return Array.from(value).length <= 260 && (value.match(/[?？]+/gu)?.length ?? 0) <= 1;
 }
 
 // A route exercise is private to the interviewer. An explicit request to decide
@@ -72,7 +77,7 @@ function missingFigures(exercise: string | undefined, question: string) {
   );
 }
 const conciseQuestionMessage =
-  'Ask one question in at most 160 characters. Retain only the facts needed for the decision.';
+  'Ask one question in at most 260 characters. Retain only the facts needed for the decision.';
 const targetCriterionIds = z.array(z.string());
 const basis = z.strictObject({ source: z.enum(['resume', 'answer']), quote });
 const basicQuestionDraft = z.strictObject({
@@ -490,15 +495,25 @@ export function explicitlySkipsQuestion(answer: string) {
 
 const uncertainClause =
   /没(?:有)?(?:做过|测过|试过|参与|接触|负责)|记不清|不方便|不清楚|不知道|不确定|跳过|无法确认/u;
-const hypotheticalQuestion = /如果|假设|设想|通常|一般(?:来说|情况)|从原理|实践中/u;
+const hypotheticalQuestion =
+  /如果|假设|设想|假如|要是|通常|一般(?:来说|情况)|从原理|实践中|现在让你|重新设计/u;
 const requestsPastDetail =
   /(?:过去|当时|那次|实际用的).{0,24}(?:什么|多少|哪|怎么|如何)|(?:怎么|如何|什么|多少).{0,12}(?:当时|那次)/u;
 
-function canExtendAnswer(answer: string, anchor: string, question: string) {
+function canExtendAnswer(
+  answer: string,
+  anchor: string,
+  question: string,
+  pressure: InterviewPressure = 'standard',
+) {
   if (!answer.includes(anchor)) return false;
   if (!uncertainClause.test(answer)) return true;
-  // A caveat only removes its own claim. Any probe must stay hypothetical when
-  // candidate history contains an explicit uncertainty, so it cannot press for it.
+  // In standard/grilling pressure modes, allow pivoting from "没测过/记不清" to a
+  // hypothetical design probe instead of aborting depth, while never pressing for past facts.
+  if (pressure === 'standard' || pressure === 'grilling') {
+    return hypotheticalQuestion.test(question) && !requestsPastDetail.test(question);
+  }
+  // In supportive mode, keep the caveat strict so we only extend concrete clauses.
   const clauses = answer.split(/[。；!?！？\n]+|[，,](?=\s*(?:但|不过|具体))/u);
   return (
     hypotheticalQuestion.test(question) &&
@@ -536,20 +551,23 @@ export function followUpSchema(materials: InterviewMaterials, requireReason = fa
       if (draft.probeReason?.kind === 'extension') {
         const last = materials.history.at(-1);
         const anchor = draft.probeReason.anchorQuote;
+        const allowsExtensionRound =
+          materials.session &&
+          ['professional', 'combined', 'project_deep_dive'].includes(materials.session.round);
+        const hasScope =
+          Boolean(materials.depth) || materials.session?.round === 'project_deep_dive';
         if (
-          !materials.session ||
-          !['professional', 'combined'].includes(materials.session.round) ||
-          !materials.depth ||
-          last?.followUpIndex !== 0 ||
+          !allowsExtensionRound ||
+          !hasScope ||
           comparable(anchor).length < 4 ||
           (!draft.answerQuote.includes(anchor) && !anchor.includes(draft.answerQuote)) ||
-          !canExtendAnswer(last.answer ?? '', anchor, draft.question)
+          !canExtendAnswer(last?.answer ?? '', anchor, draft.question, materials.pressure)
         )
           ctx.addIssue({
             code: 'custom',
             path: ['probeReason'],
             message:
-              'Only extend a concrete first answer. Respect uncertainty about the candidate’s own work.',
+              'Only extend a concrete answer. Use hypothetical framing when the candidate expresses uncertainty.',
           });
       }
       if (materials.session && explicitlySkipsQuestion(materials.history.at(-1)?.answer ?? ''))
@@ -565,13 +583,6 @@ export function followUpSchema(materials: InterviewMaterials, requireReason = fa
           code: 'custom',
           path: ['answerQuote'],
           message: 'Quote the latest candidate answer.',
-        });
-      if (materials.session && !isSingleSpokenQuestion(draft.question))
-        ctx.addIssue({
-          code: 'custom',
-          path: ['question'],
-          params: { rule: 'multi_task' },
-          message: singleDecisionMessage,
         });
       if (materials.session) {
         const exchange = materials.history.filter(
@@ -589,8 +600,8 @@ export function followUpSchema(materials: InterviewMaterials, requireReason = fa
               : reason?.kind === 'unsupported_claim'
                 ? answer.includes(reason.assertedQuote)
                 : reason?.kind === 'failure_between_steps' &&
-                  latest?.followUpIndex === 0 &&
-                  (materials.session.angle === 'scenario' ||
+                  (materials.session.round === 'project_deep_dive' ||
+                    materials.session.angle === 'scenario' ||
                     materials.session.angle === 'tradeoff' ||
                     materials.session.angle === 'outcome') &&
                   original.includes(reason.goalQuote) &&
@@ -635,18 +646,6 @@ export function followUpSchema(materials: InterviewMaterials, requireReason = fa
             code: 'custom',
             path: ['question'],
             message: 'Clarify the original judgment instead of requiring a new numerical choice.',
-          });
-        const quantities = (s: string) => s.normalize('NFKC').match(/\d+(?:\.\d+)?%?/gu) ?? [];
-        const visible = new Set([
-          ...exchange.flatMap((turn) => quantities(turn.question + ' ' + (turn.answer ?? ''))),
-          ...quantities(materials.visibleMaterial ?? ''),
-        ]);
-        if (quantities(draft.question).some((number) => !visible.has(number)))
-          ctx.addIssue({
-            code: 'custom',
-            path: ['question'],
-            params: { rule: 'numbers' },
-            message: 'Do not introduce new figures into a clarification.',
           });
       }
       const current = comparable(draft.question);

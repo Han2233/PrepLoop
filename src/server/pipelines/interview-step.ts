@@ -1,3 +1,4 @@
+import { archetypeProfile, classifyRoleArchetype } from '../../lib/role-archetype';
 import { materialForTurn, materialOpportunity } from '../domain/interview-material';
 import type { MaterialHint } from '../../lib/personal-materials';
 import { askMainQuestion, decideFollowUp } from '../agents/interviewer';
@@ -8,6 +9,8 @@ import type { CallContext } from '../ai/call-record';
 import type { RoleConfig } from '../content/role-config';
 import {
   advanceInterview,
+  effectiveInterviewPressure,
+  grillingStageForState,
   shouldSkipProbe,
   type InterviewCall,
   type InterviewState,
@@ -53,6 +56,37 @@ export function alternateQuestionCriteria(role: RoleConfig, state: InterviewStat
   );
 }
 
+function truncateText(text: string, limit: number): string {
+  const chars = Array.from(text.trim());
+  return chars.length <= limit ? chars.join('') : chars.slice(0, limit - 1).join('') + '…';
+}
+
+function summarizePriorTurns(
+  history: InterviewMaterials['history'],
+  currentMainIndex: number,
+): NonNullable<InterviewMaterials['priorTurnsSummary']> {
+  const grouped = new Map<number, InterviewMaterials['history']>();
+  for (const turn of history) {
+    if (turn.mainIndex >= currentMainIndex) continue;
+    const bucket = grouped.get(turn.mainIndex);
+    if (bucket) bucket.push(turn);
+    else grouped.set(turn.mainIndex, [turn]);
+  }
+  const summaries: NonNullable<InterviewMaterials['priorTurnsSummary']> = [];
+  for (const [mainIndex, turns] of grouped) {
+    const mainTurn = turns.find((t) => t.followUpIndex === 0) ?? turns[0]!;
+    const answers = turns
+      .map((t) => t.answer?.trim())
+      .filter((value): value is string => Boolean(value));
+    summaries.push({
+      mainIndex,
+      question: truncateText(mainTurn.question, 120),
+      answerSummary: answers.length ? truncateText(answers.join(' / '), 180) : '（未作答或跳过）',
+    });
+  }
+  return summaries;
+}
+
 function stepMaterials(
   state: InterviewState,
   role: RoleConfig,
@@ -66,8 +100,21 @@ function stepMaterials(
   const alternatives = state.status === 'asking' ? alternateQuestionCriteria(role, state) : [];
   const singleJudgment = Boolean(state.session);
   const previousDecision = state.turns.at(-1)?.decision?.proposal;
+  const profile = archetypeProfile(
+    classifyRoleArchetype({ roleId: role.roleId, title: role.name }),
+  );
+  const archetype = {
+    archetype: profile.archetype,
+    label: profile.label,
+    pressureFocusHints: profile.pressureFocusHints,
+  };
+  const pressure = effectiveInterviewPressure(state);
+  const grillingStage = grillingStageForState(state);
   return {
     roleName: role.name,
+    pressure,
+    archetype,
+    ...(grillingStage && { grillingStage }),
     ...(topic.practice?.format && {
       depth: { format: topic.practice.format, allowHandoff: topic.practice.allowHandoff },
     }),
@@ -187,12 +234,17 @@ export async function runInterviewStep(
       materialCheck: result.materialCheck,
     });
   }
-  // A short spoken question may omit facts and tasks from the private exercise.
-  // The listener can only be asked to clarify what has actually been said.
+  // Keep private routeExercise/recentQuestions out of follow-up context while preserving
+  // real resume/JD documents, active criteria, rules, pressure, grilling stage, archetype,
+  // compact earlier-turn summaries, and the full current exchange.
   const exchange = materials.history.filter((t) => t.mainIndex === state.mainIndex);
+  const priorTurnsSummary = summarizePriorTurns(materials.history, state.mainIndex);
   const visible: InterviewMaterials = state.session
     ? {
         roleName: materials.roleName,
+        pressure: materials.pressure,
+        archetype: materials.archetype,
+        ...(materials.grillingStage && { grillingStage: materials.grillingStage }),
         ...(materials.depth && {
           depth: { ...materials.depth, branches: topic.practice?.publicCard?.branches },
         }),
@@ -200,11 +252,12 @@ export async function runInterviewStep(
         focus: exchange[0]!.question,
         round: materials.round,
         history: exchange,
+        ...(priorTurnsSummary.length > 0 && { priorTurnsSummary }),
         visibleMaterial: materialForTurn(state, state.turns.at(-1)),
-        criteria: [],
+        criteria: materials.criteria,
         templates: [],
-        rules: [],
-        documents: { resume: '', job_description: '' },
+        rules: materials.rules,
+        documents: materials.documents,
       }
     : materials;
   let result;

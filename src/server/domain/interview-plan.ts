@@ -73,6 +73,7 @@ const perspectives: Record<SessionOptions['round'], Angle[]> = {
   hr: ['motivation', 'collaboration', 'adaptation', 'expectations', 'reflection', 'experience'],
   manager: ['ownership', 'outcome', 'tradeoff', 'collaboration', 'scenario', 'reflection'],
   professional: ['practice', 'diagnosis', 'scenario', 'tradeoff', 'experience', 'outcome'],
+  project_deep_dive: ['experience', 'ownership', 'tradeoff', 'outcome', 'scenario'],
   combined: [
     'experience',
     'practice',
@@ -292,7 +293,11 @@ export function planInterviewTopics(
         rank(a) - rank(b) ||
         dutyCoverage ||
         dutyFrequency ||
-        (session && (session.round === 'hr' || session.round === 'manager' || !plan.length)
+        (session &&
+        (session.round === 'hr' ||
+          session.round === 'manager' ||
+          session.round === 'project_deep_dive' ||
+          !plan.length)
           ? Number(!!b.planned?.resumeLinked) - Number(!!a.planned?.resumeLinked)
           : 0) ||
         b.requirementPriority - a.requirementPriority ||

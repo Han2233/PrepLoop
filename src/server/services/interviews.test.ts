@@ -224,7 +224,7 @@ databaseTest(
 );
 
 databaseTest(
-  'assisted practice survives reload and retains answers without review evidence',
+  'assisted practice survives reload and still generates review normally after viewing hints',
   async ({ db }) => {
     const { ctx, other, project, id, step, view } = await setup(db);
     await startInterview(ctx, project, id, { quick: true });
@@ -248,15 +248,15 @@ databaseTest(
       ended: true,
       assistedPractice: true,
       turns: [{ answer }],
-      reviewJob: undefined,
+      reviewJob: { status: 'queued' },
     });
     expect(await listInterviews(ctx, project)).toMatchObject([{ assistedPractice: true }]);
     const savedProject = await readProject(ctx, project);
     expect((await prepareInterviewPractice(ctx, savedProject!)).record.size).toBe(0);
     expect(await db.select().from(transcriptRevisions)).toMatchObject([
-      { confirmedForReviewAt: null },
+      { confirmedForReviewAt: expect.any(Date) },
     ]);
-    expect(await db.select().from(jobs).where(eq(jobs.type, reviewJobType))).toEqual([]);
+    expect(await db.select().from(jobs).where(eq(jobs.type, reviewJobType))).toHaveLength(1);
     expect(await db.select().from(skillObservations)).toEqual([]);
   },
 );
@@ -691,7 +691,26 @@ databaseTest(
     expect(await interviewClosingView(other, project, id)).toBeNull();
     const before = await db.select().from(utterances);
     const fake = new FakeLLM({
-      'interview.closing': [{ content: JSON.stringify({ quoteIndex: 0, suggestion: null }) }],
+      'interview.closing': [
+        {
+          content: JSON.stringify({
+            quoteIndex: 0,
+            reply: '岗位描述里写明每月参与一次轮值，具体排班会提前一周同步。',
+            simulated: false,
+            coaching: '资深信号点评：确认值班节奏很务实，可进一步了解告警响应 SLA。',
+            suggestion: null,
+          }),
+        },
+        {
+          content: JSON.stringify({
+            quoteIndex: null,
+            reply: '【模拟团队回复】入职前两周通常由导师带教熟悉核心链路，再逐步独立负责模块。',
+            simulated: true,
+            coaching: '资深信号点评：关注入职上手节奏不错，可进一步锚定首季业务目标。',
+            suggestion: null,
+          }),
+        },
+      ],
     });
     const complete = vi.spyOn(fake, 'complete');
     const generate = createModelAdapter(fake, 'fake').generateStructured;
@@ -701,9 +720,27 @@ databaseTest(
     ]);
     expect(concurrent).toContain(true);
     expect(complete).toHaveBeenCalledTimes(1);
+    // Asking a second closing question is allowed; a third is capped at 2.
+    expect(
+      await saveInterviewClosing(ctx, { ...input, question: '新人入职前两周怎么安排？' }, generate),
+    ).toBe(true);
+    expect(complete).toHaveBeenCalledTimes(2);
+    expect(
+      await saveInterviewClosing(ctx, { ...input, question: '第三个问题会被忽略吗？' }, generate),
+    ).toBe(true);
+    expect(complete).toHaveBeenCalledTimes(2);
     expect(await saveInterviewClosing(ctx, { ...input, question: null })).toBe(true);
     expect(await interviewClosingView(ctx, project, id)).toMatchObject({
-      exchange: { kind: 'answered', question: input.question, jdQuote: quote },
+      remainingQuestions: 0,
+      exchange: {
+        kind: 'answered',
+        question: '新人入职前两周怎么安排？',
+        simulated: true,
+        turns: [
+          { question: input.question, jdQuote: quote, simulated: false },
+          { question: '新人入职前两周怎么安排？', simulated: true },
+        ],
+      },
     });
     expect(await db.select().from(utterances)).toEqual(before);
     expect((await view())?.reviewJob?.id).toBe(closed?.reviewJob?.id);
@@ -724,6 +761,36 @@ databaseTest('skipping the closing exchange survives page refresh', async ({ db 
   const input = { projectId: project, interviewId: id, question: null };
   expect(await saveInterviewClosing(ctx, input)).toBe(true);
   expect(await saveInterviewClosing(ctx, { ...input, question: '团队怎么分工？' })).toBe(true);
-  expect(await interviewClosingView(ctx, project, id)).toEqual({ exchange: { kind: 'skipped' } });
+  expect(await interviewClosingView(ctx, project, id)).toEqual({
+    exchange: { kind: 'skipped' },
+    remainingQuestions: 0,
+  });
   expect((await view())?.reviewJob?.id).toBe(reviewId);
 });
+
+databaseTest(
+  'supports project_deep_dive with maxFollowUps=5, pressure persona, and line-numbered scratchpad submission',
+  async ({ db }) => {
+    const { ctx, project, id, step, view } = await setup(db);
+    await startInterview(ctx, project, id, {
+      session: { round: 'project_deep_dive', minutes: 15, pressure: 'grilling' },
+    });
+    const saved = await readInterview(ctx, project, id);
+    expect(saved?.state.maxFollowUps).toBe(5);
+    expect(saved?.state.pressure).toBe('grilling');
+    expect(saved?.state.session).toEqual({
+      round: 'project_deep_dive',
+      minutes: 15,
+      pressure: 'grilling',
+    });
+    await step();
+    await submitInterviewAnswer(ctx, project, id, 1, '我主导了幂等改造。', undefined, false, {
+      mode: 'code_sql',
+      content: 'CREATE UNIQUE INDEX uk_req ON orders(req_id);\nINSERT IGNORE INTO orders ...',
+    });
+    const updated = await view();
+    expect(updated?.turns[0]?.answer).toBe(
+      '我主导了幂等改造。\n\n[工作台草稿 · 代码 / SQL]\n1: CREATE UNIQUE INDEX uk_req ON orders(req_id);\n2: INSERT IGNORE INTO orders ...',
+    );
+  },
+);
