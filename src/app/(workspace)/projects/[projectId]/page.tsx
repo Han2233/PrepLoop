@@ -1,7 +1,9 @@
 import { z } from 'zod';
 import { randomUUID } from 'node:crypto';
 import {
+  AudioLines,
   Columns2,
+  Flame,
   Map as MapIcon,
   MessagesSquare,
   Repeat2,
@@ -460,6 +462,49 @@ export default async function ProjectPage({
               step={step}
               reviewCounts={nextCounts ?? undefined}
             />
+          )}
+          {!archivedScope && (
+            <nav aria-label="快捷练习入口" className="grid gap-3 sm:grid-cols-3">
+              {[
+                {
+                  href: home + '/interviews?round=project_deep_dive',
+                  title: '简历项目连环烤打',
+                  desc: '针对项目经历深度追问',
+                  icon: Flame,
+                },
+                {
+                  href: home + '/interviews/material',
+                  title: '用面经模拟',
+                  desc: '导入目标面经实战演练',
+                  icon: FileText,
+                },
+                {
+                  href: home + '/recordings/new',
+                  title: '导入真实面试录音',
+                  desc: '上传录音生成证据复盘',
+                  icon: AudioLines,
+                },
+              ].map(({ href, title, desc, icon: Icon }) => (
+                <Link
+                  key={href}
+                  href={href}
+                  className="bg-card border-card-border shadow-card hover:border-primary rounded-item group flex items-start gap-3 border p-4 transition-colors"
+                >
+                  <span
+                    aria-hidden
+                    className="bg-primary-soft text-primary-soft-foreground grid size-9 shrink-0 place-items-center rounded-full"
+                  >
+                    <Icon className="size-4" />
+                  </span>
+                  <span className="grid min-w-0 flex-1 gap-0.5">
+                    <span className="text-meta group-hover:text-primary font-semibold">
+                      {title}
+                    </span>
+                    <span className="text-caption text-muted-foreground">{desc}</span>
+                  </span>
+                </Link>
+              ))}
+            </nav>
           )}
           {jobs.length > 0 && (
             <Card className="grid gap-2" aria-label="短课生成进度">

@@ -71,3 +71,18 @@ it('returns to the plan when the learner explicitly finishes this report, never 
   expect(card('new')).toContain('练习建议');
   expect(card('new')).not.toContain('查看复盘');
 });
+
+it('renders ongoing interview resume banner as a slim bg-muted strip with a soft button so today keeps the only primary CTA', () => {
+  const html = renderToStaticMarkup(
+    <NextStepCard
+      projectId="p"
+      step={{ kind: 'continue_interview', interviewId: 'i1', retake: false }}
+      focus="系统设计深挖"
+      today={<button className="bg-primary">开始短课</button>}
+    />,
+  );
+  expect(html).toContain('bg-muted');
+  expect(html).toContain('继续回答');
+  expect(html).toContain('bg-primary-soft');
+  expect(html.match(/bg-primary(?![-])/g)).toHaveLength(1);
+});

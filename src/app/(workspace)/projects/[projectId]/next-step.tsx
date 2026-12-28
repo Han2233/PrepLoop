@@ -225,14 +225,18 @@ export function NextStepCard({
         fallback={null}
         allowLater
       >
-        <Link
-          className="text-primary-soft-foreground text-meta flex min-w-0 flex-1 items-center gap-2 font-semibold"
-          href={reviewPath(projectId, step.reviewId)}
-        >
-          <ScanText aria-hidden className="size-4 shrink-0" />
-          <span className="truncate">{focus || formatDate(step.interviewAt) + '的面试'}</span>
-          <span className="shrink-0">查看复盘</span>
-        </Link>
+        <div className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-2">
+          <span className="text-meta flex min-w-0 flex-1 items-center gap-2 font-medium">
+            <ScanText aria-hidden className="text-primary-soft-foreground size-4 shrink-0" />
+            <span className="truncate">{focus || formatDate(step.interviewAt) + '的面试'}</span>
+          </span>
+          <Button asChild variant="soft" size="sm">
+            <Link href={reviewPath(projectId, step.reviewId)}>
+              查看复盘
+              <ArrowRight aria-hidden />
+            </Link>
+          </Button>
+        </div>
       </ReviewReminder>
     ) : step.kind === 'continue_interview' ? (
       <div className="text-meta flex flex-wrap items-center justify-between gap-2">
@@ -240,10 +244,48 @@ export function NextStepCard({
           <Mic aria-hidden className="text-primary-soft-foreground size-4 shrink-0" />
           <span className="truncate">{focus || view.kicker}</span>
         </span>
-        {view.primary}
+        <Button asChild variant="soft" size="sm">
+          <Link href={interviewPath(projectId, step.interviewId)}>
+            <Play aria-hidden />
+            {step.retake ? '继续复测' : '继续回答'}
+          </Link>
+        </Button>
       </div>
     ) : step.kind === 'session_task' ? (
-      content
+      <div className="text-meta flex flex-wrap items-center justify-between gap-2">
+        <span className="flex min-w-0 flex-1 items-center gap-2 font-medium">
+          <ScanText aria-hidden className="text-primary-soft-foreground size-4 shrink-0" />
+          <span className="truncate">{step.label}</span>
+        </span>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button asChild variant="soft" size="sm">
+            <Link
+              href={
+                step.state === 'transcription_empty'
+                  ? uploadRecordingPath(projectId)
+                  : step.uploaded
+                    ? recordingPath(projectId, step.interviewId)
+                    : interviewPath(projectId, step.interviewId)
+              }
+            >
+              {step.state === 'transcription_empty'
+                ? '重新上传录音'
+                : step.state === 'proofread'
+                  ? '校对转写'
+                  : step.pending
+                    ? step.uploaded
+                      ? '查看进度'
+                      : '回看刚才的回答'
+                    : '查看记录'}
+            </Link>
+          </Button>
+          {step.state === 'transcription_empty' && (
+            <Button asChild variant="ghost" size="sm">
+              <Link href={recordingPath(projectId, step.interviewId)}>查看原录音</Link>
+            </Button>
+          )}
+        </div>
+      </div>
     ) : null;
 
   return (
@@ -251,9 +293,7 @@ export function NextStepCard({
       {today ? (
         <>
           {reminder && (
-            <div className="bg-card/80 rounded-item [&_h2]:text-title p-4 empty:hidden">
-              {reminder}
-            </div>
+            <div className="bg-muted rounded-item px-3.5 py-2.5 empty:hidden">{reminder}</div>
           )}
           {today}
         </>

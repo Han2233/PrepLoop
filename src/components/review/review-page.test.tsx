@@ -69,18 +69,25 @@ describe('ReportOverview', () => {
       <ReportOverview questions={[question('one', 1, 0, [])]} onSelect={() => {}} />,
     );
     expect(html).toContain('已回答 1 道');
-    expect(html).not.toContain('待练习 0 条');
+    expect(html).not.toContain('待补强 0 条');
     expect(html).not.toContain('本场后续行动');
     expect(html).toContain('本场没有保留的反馈');
   });
-  it('counts kept feedback into tiles that open their first finding', () => {
+  it('counts kept feedback into tiles that open their first finding, including in compact mode', () => {
     const html = render(<ReportOverview questions={questions} onSelect={() => {}} />);
     expect(html.match(/data-variant="raised"/g)).toHaveLength(1);
     expect(html).toContain('已回答 3 道');
     expect(html).toContain('2 道主问题 · 2 次追问');
     expect(html).toContain('aria-label="已展现 1 条，定位到第一条"');
-    expect(html).toContain('aria-label="待练习 2 条，定位到第一条"');
+    expect(html).toContain('aria-label="待补强 2 条，定位到第一条"');
     expect(html).toMatch(/disabled="" aria-label="待澄清 0 条"/);
+
+    const compactHtml = render(
+      <ReportOverview compact questions={questions} onSelect={() => {}} />,
+    );
+    expect(compactHtml).toContain('aria-label="已展现 1 条，定位到第一条"');
+    expect(compactHtml).toContain('aria-label="待补强 2 条，定位到第一条"');
+    expect(compactHtml).toContain('待澄清');
   });
   const item = (
     key: string,
@@ -205,11 +212,11 @@ describe('QuestionNav', () => {
     expect(html).toContain('主问题 2 · 消息幂等');
     expect(html).toContain('aria-pressed="false" aria-label="主问题 1，待练习 1、已展现 1"');
     expect(html).toContain('aria-pressed="true" aria-label="主问题 1 · 追问 1，待练习 1"');
-    expect(html).toContain('aria-label="主问题 1 · 追问 2，无保留反馈"');
+    expect(html).toContain('aria-label="主问题 1 · 追问 2，表现扎实 · 暂无明显硬伤"');
     expect(html).toContain('aria-label="主问题 2，未作答"');
   });
   it('describes questions without feedback instead of leaving them blank', () => {
-    expect(questionStatusText(questions[2]!)).toBe('无保留反馈');
+    expect(questionStatusText(questions[2]!)).toBe('表现扎实 · 暂无明显硬伤');
     expect(questionStatusText(questions[3]!)).toBe('未作答');
   });
 });
@@ -437,6 +444,47 @@ it('opens the answered question when a full interview started with a skip', () =
   expect(html).toContain('主问题 1，未作答');
   expect(html).toContain('lg:grid-cols-');
   expect(html).not.toContain('580px');
+});
+
+it('renders Top 拒录风险 summary, StrongHireDiff coach card, and xl sticky transcript pane when coachSummary is provided', () => {
+  const html = render(
+    <ReportReader
+      projectId="p1"
+      reviewId="r1"
+      questions={[{ ...question('q1', 1, 0, [finding('f1')]), answerIds: [utterance] }]}
+      speech={[{ id: utterance, role: 'candidate', text: '我通过分层排查定位了线上抖动。' }]}
+      coachSummary={{
+        overallVerdict: 'lean_no',
+        topRejectionRisks: ['缺少异常回滚与指标监控设计'],
+        topStrengths: ['排查路径清晰'],
+        byQuestion: {
+          q1: {
+            barSignal: {
+              verdict: 'lean_no',
+              targetLevel: '资深 / L6',
+              rejectionRisk: '未交代监控告警与回滚闭环',
+            },
+            deliveryCheck: {
+              starComplete: true,
+              ownership: 'strong',
+              structureTip: '补充上线后量化指标变化。',
+            },
+            strongRewrite: {
+              outline: ['定位根因', '补充回滚兜底'],
+              spokenScript: '我首先用分层指标定位了抖动根因，并同步建立了自动回滚机制。',
+              deltaNote: '补齐回滚与量化验收。',
+            },
+          },
+        },
+      }}
+    />,
+  );
+  expect(html).toContain('Top 拒录风险');
+  expect(html).toContain('缺少异常回滚与指标监控设计');
+  expect(html).toContain('排查路径清晰');
+  expect(html).toContain('高分参考改写');
+  expect(html).toContain('我通过分层排查定位了线上抖动。');
+  expect(html).toContain('xl:sticky');
 });
 
 it('replaces the URL fragment with history.replaceState instead of pushing browser history', () => {

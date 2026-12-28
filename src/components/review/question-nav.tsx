@@ -16,7 +16,7 @@ export function questionStatusText(question: ReportQuestion, resolved = noResolu
   const labels = groups.map(({ group, count }) => groupStyles[group].label + ' ' + count);
   if (question.findings.some((f) => f.materialUnverified)) labels.push('材料未核实');
   if (hasResolution) labels.push('复测已补上');
-  return labels.length ? labels.join('、') : '无保留反馈';
+  return labels.length ? labels.join('、') : '表现扎实 · 暂无明显硬伤';
 }
 
 export function QuestionNav({

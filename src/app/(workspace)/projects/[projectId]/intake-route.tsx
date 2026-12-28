@@ -24,6 +24,7 @@ import {
   PracticeGrowthControl,
   type PracticeGrowthStatus,
 } from '@/components/projects/practice-growth-control';
+import { RouteDetailsDialog } from '@/components/projects/route-details-dialog';
 import { addPracticeQuestions } from './practice-growth-action';
 import { CardFeedback } from './card-feedback';
 import { prioritizePreparationSection } from './section-actions';
@@ -261,6 +262,16 @@ export function GeneratedRoute({
           ),
         )
       : [];
+  const dialogBadge =
+    latestTopics.length > 0
+      ? '新增 ' + latestTopics.length + ' 题'
+      : sections?.audit === 'failed'
+        ? '需查漏'
+        : sections?.uncertain.length
+          ? sections.uncertain.length + ' 项待确认'
+          : visibleChanges
+            ? '有更新'
+            : undefined;
   return (
     <Card
       id="preparation"
@@ -284,59 +295,18 @@ export function GeneratedRoute({
           <RouteProgressRing summaryOnly statuses={areas.flatMap((a) => a.topics.map(status))} />
         )}
       </header>
-      {duties && <CoreDutyRing duties={duties} />}
+      {duties && <CoreDutyRing duties={duties} summaryOnly />}
       {sections && (
         <p className="text-caption text-muted-foreground px-1" role="status">
           {available} 题可练 · {prepared} / {sections.items.length} 个板块已备齐
         </p>
       )}
-      {growth && sections?.audit === 'ready' && (
-        <PracticeGrowthControl
-          key={sections.generationId}
-          growth={growth}
-          hasRecentTopics={latestTopics.length > 0}
-          action={addPracticeQuestions.bind(null, projectId, sections.generationId)}
-        />
-      )}
-      {!!latestTopics.length && (
-        <details key={latestBatch} className="text-meta px-1">
-          <summary className="text-primary-soft-foreground w-fit cursor-pointer font-medium">
-            本次新增 {latestTopics.length} 题
-          </summary>
-          <ul className="mt-1 grid">
-            {latestTopics.map((topic) => (
-              <li key={topic.skillId}>
-                <Link
-                  href={topicHref(topic)}
-                  className="rounded-item hover:bg-muted block min-h-10 px-2 py-2 font-medium wrap-anywhere"
-                >
-                  {topic.title}
-                  <TopicFormat topic={topic} />
-                </Link>
-              </li>
-            ))}
-          </ul>
-        </details>
-      )}
       {stopped && (
-        <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center justify-between gap-2 px-1">
           <span className="text-caption text-muted-foreground">后台准备已暂停</span>
           {sectionButton(-2, '继续准备')}
         </div>
       )}
-      {visibleChanges ? (
-        <details className="text-caption text-muted-foreground px-1">
-          <summary className="w-fit cursor-pointer">
-            本次更新 · 新增 {visibleChanges.added.length} · 调整 {visibleChanges.changed.length} ·
-            移除 {visibleChanges.removed.length}
-          </summary>
-          <ul className="mt-1 grid gap-1">
-            {!!visibleChanges.added.length && <li>新增 · {visibleChanges.added.join('、')}</li>}
-            {!!visibleChanges.changed.length && <li>调整 · {visibleChanges.changed.join('、')}</li>}
-            {!!visibleChanges.removed.length && <li>移除 · {visibleChanges.removed.join('、')}</li>}
-          </ul>
-        </details>
-      ) : null}
       <nav aria-labelledby="route-title">
         <ol className="divide-border-subtle divide-y">
           {areas.map((area, index) => {
@@ -413,22 +383,6 @@ export function GeneratedRoute({
                     </span>
                   )}
                 </div>
-                {item && (
-                  <details className="text-caption text-muted-foreground px-1">
-                    <summary className="w-fit cursor-pointer">板块职责</summary>
-                    <ul className="mt-1 list-disc space-y-1 pl-4">
-                      {item.duties.map((duty) => (
-                        <li key={duty}>{duty}</li>
-                      ))}
-                    </ul>
-                    {item.jdQuote && (
-                      <blockquote className="mt-1">岗位描述 · {item.jdQuote}</blockquote>
-                    )}
-                    {item.resumeQuote && (
-                      <blockquote className="mt-1">简历 · {item.resumeQuote}</blockquote>
-                    )}
-                  </details>
-                )}
                 {item?.status === 'failed' && sectionButton(index, '重试')}
                 {item?.status === 'pending' && !item.requested && sectionButton(index, '优先准备')}
                 {visibleTopics.map(topicLink)}
@@ -445,33 +399,114 @@ export function GeneratedRoute({
           })}
         </ol>
       </nav>
-      {sections?.audit === 'running' && (
-        <p className="text-caption text-muted-foreground px-1">正在查漏</p>
-      )}
-      {sections?.audit === 'failed' && (
-        <div className="flex items-center justify-between gap-2">
-          <p className="text-caption text-muted-foreground px-1">查漏未完成</p>
-          {sectionButton(-1, '重试查漏')}
-        </div>
-      )}
-      {!!sections?.uncertain.length && (
-        <details className="text-caption text-muted-foreground px-1">
-          <summary className="w-fit cursor-pointer">
-            待确认 · {sections.uncertain.length} 项
-          </summary>
-          <ul className="mt-1 list-disc space-y-1 pl-4">
-            {sections.uncertain.map((value) => (
-              <li key={value}>{value}</li>
-            ))}
-          </ul>
-        </details>
-      )}
-      <details className="text-caption text-subtle-foreground border-border-subtle border-t pt-2">
-        <summary className="w-fit cursor-pointer py-1">路线依据</summary>
-        <p className="text-meta mt-1">{source}</p>
-        <p className="text-meta mt-1 wrap-anywhere">{plan.summary}</p>
-        {!!completedLessons && <p>已学完 {completedLessons} 节短课</p>}
-      </details>
+      <div className="border-border-subtle border-t pt-2">
+        <RouteDetailsDialog badge={dialogBadge}>
+          {growth && sections?.audit === 'ready' && (
+            <section className="grid gap-2">
+              <h3 className="text-meta font-semibold">补充新题</h3>
+              <PracticeGrowthControl
+                key={sections.generationId}
+                growth={growth}
+                hasRecentTopics={latestTopics.length > 0}
+                action={addPracticeQuestions.bind(null, projectId, sections.generationId)}
+              />
+            </section>
+          )}
+          {!!latestTopics.length && (
+            <details key={latestBatch} open className="bg-muted rounded-item text-meta p-3">
+              <summary className="text-primary-soft-foreground w-fit cursor-pointer font-medium">
+                本次新增 {latestTopics.length} 题
+              </summary>
+              <ul className="mt-2 grid gap-1">
+                {latestTopics.map((topic) => (
+                  <li key={topic.skillId}>
+                    <Link
+                      href={topicHref(topic)}
+                      className="rounded-item hover:bg-card block min-h-9 px-2 py-1.5 font-medium wrap-anywhere"
+                    >
+                      {topic.title}
+                      <TopicFormat topic={topic} />
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </details>
+          )}
+          {visibleChanges && (
+            <section className="bg-muted rounded-item grid gap-1.5 p-3">
+              <h3 className="text-meta font-semibold">
+                本次更新 · 新增 {visibleChanges.added.length} · 调整 {visibleChanges.changed.length}{' '}
+                · 移除 {visibleChanges.removed.length}
+              </h3>
+              <ul className="text-caption text-muted-foreground grid gap-1">
+                {!!visibleChanges.added.length && <li>新增 · {visibleChanges.added.join('、')}</li>}
+                {!!visibleChanges.changed.length && (
+                  <li>调整 · {visibleChanges.changed.join('、')}</li>
+                )}
+                {!!visibleChanges.removed.length && (
+                  <li>移除 · {visibleChanges.removed.join('、')}</li>
+                )}
+              </ul>
+            </section>
+          )}
+          {sections && sections.items.length > 0 && (
+            <section className="grid gap-2">
+              <h3 className="text-meta font-semibold">板块职责</h3>
+              <ul className="grid gap-2">
+                {sections.items.map((item, idx) => (
+                  <li key={item.title + idx} className="bg-muted rounded-item grid gap-1 p-3">
+                    <p className="text-meta font-medium">{item.title}</p>
+                    <ul className="text-caption text-muted-foreground list-disc space-y-0.5 pl-4">
+                      {item.duties.map((duty) => (
+                        <li key={duty}>{duty}</li>
+                      ))}
+                    </ul>
+                    {item.jdQuote && (
+                      <blockquote className="text-caption text-subtle-foreground mt-1">
+                        岗位描述 · {item.jdQuote}
+                      </blockquote>
+                    )}
+                    {item.resumeQuote && (
+                      <blockquote className="text-caption text-subtle-foreground mt-1">
+                        简历 · {item.resumeQuote}
+                      </blockquote>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+          {sections?.audit === 'running' && (
+            <p className="text-caption text-muted-foreground">正在查漏</p>
+          )}
+          {sections?.audit === 'failed' && (
+            <div className="bg-muted rounded-item flex items-center justify-between gap-2 p-3">
+              <p className="text-meta text-muted-foreground">查漏未完成</p>
+              {sectionButton(-1, '重试查漏')}
+            </div>
+          )}
+          {!!sections?.uncertain.length && (
+            <section className="bg-muted rounded-item grid gap-1.5 p-3">
+              <h3 className="text-meta font-semibold">待确认 · {sections.uncertain.length} 项</h3>
+              <ul className="text-caption text-muted-foreground list-disc space-y-1 pl-4">
+                {sections.uncertain.map((value) => (
+                  <li key={value}>{value}</li>
+                ))}
+              </ul>
+            </section>
+          )}
+          <section className="border-border-subtle grid gap-1 border-t pt-3">
+            <h3 className="text-meta font-semibold">路线依据</h3>
+            <p className="text-meta text-muted-foreground">{source}</p>
+            <p className="text-meta text-muted-foreground wrap-anywhere">{plan.summary}</p>
+            {!!completedLessons && (
+              <p className="text-caption text-subtle-foreground">
+                已学完 {completedLessons} 节短课
+              </p>
+            )}
+          </section>
+        </RouteDetailsDialog>
+      </div>
     </Card>
   );
 }

@@ -1,10 +1,14 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
-import { Mic, RotateCcw, Square } from 'lucide-react';
+import { Mic, Pause, Play, RotateCcw, Square } from 'lucide-react';
 import { clipPath, clipResult, type ClipTarget } from '@/lib/answer-clips';
 import { startAnswerRecording } from '@/lib/answer-recording';
 import { answerLimit } from '@/lib/interviews';
+import { cn } from '@/lib/utils';
 import { Button } from '../ui/button';
+
+const WAVEFORM_BARS = 12;
+const IDLE_BARS = Array.from({ length: WAVEFORM_BARS }, () => 18);
 
 type Phase = 'idle' | 'requesting' | 'recording' | 'uploading' | 'pending' | 'ready' | 'error';
 export type RecordingState = { phase: 'idle' | 'working' | 'ready'; atRisk: boolean };
@@ -43,6 +47,8 @@ export function VoiceAnswer({
   const [text, setText] = useState('');
   const [error, setError] = useState('');
   const [elapsed, setElapsed] = useState(0);
+  const [paused, setPaused] = useState(false);
+  const [bars, setBars] = useState<number[]>(IDLE_BARS);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   const generation = useRef({ version: 0 }),
     capture = useRef<Awaited<ReturnType<typeof startAnswerRecording>> | null>(null);
@@ -71,11 +77,49 @@ export function VoiceAnswer({
     });
   }, [phase, clipId, onRecording]);
   useEffect(() => {
-    if (phase !== 'recording') return;
-    const start = Date.now();
-    const timer = setInterval(() => setElapsed(Math.floor((Date.now() - start) / 1000)), 500);
+    if (phase !== 'recording' || paused) return;
+    const timer = setInterval(() => setElapsed((prev) => prev + 1), 1000);
     return () => clearInterval(timer);
-  }, [phase]);
+  }, [phase, paused]);
+
+  useEffect(() => {
+    if (phase !== 'recording' || paused) return;
+    const stream = capture.current?.stream;
+    const AudioCtx =
+      typeof window !== 'undefined'
+        ? (window.AudioContext ??
+          (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext)
+        : undefined;
+    if (!stream || !AudioCtx || typeof requestAnimationFrame === 'undefined') return;
+    let rafId = 0;
+    let ctx: AudioContext | null = null;
+    try {
+      ctx = new AudioCtx();
+      const source = ctx.createMediaStreamSource(stream);
+      const analyser = ctx.createAnalyser();
+      analyser.fftSize = 64;
+      analyser.smoothingTimeConstant = 0.75;
+      source.connect(analyser);
+      const data = new Uint8Array(analyser.frequencyBinCount);
+      const step = Math.max(1, Math.floor(data.length / WAVEFORM_BARS));
+      const tick = () => {
+        analyser.getByteFrequencyData(data);
+        const next = Array.from({ length: WAVEFORM_BARS }, (_, i) => {
+          const level = data[i * step] ?? 0;
+          return Math.max(18, Math.min(100, Math.round((level / 255) * 100)));
+        });
+        setBars(next);
+        rafId = requestAnimationFrame(tick);
+      };
+      rafId = requestAnimationFrame(tick);
+    } catch {
+      /* AudioContext unavailable or restricted; keep idle bars. */
+    }
+    return () => {
+      if (rafId) cancelAnimationFrame(rafId);
+      if (ctx) void ctx.close().catch(() => {});
+    };
+  }, [phase, paused]);
   useEffect(() => {
     if (phase !== 'pending') return;
     let active = true,
@@ -128,6 +172,8 @@ export function VoiceAnswer({
     onCapture(true);
     setPhase('requesting');
     setElapsed(0);
+    setPaused(false);
+    setBars(IDLE_BARS);
     try {
       const mic = await startAnswerRecording();
       if (current !== generation.current.version) {
@@ -189,6 +235,8 @@ export function VoiceAnswer({
     const current = generation.current.version;
     const mic = capture.current;
     capture.current = null;
+    setPaused(false);
+    setBars(IDLE_BARS);
     setConfirmDiscard(false);
     setPhase('uploading');
     try {
@@ -252,8 +300,21 @@ export function VoiceAnswer({
     setText('');
     setError('');
     setRetry(false);
+    setPaused(false);
+    setBars(IDLE_BARS);
     setConfirmDiscard(false);
     setPhase('idle');
+  }
+  function togglePause() {
+    if (phase !== 'recording' || !capture.current) return;
+    if (paused) {
+      capture.current.resume?.();
+      setPaused(false);
+    } else {
+      capture.current.pause?.();
+      setPaused(true);
+      setBars(IDLE_BARS);
+    }
   }
   const canDiscard =
     phase === 'ready' ||
@@ -266,22 +327,53 @@ export function VoiceAnswer({
         </p>
       )}
       {phase === 'recording' && (
-        <div className="text-body flex items-center gap-2">
-          <Mic aria-hidden className="text-primary size-4" />
-          正在录音{' '}
-          <span className="text-meta tabular-nums">
-            {Math.floor(elapsed / 60)}:{String(elapsed % 60).padStart(2, '0')}
-          </span>
+        <div className="bg-muted rounded-item grid gap-2.5 px-3.5 py-3">
+          <div className="text-body flex items-center justify-between gap-2">
+            <span className="inline-flex items-center gap-2 font-medium">
+              <Mic
+                aria-hidden
+                className={cn('size-4', paused ? 'text-muted-foreground' : 'text-primary')}
+              />
+              {paused ? '录音已暂停' : '正在录音'}
+            </span>
+            <span className="text-meta text-muted-foreground font-semibold tabular-nums">
+              {Math.floor(elapsed / 60)}:{String(elapsed % 60).padStart(2, '0')}
+            </span>
+          </div>
+          <div
+            role="img"
+            aria-label={paused ? '录音已暂停，音量波形静止' : '实时录音音量波形'}
+            className="flex h-8 items-end gap-1"
+          >
+            {bars.map((height, index) => (
+              <span
+                key={index}
+                className={cn(
+                  'flex-1 rounded-full transition-all duration-100',
+                  paused ? 'bg-track' : index % 2 === 0 ? 'bg-primary' : 'bg-live',
+                )}
+                style={{ height: (paused ? 18 : height) + '%' }}
+              />
+            ))}
+          </div>
         </div>
       )}
       {['requesting', 'uploading', 'pending'].includes(phase) && (
-        <p role="status" className="text-meta text-muted-foreground">
-          {phase === 'requesting'
-            ? '正在打开麦克风…'
-            : phase === 'uploading'
-              ? '正在保存录音…'
-              : '正在转写回答…'}
-        </p>
+        <div role="status" className="bg-muted/60 rounded-item grid gap-2 px-3.5 py-3">
+          <p className="text-meta text-muted-foreground">
+            {phase === 'requesting'
+              ? '正在打开麦克风…'
+              : phase === 'uploading'
+                ? '正在保存录音…'
+                : '正在转写回答…'}
+          </p>
+          {(phase === 'uploading' || phase === 'pending') && (
+            <div aria-hidden className="grid gap-1.5">
+              <div className="bg-track h-3 w-4/5 rounded-full motion-safe:animate-pulse" />
+              <div className="bg-track h-3 w-3/5 rounded-full motion-safe:animate-pulse" />
+            </div>
+          )}
+        </div>
       )}
       {phase === 'error' && (
         <p role="alert" className="text-meta text-error-foreground">
@@ -378,10 +470,16 @@ export function VoiceAnswer({
             </Button>
           )}
           {phase === 'recording' && (
-            <Button type="button" onClick={finish}>
-              <Square aria-hidden />
-              回答完毕
-            </Button>
+            <>
+              <Button type="button" size="sm" variant="secondary" onClick={togglePause}>
+                {paused ? <Play aria-hidden /> : <Pause aria-hidden />}
+                {paused ? '继续录音' : '暂停'}
+              </Button>
+              <Button type="button" onClick={finish}>
+                <Square aria-hidden />
+                回答完毕
+              </Button>
+            </>
           )}
           {phase === 'error' && retry && clipId && (
             <Button type="button" variant="secondary" size="sm" onClick={resume}>
