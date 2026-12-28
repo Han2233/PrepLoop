@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { JobWatcherProvider } from '@/components/common/job-watcher';
 import { WorkspaceHeader } from '@/components/common/workspace-header';
 import { requireOwner } from '@/server/next/auth';
 import { personalDeepSeekKeySuffix } from '@/server/services/deepseek-keys';
@@ -8,7 +9,7 @@ export default async function WorkspaceLayout({ children }: { children: ReactNod
   const ctx = await requireOwner();
   const hasKey = Boolean(await personalDeepSeekKeySuffix(ctx));
   return (
-    <>
+    <JobWatcherProvider>
       <a
         href="#workspace-content"
         className="focus:bg-card focus:text-meta sr-only focus:not-sr-only focus:p-3"
@@ -24,6 +25,6 @@ export default async function WorkspaceLayout({ children }: { children: ReactNod
       >
         {children}
       </main>
-    </>
+    </JobWatcherProvider>
   );
 }
