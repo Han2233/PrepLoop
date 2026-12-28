@@ -53,8 +53,8 @@ export function requirementFor(requirements: Requirement[] | undefined, proposal
   );
 }
 
-// The verifier supplies concrete outcomes, not a single "looks good" flag.
-// Compare the whole claimed action, including any alternative the model added.
+// Optional repair-check validator retained for audit metadata and backward compatibility.
+// Product mode preserves actionable coaching advice without stripping unverified repairs.
 export function approvedRepair(
   checks: RepairCheck[] | undefined,
   draftId: number,

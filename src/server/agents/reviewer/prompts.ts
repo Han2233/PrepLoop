@@ -68,14 +68,28 @@ const reviewModes =
   '\n若 reviewScopeMode 为 match_question，原题没有指定标准。只从同题候补选择一项直接符合实际问题的标准。questionQuote 必须逐字摘录本轮提问中的连续原文，与回答引文一起核对，不得按目录追加要求。不匹配则初评留空，核验逐条撤回。若为 open，仅根据本轮原话反馈表达，不评价专业能力、不补问题、不报知识缺口。' +
   '\n用反例检验建议：把建议应用于题设允许的边界情况，能否修复原问题且仍满足其他交付项？若会丢掉某类应保留的结果、引入新错误或依赖缺失条件，改为保留原要求的做法，或先说明必须确认的条件。';
 
+const productCoachingRules =
+  '\n【真实招聘门槛与回避识别】\n' +
+  '• 不要把敷衍、回避深度的回答夸成「已展现」：当候选人以「我们业务量小/日活两千没遇到过」「之前没碰到过这种场景」等理由直接绕开问题、且没有给出分析思路、排查框架或权衡方案时，必须指出这是明确短板（按实际情况记为 knowledge_gap、unclear_expression 或 missing_project_detail），并给出可执行的改进建议。\n' +
+  '• 严格区分「我做了什么」与「我们团队做了什么」：当候选人通篇使用「我们」描述项目结果、却未说清本人负责的判断、取舍或交付动作时，不要把团队成果当作个人能力已展现，应标出 missing_project_detail 并提示补足本人角色与决策依据。\n' +
+  '• 保持跨岗位通用视角：严格按当前 roleName 所属岗位（如工程研发、AI 与数据、产品与运营、设计与综合职能等）的真实交付标准点评，不套用无关岗位的术语。';
+
+const productCoachInsightGuide =
+  '\n【输出面试教练洞察 coachInsight】\n' +
+  '在顶层同时输出 coachInsight，面向本轮问答提供可直接用于改进的招聘视角教练反馈：\n' +
+  '• barSignal：verdict 取 strong_hire / hire / borderline / no_hire；targetLevel 取 intern / mid / senior；rejectionRisk 用一句简明中文指出最可能导致面试挂掉的风险点（不超过 200 字；若整体达标则写「当前回答达到预期门槛，无明显挂点」）。\n' +
+  '• deliveryCheck：starComplete 判断情境/任务/行动/结果或结论/依据/取舍是否完整；ownership 取 clear_i（个人主导清晰）/ mixed（团队与个人混杂）/ mostly_we（过度使用「我们」）；structureTip 给出一条具体表达结构改进建议（不超过 200 字）。\n' +
+  '• strongRewrite：outline 给 2-5 条高分回答要点提纲；spokenScript 给一段自然的第一人称「强通过」口语示范改写（不超过 1200 字，基于候选人已有背景组织结构与分析框架，严禁凭空捏造候选人没做过的个人指标或项目数据）；deltaNote 用一两句话说明改写版相比原回答最关键的提升点（不超过 240 字）。';
+
 export const evidenceReviewDraftPrompt: ModelPrompt = {
   ...reviewDraftPrompt,
   id: 'review.generate.product',
-  version: '4',
+  version: '5',
   template:
     reviewDraftPrompt.template +
     '\n\n' +
     reviewModes +
+    productCoachingRules +
     '\n' +
     '每个适用要点按原话、实际效果、必要改法整理一次。不同结论可共用原话，引用尽量短，保留必要限定。相同结论不拆成多条。不同优点、独立错误和建议均须保留，检查所有交付项，不按条数截断。\n' +
     'materialBoundary 来自只看题面和材料的独立检查，仍须回到原文核对。缺少范围或断因证据时，把合理的排查方案与未经证实的结论分开。即使没有现场材料，也不要把同时出现、计划、类比或假设升级成已发生的事实。对“可能”保留不确定性。题面没给必要条件，不以未猜中结果扣分。可以写可核对的边界，但不要求候选人为题面补造事实。',
@@ -84,11 +98,13 @@ export const evidenceReviewDraftPrompt: ModelPrompt = {
 export const evidenceReviewVerifyPrompt: ModelPrompt = {
   ...reviewVerifyPrompt,
   id: 'review.verify.product',
-  version: '6',
+  version: '7',
   template:
     reviewVerifyPrompt.template +
     '\n\n' +
     reviewModes +
+    productCoachingRules +
+    productCoachInsightGuide +
     '\n' +
     '先独立确定题干的各项要求，复用同一题设和计算结果，逐项核对每个 draftId 的原话、判断与建议。再交叉检查同一事实有无矛盾结论、建议有无互相破坏。建议不成立时不得 keep，保留有依据的判断并 revise，必要时注明未确定的前提。用简短 reason 说明关键依据，涉及改法时点明检验的边界，避免反复复述整题。\n' +
     '逐句核对 claim 中是谁说过或做过什么。若结果有据但方法由复核者补出，用 revise 删去无依据的过程归因，保留有据的结果。逐项区分“候选人提出的做法”和“现场已发生的事实”。评价一个解决办法的适用条件、原理或可行性，不代表它已在现场执行。若只评价其思路且不依赖材料事实，按 candidate_only 处理。引用现场材料只能从 materials.questionMaterial.text 原样截取一段连续文字，保留空格符号，不引用摘要，不拼接。每项裁决用一两句简短理由，仅输出最终结果。证据不够时直接选择 insufficient_evidence，不必另写完整替代条目或推演。materialBoundary 是在未见候选人答案或初评时取得的证据笔记。检查最终准备发布的 claim。只有 schema 要求 evidenceCheck 时才输出。若要求该字段且结论依赖现场事实，keep 或 revise 必须用 evidenceCheck.relation=supported，并给 materialQuote 逐字指向支持该断言的现场材料。仅复述候选人提出的计划、条件或排查方向，且不确认材料才能证明的事实时，填 candidate_only。不要用 candidate_only 给根因、实测结果或历史行为背书。若有其他合理解释仍无法排除，或题面遗漏了验证条件，不肯定也不判错。选择 insufficient_evidence 并给中性说明，或 revise 为只保留确实得到支持的部分。对没有现场材料的问答同样保留“更像”“可能”“我会”等限定，不把提出假设当作已确认。',
@@ -96,10 +112,10 @@ export const evidenceReviewVerifyPrompt: ModelPrompt = {
 
 export const scopedVerifyPrompt: ModelPrompt = {
   ...evidenceReviewVerifyPrompt,
-  version: evidenceReviewVerifyPrompt.version + '-scope1',
+  version: evidenceReviewVerifyPrompt.version + '-scope2',
   template:
     evidenceReviewVerifyPrompt.template +
-    '\n本轮没有预先指定评价点。先以本轮提问为唯一依据，判断面试官明确要听哪一件事，在 selectedTarget 填唯一直接匹配的 criterionId，并在 questionQuote 逐字摘录要求候选人回答的那一小段问句。不要凭候选人顺带提到的内容、提问背景、先前问题或初评条目的先后选择。没有直接匹配就填 null，不得扩展要求。逐个检查 draftId，只有 selectedTarget 这一个评价点允许保留或修订。不能因为提到其他相关做法而评价它。其余全部 withdraw，不能把无关条目改挂到选中项。',
+    '\n本轮没有预先指定评价点。先以本轮提问为唯一依据，判断面试官明确要听哪一件事，在 selectedTarget 填唯一直接匹配的 criterionId，并在 questionQuote 逐字摘录要求候选人回答的那一小段问句。不要凭候选人顺带提到的内容、提问背景、先前问题或初评条目的先后选择。没有直接匹配就填 null，不得扩展要求。对于正向评价和一般表达建议，只保留 selectedTarget 这一项；但若回答中出现真实的技术/业务硬伤（knowledge_gap）或严重个人归属缺失（missing_project_detail）且已锚定本轮有效标准与原话，不得因超出单一 selectedTarget 而强行撤回。',
 };
 
 export const locateMaterialPrompt: ModelPrompt = {
@@ -149,7 +165,7 @@ function mapGuide(template: string) {
 }
 export const mappedDraftPrompt: ModelPrompt = {
   ...evidenceReviewDraftPrompt,
-  version: '5-requirements',
+  version: '6-requirements',
   template:
     mapGuide(evidenceReviewDraftPrompt.template).replace(
       '每个适用要点按原话、实际效果、必要改法整理一次。',
@@ -173,13 +189,11 @@ export const discoverPrompt: ModelPrompt = {
 
 export const mappedVerifyPrompt: ModelPrompt = {
   ...evidenceReviewVerifyPrompt,
-  version: '8-repair',
+  version: '9-coach',
   template:
     mapGuide(evidenceReviewVerifyPrompt.template) +
     '\n' +
     mappedGuide +
     '\n先只看题目、现场材料、候选标准和 requirements。将逐字原文确实要求、标准直接匹配的 requirementId 填进 confirmedRequirements 数组。背景和未问到的检查不计。只可保留对应已确认要求的判断。每项先手推候选人真实步骤，不能用文字承诺代替实际结果，再审查草稿证据。保持原 requirementId 的要求和 criterionId，不能改挂到其他项。replacement 不另填 requirementId。多条草稿若指出同一问题只保留证据最好的一条，另条 withdraw。若修一个问题仍留另一问题则分别保留。每个独立反例都必须复算并给出 replay，不允许把候选人原有解法换成另一解法后再判正确。' +
-    '\n把判断与改法严格分开。claim、reason 和 replay 只说明原话、现象与结论。即使原建议不安全，也要保留独立证实的诊断。若错误成立而改法未证实，建议改为核对反例的练习，不给处方。不可凭没问到或缺条件的事项扣分。' +
-    '\n对每个要保留的 knowledge_gap，只给一条改法，不能附加未经检验的替代做法。先只根据题目写出三组不同输入的正确结果，再按原做法与修复后做法分别手推。把核对记到顶层 repairChecks，draftId 对应裁决，suggestion 逐字复制最终建议。singleRemedy 仅当建议只有一条明确做法，noExtraAssumptions 仅当没添加题面之外的必要假设，才可填 true。' +
-    '\nfailure 复现原错误，neighbor 只改一个条件构造本来正确、最易被误伤的相邻正常例，mirror 交换对象或反转边界方向，核对另一侧必须保留的结果。范围变化要把范围外但正常与真正缺失的输入分开，不能只用局部范围判断全局不存在。每例 input 给具体条件，expected 写按题意应得的简短可观察结果，before 和 after 分别写原做法和新做法的真实推演结果。相同结果用完全相同的短语，不能只填正确或通过。若一组修法仍误伤、无法给出三组可比结果、需要未给的额外信息，删去该项 repairCheck，不得编造验证。没有要核对的改法就填空数组。',
+    '\n对每个要保留的 knowledge_gap，给出清晰、具体、可立即执行的改进建议，避免退化成泛泛模板。若能构造 failure/neighbor/mirror 三组对照示例验证改法，可一并记入顶层 repairChecks；没有时填空数组。',
 };

@@ -1,4 +1,9 @@
 import { z } from 'zod';
+import {
+  barSignalSchema,
+  deliveryCheckSchema,
+  strongRewriteSchema,
+} from '../../../lib/review-coach';
 import { issueTypeSchema } from '../../../lib/review-status';
 
 const text = z.string().trim().min(1);
@@ -102,6 +107,17 @@ export const verificationSchema = z.strictObject({
   ),
 });
 
+export const coachInsightSchema = z.strictObject({
+  barSignal: barSignalSchema,
+  deliveryCheck: deliveryCheckSchema,
+  strongRewrite: strongRewriteSchema,
+});
+export type CoachInsightOutput = z.infer<typeof coachInsightSchema>;
+
+export const productVerificationSchema = verificationSchema.extend({
+  coachInsight: coachInsightSchema.optional(),
+});
+
 export const evidenceVerificationSchema = verificationSchema.extend({
   decisions: z.array(
     z.discriminatedUnion('verdict', [
@@ -114,6 +130,7 @@ export const evidenceVerificationSchema = verificationSchema.extend({
       }),
     ]),
   ),
+  coachInsight: coachInsightSchema.optional(),
 });
 
 const repairExample = z.strictObject({
@@ -140,13 +157,13 @@ export const mappedVerificationSchema = evidenceVerificationSchema.extend({
   confirmedRequirements: z.array(z.int().positive()),
 });
 
-export const spokenVerificationSchema = verificationSchema.extend({
+export const spokenVerificationSchema = productVerificationSchema.extend({
   repairChecks,
   confirmedRequirements: mappedVerificationSchema.shape.confirmedRequirements,
 });
 
 const selectedTarget = z.strictObject({ criterionId: text, questionQuote: quote }).nullable();
-export const scopedVerificationSchema = verificationSchema.extend({ selectedTarget });
+export const scopedVerificationSchema = productVerificationSchema.extend({ selectedTarget });
 export const scopedEvidenceVerificationSchema = evidenceVerificationSchema.extend({
   selectedTarget,
 });

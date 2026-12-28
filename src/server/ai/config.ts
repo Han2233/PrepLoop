@@ -135,6 +135,19 @@ export function generationParams(
       responseFormat: format,
     };
   }
+  if (
+    (purpose === 'review.generate' &&
+      (promptId === 'review.generate.product' || promptId === 'review.discover')) ||
+    (purpose === 'review.verify' &&
+      (promptId === 'review.verify.product' || promptId === 'review.locate_material'))
+  ) {
+    return {
+      thinking: 'enabled',
+      reasoningEffort: 'low',
+      maxTokens: Math.min(entry.maxTokens, 4096),
+      responseFormat: format,
+    };
+  }
   return {
     thinking: 'enabled',
     reasoningEffort: entry.reasoningEffort,

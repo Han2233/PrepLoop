@@ -5,7 +5,12 @@ import {
   locateMaterialCitations,
   verifyReviewDraft,
 } from '../../agents/reviewer';
-import { materialEvidenceCheck, type ComparisonFinding } from '../../agents/reviewer/schema';
+import {
+  materialEvidenceCheck,
+  type ComparisonFinding,
+  type ReviewProposal,
+} from '../../agents/reviewer/schema';
+import type { QuestionCoachInsight } from '../../../lib/review-coach';
 import type { generateStructured } from '../../ai';
 import type { CallContext } from '../../ai/call-record';
 import { ModelCallError } from '../../ai/types';
@@ -174,10 +179,21 @@ export async function runReview(
       ? target.criterionId
       : null;
   const decisions = new Map(verification.decisions.map((d) => [d.draftId, d]));
+  const isRedFlag = (proposal: ReviewProposal) =>
+    proposal.issueType === 'knowledge_gap' || proposal.issueType === 'missing_project_detail';
   if (materials.reviewScopeMode === 'match_question') {
     for (const entry of draft) {
       const d = decisions.get(entry.draftId)!;
       if (d.verdict !== 'keep' && d.verdict !== 'revise') continue;
+      const activeProposal = d.verdict === 'revise' ? d.replacement : entry.proposal;
+      // In product mode, never censor genuine technical/business red flags just because
+      // they fell outside the single selectedTarget criterion.
+      if (
+        reviewOptions.product &&
+        isRedFlag(activeProposal) &&
+        materials.criteria.some((c) => c.criterionId === activeProposal.criterionId)
+      )
+        continue;
       if (
         entry.proposal.criterionId !== selectedId ||
         (d.verdict === 'revise' && d.replacement.criterionId !== selectedId)
@@ -309,9 +325,12 @@ export async function runReview(
     if (missingReplay) validationErrors.push('missing_independent_replay');
     if (quantityProblem) validationErrors.push(quantityProblem);
     const validated = accepted && !validationErrors.length ? checked.finding : null;
-    const needsRepair = mapped && validated?.issueType === 'knowledge_gap';
+    // In product mode, preserve actionable coaching advice instead of stripping fixes
+    // through the 3-counterexample repair guillotine.
+    const needsRepair =
+      mapped && !reviewOptions.product && validated?.issueType === 'knowledge_gap';
     const repair =
-      needsRepair && 'repairChecks' in verification
+      mapped && validated?.issueType === 'knowledge_gap' && 'repairChecks' in verification
         ? approvedRepair(verification.repairChecks, original.draftId, validated.suggestion)
         : undefined;
     const practiceOnly = needsRepair && !repair;
@@ -326,20 +345,22 @@ export async function runReview(
         ? ('insufficient_evidence' as const)
         : decision.verdict;
     const type = reviewAction(verdict, finding?.issueType ?? null);
-    const publicReason = mapped
-      ? descriptivePrefix(decision.reason, checked.finding?.suggestion) ||
-        (finding ? '已核对提问和回答中的原话。' : '这项判断没有作为独立反馈保留。')
-      : decision.reason;
+    const publicReason =
+      mapped && !reviewOptions.product
+        ? descriptivePrefix(decision.reason, checked.finding?.suggestion) ||
+          (finding ? '已核对提问和回答中的原话。' : '这项判断没有作为独立反馈保留。')
+        : decision.reason;
     return {
       draftId: original.draftId,
       decision: {
         ...decision,
         ...restored,
         ...(requirements && {
-          ...(needsRepair && {
-            repairStatus: repair ? ('checked' as const) : ('practice_only' as const),
-          }),
-          ...(repair && { repair }),
+          ...(repair
+            ? { repairStatus: 'checked' as const, repair }
+            : needsRepair
+              ? { repairStatus: 'practice_only' as const }
+              : {}),
           source: original.discovery ? ('discovery' as const) : ('draft' as const),
           ...(original.requirement && { requirement: original.requirement }),
         }),
@@ -405,7 +426,8 @@ export async function runReview(
             initialIssue: entry.proposal.issueType,
             initialErrors: entry.validationErrors,
             verifier: originalVerdict,
-            repairStatus: final.decision.repairStatus ?? null,
+            repairStatus:
+              'repairStatus' in final.decision ? (final.decision.repairStatus ?? null) : null,
             finalIssue: final.finding?.issueType ?? null,
             finalErrors: final.validationErrors,
             outcome: final.finding
@@ -423,6 +445,10 @@ export async function runReview(
         }),
       }
     : undefined;
+  const coachInsight: QuestionCoachInsight | null =
+    reviewOptions.product && 'coachInsight' in verification && verification.coachInsight
+      ? { qaItemId: source.qaItemId, ...verification.coachInsight }
+      : null;
   const calls = [
     ...(boundaryOutput
       ? [
@@ -439,7 +465,11 @@ export async function runReview(
       : []),
     {
       purpose: 'review.generate' as const,
-      params: generationParams('review.generate', 'json_object'),
+      params: generationParams(
+        'review.generate',
+        'json_object',
+        reviewOptions.product ? 'review.generate.product' : undefined,
+      ),
       ...draftCall,
       ...(coverage && { coverage }),
     },
@@ -447,15 +477,20 @@ export async function runReview(
       ? [
           {
             purpose: 'review.generate' as const,
-            params: generationParams('review.generate', 'json_object'),
+            params: generationParams('review.generate', 'json_object', 'review.discover'),
             ...(discoveryCall as Omit<ReviewStages['discovery'], 'output'>),
           },
         ]
       : []),
     {
       purpose: 'review.verify' as const,
-      params: generationParams('review.verify', 'json_object'),
+      params: generationParams(
+        'review.verify',
+        'json_object',
+        reviewOptions.product ? 'review.verify.product' : undefined,
+      ),
       ...verifyCall,
+      ...(coachInsight && { coachInsight }),
     },
     ...(located
       ? [
@@ -470,6 +505,7 @@ export async function runReview(
   return {
     status: 'reviewed' as const,
     ...(coverage && { coverage }),
+    ...(coachInsight && { coachInsight }),
     source,
     criteria: publishedCriteria,
     retrieval,

@@ -22,11 +22,13 @@ import {
   type Requirement,
   draftSchema,
   evidenceVerificationSchema,
+  productVerificationSchema,
   scopedEvidenceVerificationSchema,
   scopedVerificationSchema,
   materialBoundarySchema,
   materialCitations,
   type MaterialBoundary,
+  type CoachInsightOutput,
   verificationSchema,
   type DraftForVerification,
   type ReviewerMaterials,
@@ -39,6 +41,11 @@ const verifyFormat = {
   example: { decisions: [] },
 };
 const evidenceDraftFormat = { ...draftFormat, prompt: evidenceReviewDraftPrompt };
+const productVerifyFormat = {
+  prompt: evidenceReviewVerifyPrompt,
+  schema: productVerificationSchema,
+  example: { decisions: [] },
+};
 const evidenceVerifyFormat = {
   prompt: evidenceReviewVerifyPrompt,
   schema: evidenceVerificationSchema,
@@ -126,9 +133,9 @@ export const productReviewPromptRefs = {
     evidenceVerifyFormat.example,
   ).promptRef,
   verifyWithoutMaterial: prepareStructuredPrompt(
-    evidenceVerifyFormat.prompt,
-    verifyFormat.schema,
-    verifyFormat.example,
+    productVerifyFormat.prompt,
+    productVerifyFormat.schema,
+    productVerifyFormat.example,
   ).promptRef,
   materialBoundary: prepareStructuredPrompt(
     materialBoundaryFormat.prompt,
@@ -269,6 +276,62 @@ export async function generateReviewDraft(
   return { ...result, output: { findings } };
 }
 
+/** Deterministic offline hiring coach insight for FakeLLM demos and tests across any role. */
+export function buildOfflineCoachInsight(materials: ReviewerMaterials): CoachInsightOutput {
+  const answerText = materials.answerUtteranceIds
+    .map((id) => materials.dialogue.find((u) => u.utteranceId === id)?.text ?? '')
+    .join(' ')
+    .trim();
+  const weCount = (answerText.match(/我们/gu) ?? []).length;
+  const iCount = (answerText.match(/(?<!我)我(?!们)/gu) ?? []).length;
+  const evasive = /没遇到过|量太小|量很小|日活.*两千|没碰到过/u.test(answerText);
+  const ownership =
+    weCount >= 2 && iCount === 0
+      ? ('mostly_we' as const)
+      : weCount > 0 && iCount > 0
+        ? ('mixed' as const)
+        : ('clear_i' as const);
+  const starComplete = !evasive && answerText.length >= 60 && ownership !== 'mostly_we';
+  const verdict = evasive
+    ? ('no_hire' as const)
+    : ownership === 'mostly_we' || answerText.length < 40
+      ? ('borderline' as const)
+      : ('hire' as const);
+  const roleLabel = materials.roleName || '目标岗位';
+  const rejectionRisk = evasive
+    ? '以业务规模小或未遇到过为由回避核心追问，缺少排查与应对框架。'
+    : ownership === 'mostly_we'
+      ? '过多使用「我们」陈述团队动作，难以判断本人在关键决策中的实际贡献。'
+      : answerText.length < 40
+        ? '回答偏简短，缺少关键约束条件、方案取舍与可验证结果。'
+        : '整体达到基本预期，可在边界权衡与量化验收指标上进一步补强。';
+  const structureTip =
+    ownership === 'mostly_we'
+      ? '把「我们做了」改写为「我负责判断/推进了哪一步」，明确个人职责边界。'
+      : '按「先给核心结论 → 拆解约束与取舍 → 补足验证方式或结果」三段式作答。';
+  return {
+    barSignal: {
+      verdict,
+      targetLevel: 'mid',
+      rejectionRisk,
+    },
+    deliveryCheck: {
+      starComplete,
+      ownership,
+      structureTip,
+    },
+    strongRewrite: {
+      outline: [
+        '先一句话给出针对本题核心问题的明确结论或判断',
+        '说明关键约束、备选方案对比以及本人的取舍依据',
+        '补充异常边界兜底与可量化的核对/验收指标',
+      ],
+      spokenScript: `结合${roleLabel}的实际工作场景，我会先明确这一题的核心目标与约束边界。具体落地时，我负责拆解关键问题、对比不同方案的收益与代价，并选定可验证的推进路径；即使之前线上规模不大，我也会先预设峰值或异常边界，明确监控口径和回滚预案，确保结论经得起复核。`,
+      deltaNote: '补充了个人主导视角、方案权衡框架与可核对的边界验收步骤，避免笼统表述。',
+    },
+  };
+}
+
 export async function verifyReviewDraft(
   materials: ReviewerMaterials,
   drafts: DraftForVerification[],
@@ -277,6 +340,7 @@ export async function verifyReviewDraft(
   generate = generateStructured,
   options?: ReviewOptions,
 ) {
+  const coachInsight = options?.product ? buildOfflineCoachInsight(materials) : undefined;
   const request = {
     purpose: 'review.verify' as const,
     offlineOutput: () => ({
@@ -285,6 +349,7 @@ export async function verifyReviewDraft(
         verdict: 'insufficient_evidence' as const,
         reason: '离线模拟未进行语义核验。',
       })),
+      ...(coachInsight && { coachInsight }),
     }),
     messages: [
       {
@@ -320,11 +385,9 @@ export async function verifyReviewDraft(
         })
       : options?.product && options.materialBoundary
         ? await generate({ ...request, ...evidenceVerifyFormat })
-        : await generate({
-            ...request,
-            ...verifyFormat,
-            ...(options?.product && { prompt: evidenceVerifyFormat.prompt }),
-          });
+        : options?.product
+          ? await generate({ ...request, ...productVerifyFormat })
+          : await generate({ ...request, ...verifyFormat });
   const ids = new Set(result.output.decisions.map((d) => d.draftId));
   if (result.output.decisions.length !== drafts.length || !drafts.every((d) => ids.has(d.draftId)))
     throw new Error('Verification must decide each draft exactly once.');

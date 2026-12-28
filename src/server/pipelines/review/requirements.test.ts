@@ -396,7 +396,7 @@ async function checkAdvice(checks?: unknown[]) {
   );
 }
 
-it('retains the independently verified diagnosis but removes unconfirmed prescriptions from all published actions', async () => {
+it('preserves actionable coaching advice in product mode without stripping suggestions into boilerplate', async () => {
   for (const checks of [
     undefined,
     [correction, correction],
@@ -412,11 +412,11 @@ it('retains the independently verified diagnosis but removes unconfirmed prescri
     const result = await checkAdvice(checks);
     expect(result.verified[0]).toMatchObject({
       verdict: 'keep',
-      finding: { claim: first.claim },
-      decision: { repairStatus: 'practice_only' },
+      finding: { claim: first.claim, suggestion: correction.suggestion },
+      nextAction: { instruction: correction.suggestion },
     });
-    expect(result.verified[0]?.nextAction?.instruction).toContain('反例');
-    expect(result.findings[0]?.suggestion).not.toBe(correction.suggestion);
+    expect(result.verified[0]?.nextAction?.instruction).not.toContain('先手推这条反例');
+    expect(result.findings[0]?.suggestion).toBe(correction.suggestion);
     expect(result.draft[0]?.proposal.suggestion).toBe(correction.suggestion);
   }
 });
@@ -429,16 +429,16 @@ it('keeps a single correction that fixes the failure and protects neighboring an
   });
 });
 
-it('keeps unverified fixes out of the diagnosis, example and public reason while preserving private evidence', async () => {
-  const unverified = '只保留同时有效且未过期的条目';
-  const hidden = '增加豁免';
+it('preserves full diagnosis, demonstration, and public reason in product mode without descriptivePrefix stripping', async () => {
+  const actionable = '只保留同时有效且未过期的条目';
+  const guidance = '增加到期时间校验';
   const proposal = {
     ...first,
-    claim: first.claim + '。建议' + hidden + '。',
+    claim: first.claim + '。建议' + guidance + '。',
     demonstration: {
-      premise: '启用但到期。建议' + hidden + '。',
-      steps: '按原规则仍会保留。' + unverified + '。',
-      result: '误展示过期记录；应改为' + hidden + '。',
+      premise: '启用但到期。建议' + guidance + '。',
+      steps: '按原规则仍会保留。' + actionable + '。',
+      result: '误展示过期记录；应改为' + guidance + '。',
     },
     suggestion: correction.suggestion,
   };
@@ -446,7 +446,10 @@ it('keeps unverified fixes out of the diagnosis, example and public reason while
     'review.generate': [json({ findings: [proposal] })],
     'review.verify': [
       json(boundary),
-      json({ confirmedRequirements: [1], decisions: [{ ...keep(1), reason: '请改用' + hidden }] }),
+      json({
+        confirmedRequirements: [1],
+        decisions: [{ ...keep(1), reason: '请改用' + guidance }],
+      }),
     ],
   });
   const result = await runReview(
@@ -459,15 +462,10 @@ it('keeps unverified fixes out of the diagnosis, example and public reason while
     { checkMaterialEvidence: true, reviewScopeMode: 'match_material', discovery: false },
   );
   const verified = result.verified[0]!;
-  const published = JSON.stringify([
-    verified.finding,
-    verified.reason,
-    verified.nextAction,
-    result.findings,
-  ]);
-  expect(published).not.toContain(unverified);
-  expect(published).not.toContain(hidden);
-  expect(published).toContain(first.claim);
-  expect(published).toContain('按原规则仍会保留');
+  expect(verified.finding?.claim).toBe(proposal.claim);
+  expect(verified.finding?.suggestion).toBe(correction.suggestion);
+  expect(verified.finding?.demonstration).toEqual(proposal.demonstration);
+  expect(verified.reason).toBe('请改用' + guidance);
+  expect(verified.nextAction?.instruction).toBe(correction.suggestion);
   expect(result.draft[0]!.proposal).toEqual(proposal);
 });

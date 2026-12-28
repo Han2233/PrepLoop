@@ -903,11 +903,19 @@ it.each([
   { criterionId: proposal.criterionId, questionQuote: '？' },
   { criterionId: 'unrelated', questionQuote: question },
 ])(
-  'does not score a historical question with an ungrounded selected target %j',
+  'withdraws non-red-flag historical findings with an ungrounded selected target %j',
   async (selectedTarget) => {
+    const nonRedFlag: ReviewProposal = {
+      ...proposal,
+      issueType: 'unclear_expression',
+      mistakenQuote: undefined,
+      passageIds: [],
+      claim: '回答没有明确区分两次提交。',
+      suggestion: '先分两步说明提交结果。',
+    };
     const fake = new FakeLLM({
       'review.generate': [
-        { content: JSON.stringify({ findings: [{ ...proposal, questionQuote: question }] }) },
+        { content: JSON.stringify({ findings: [{ ...nonRedFlag, questionQuote: question }] }) },
       ],
       'review.verify': [{ content: JSON.stringify({ selectedTarget, decisions: [keep] }) }],
     });
@@ -930,7 +938,7 @@ it.each([
   },
 );
 
-it('does not let a material verdict switch the selected target, including on checkpoint recovery', async () => {
+it('does not censor genuine red flags in product mode even when outside selectedTarget', async () => {
   const alternate = role.criteria.find(
     (c) => c.skillId === skillId && c.criterionId !== proposal.criterionId && !c.deprecated,
   )!;
@@ -983,10 +991,72 @@ it('does not let a material verdict switch the selected target, including on che
   for (let i = 0; i < 2; i++) {
     const result = await run();
     expect(result.verified[0]).toMatchObject({
-      verdict: 'withdraw',
-      finding: null,
-      nextAction: null,
+      verdict: 'revise',
+      finding: {
+        criterionId: alternate.criterionId,
+        issueType: 'knowledge_gap',
+        suggestion: proposal.suggestion,
+      },
+      nextAction: { type: 'learn', instruction: proposal.suggestion },
     });
   }
   expect(calls).toHaveBeenCalledTimes(3);
+});
+
+it('emits deterministic offline coachInsight in product mode with fast params while preserving eval params', async () => {
+  const productFake = new FakeLLM();
+  const productSpy = vi.spyOn(productFake, 'complete');
+  const productResult = await runReview(
+    {
+      ...input,
+      utterances: [
+        { revisionId, utteranceId: 'q', speakerRole: 'interviewer', text: question },
+        {
+          revisionId,
+          utteranceId: 'a',
+          speakerRole: 'candidate',
+          text: '我们团队日活两千没遇到过这种并发冲突，我们一般直接走默认配置。',
+          timingPrecision: 'chunk',
+          mediaAssetId: 'clip',
+          startMs: 1000,
+          endMs: 2500,
+        },
+      ],
+    },
+    role,
+    cards,
+    { evalRunId: 'unit', recordCall: vi.fn() },
+    undefined,
+    createModelAdapter(productFake, 'fake').generateStructured,
+    { checkMaterialEvidence: true },
+  );
+  expect(productResult.status).toBe('reviewed');
+  if (productResult.status !== 'reviewed') throw new Error('Expected reviewed status');
+  expect(productResult.coachInsight).toMatchObject({
+    qaItemId: 'target',
+    barSignal: { verdict: 'no_hire', targetLevel: 'mid' },
+    deliveryCheck: { starComplete: false, ownership: 'mostly_we' },
+    strongRewrite: {
+      outline: expect.arrayContaining([expect.any(String)]),
+      spokenScript: expect.any(String),
+      deltaNote: expect.any(String),
+    },
+  });
+  expect(productSpy.mock.calls.every(([req]) => req.params.reasoningEffort === 'low')).toBe(true);
+  expect(productSpy.mock.calls.every(([req]) => req.params.maxTokens <= 4096)).toBe(true);
+
+  const evalFake = new FakeLLM();
+  const evalSpy = vi.spyOn(evalFake, 'complete');
+  const evalResult = await runReview(
+    input,
+    role,
+    cards,
+    { evalRunId: 'unit', recordCall: vi.fn() },
+    undefined,
+    createModelAdapter(evalFake, 'fake').generateStructured,
+  );
+  expect(evalResult.status).toBe('reviewed');
+  if (evalResult.status !== 'reviewed') throw new Error('Expected reviewed status');
+  expect('coachInsight' in evalResult ? evalResult.coachInsight : undefined).toBeUndefined();
+  expect(evalSpy.mock.calls.every(([req]) => req.params.reasoningEffort === 'high')).toBe(true);
 });

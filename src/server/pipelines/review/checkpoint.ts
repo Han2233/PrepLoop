@@ -8,6 +8,7 @@ import {
   mappedVerificationSchema,
   spokenVerificationSchema,
   evidenceVerificationSchema,
+  productVerificationSchema,
   materialBoundarySchema,
   materialCitations,
   verificationSchema,
@@ -44,6 +45,7 @@ const stages = z.strictObject({
       mappedVerificationSchema,
       spokenVerificationSchema,
       evidenceVerificationSchema,
+      productVerificationSchema,
       verificationSchema,
       scopedVerificationSchema,
       scopedEvidenceVerificationSchema,
@@ -87,8 +89,8 @@ export function reviewSignature(
         context.retrieval,
         productReviewPromptRefs,
         ...(context.materials.reviewScopeMode === 'match_question' ? [scopedReviewPromptRefs] : []),
-        generationParams('review.generate', 'json_object'),
-        generationParams('review.verify', 'json_object'),
+        generationParams('review.generate', 'json_object', 'review.generate.product'),
+        generationParams('review.verify', 'json_object', 'review.verify.product'),
         generationParams(
           'review.verify',
           'json_object',
@@ -141,7 +143,7 @@ export function restore(
         : scopedVerificationSchema
       : material
         ? evidenceVerificationSchema
-        : verificationSchema;
+        : productVerificationSchema;
   const decisions = verification.output.decisions;
   const count = draft.output.findings.length + (saved.discovery?.output.findings.length ?? 0);
   const ids = new Set(decisions.map((d) => d.draftId));

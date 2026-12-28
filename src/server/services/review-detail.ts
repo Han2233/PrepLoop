@@ -5,6 +5,7 @@ import { readProject } from '../db/repositories/projects';
 import { readCompletedReview, readReviewArchive } from '../db/repositories/reviews';
 import { locateAnswerEvidence } from '../domain/skill-status';
 import type { ServiceContext } from './context';
+import { extractReviewCoachSummary } from './reviews';
 
 export async function reviewDetail(ctx: ServiceContext, projectId: string, reviewId: string) {
   const [project, saved] = await Promise.all([
@@ -105,6 +106,10 @@ export async function reviewDetail(ctx: ServiceContext, projectId: string, revie
     };
   });
   const recordingId = archive.interview.source === 'upload' ? archive.mediaAssetId : null;
+  const coachSummary = extractReviewCoachSummary(
+    items.map(({ item }) => item),
+    findings,
+  );
   return {
     recordingId,
     projectTitle: project.title,
@@ -117,6 +122,7 @@ export async function reviewDetail(ctx: ServiceContext, projectId: string, revie
     rubric: report.rubricVersion,
     roleVersion: report.roleConfigVersion,
     completedAt: report.completedAt,
+    coachSummary,
     models: [
       ...new Set(
         items.flatMap(({ item }) => item.calls.map((c) => c.responseModel ?? c.requestedModel)),

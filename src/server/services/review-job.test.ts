@@ -1416,3 +1416,37 @@ databaseTest(
     });
   },
 );
+
+databaseTest(
+  'persists coachInsight in review items, exposes coachSummary via reviewDetail, and returns null for legacy reviews and other owners',
+  async ({ db }) => {
+    const { ctx, other, source, first } = await archive(db);
+    const offline = createModelAdapter(new FakeLLM(), 'fake').generateStructured;
+    await runNextJob(
+      db,
+      'coach-worker',
+      registerJobHandlers([[reviewJobType, createReviewHandler(offline)]]),
+    );
+    const reportId = (await latestReportId(ctx, source.projectId, source.interviewId))!;
+    const detail = await reviewDetail(ctx, source.projectId, reportId);
+    expect(detail?.coachSummary).not.toBeNull();
+    expect(detail?.coachSummary?.byQuestion[first.id]).toMatchObject({
+      qaItemId: first.id,
+      barSignal: { targetLevel: 'mid' },
+      deliveryCheck: { ownership: expect.stringMatching(/^(clear_i|mixed|mostly_we)$/) },
+      strongRewrite: {
+        outline: expect.arrayContaining([expect.any(String)]),
+        spokenScript: expect.any(String),
+        deltaNote: expect.any(String),
+      },
+    });
+    // Cross-user isolation must remain intact.
+    expect(await reviewDetail(other, source.projectId, reportId)).toBeNull();
+
+    // Legacy v1.0.0 reviews without coachInsight gracefully return coachSummary: null.
+    const { reviewItems } = await import('../db/schema');
+    await db.update(reviewItems).set({ calls: [] }).where(eq(reviewItems.reviewId, reportId));
+    const legacyDetail = await reviewDetail(ctx, source.projectId, reportId);
+    expect(legacyDetail?.coachSummary).toBeNull();
+  },
+);

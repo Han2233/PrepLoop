@@ -2,6 +2,12 @@ import { createHash } from 'node:crypto';
 import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { interviewIds } from '../../lib/interviews';
+import {
+  aggregateReviewCoachSummary,
+  questionCoachInsightSchema,
+  type QuestionCoachInsight,
+  type ReviewCoachSummary,
+} from '../../lib/review-coach';
 import type { InterviewState } from '../domain/interview-state';
 import { productReviewPromptRefs, scopedReviewPromptRefs } from '../agents/reviewer';
 import { previewPriority } from '../domain/review-schedule';
@@ -13,6 +19,39 @@ import type { ServiceContext } from './context';
 import { enqueueJob } from './jobs';
 
 export { listPendingReviewActions, readCompletedReview } from '../db/repositories/reviews';
+export { reviewDetail, reviewDetail as getReviewDetail } from './review-detail';
+
+/**
+ * Extracts and aggregates v2 hiring coach insights from persisted review_items.calls metadata.
+ * Returns null gracefully for legacy v1.0.0 reviews that predate coachInsight.
+ */
+export function extractReviewCoachSummary(
+  items: readonly { calls: readonly unknown[] }[],
+  verifiedFindings: readonly {
+    stage: string;
+    verdict: string | null;
+    finding: { issueType: string | null; claim: string } | null;
+  }[] = [],
+): ReviewCoachSummary | null {
+  const insights: QuestionCoachInsight[] = [];
+  for (const item of items) {
+    for (const call of item.calls) {
+      if (!call || typeof call !== 'object' || !('coachInsight' in call)) continue;
+      const parsed = questionCoachInsightSchema.safeParse(call.coachInsight);
+      if (parsed.success) insights.push(parsed.data);
+    }
+  }
+  const demonstratedClaims = verifiedFindings.flatMap((row) =>
+    row.stage === 'verified' &&
+    (row.verdict === 'keep' || row.verdict === 'revise') &&
+    row.finding &&
+    row.finding.issueType === null &&
+    row.finding.claim
+      ? [row.finding.claim]
+      : [],
+  );
+  return aggregateReviewCoachSummary(insights, demonstratedClaims);
+}
 
 export const reviewJobType = 'review.generate';
 export const reviewPayload = interviewIds.extend({
