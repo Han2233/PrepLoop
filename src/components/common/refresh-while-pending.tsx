@@ -2,35 +2,34 @@
 
 import { useRouter } from 'next/navigation';
 import { useEffect } from 'react';
+import { createJobWatcherController, useJobSubscription, useJobWatcher } from './job-watcher';
 
-export function RefreshWhilePending({ interactive = false }: { interactive?: boolean }) {
+function SharedRefreshWhilePending({ interactive }: { interactive: boolean }) {
+  useJobSubscription({ interactive });
+  return null;
+}
+
+function StandaloneRefreshWhilePending({ interactive }: { interactive: boolean }) {
   const router = useRouter();
   useEffect(() => {
-    const refresh = () => {
-      if (document.visibilityState === 'visible') router.refresh();
-    };
-    // Avoid repeatedly fetching a whole page at the fast rate during a long queue.
-    const started = performance.now();
-    let timer: number;
-    function schedule() {
-      timer = window.setTimeout(
-        () => {
-          refresh();
-          schedule();
-        },
-        interactive && performance.now() - started < 10000
-          ? 450
-          : interactive && performance.now() - started < 25000
-            ? 1000
-            : 2500,
-      );
-    }
-    schedule();
-    document.addEventListener('visibilitychange', refresh);
+    const controller = createJobWatcherController({
+      onRefresh: () => router.refresh(),
+    });
+    controller.start();
+    const unsubscribe = controller.subscribe({ interactive });
     return () => {
-      window.clearTimeout(timer);
-      document.removeEventListener('visibilitychange', refresh);
+      unsubscribe();
+      controller.stop();
     };
   }, [router, interactive]);
   return null;
+}
+
+export function RefreshWhilePending({ interactive = false }: { interactive?: boolean }) {
+  const watcher = useJobWatcher();
+  return watcher ? (
+    <SharedRefreshWhilePending interactive={interactive} />
+  ) : (
+    <StandaloneRefreshWhilePending interactive={interactive} />
+  );
 }
