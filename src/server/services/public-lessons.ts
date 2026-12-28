@@ -7,6 +7,12 @@ import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
 import { lessonSchema } from '../../lib/lesson';
+import { classifyRoleArchetype } from '../../lib/role-archetype';
+import {
+  matchCoreLesson,
+  type CoreLessonEntry,
+  type MatchCoreLessonInput,
+} from '../content/core-lessons';
 import { getEnv } from '../env';
 import { generationConfig } from '../ai/config';
 import { publicCards, type PublicCard } from '../domain/public-bank';
@@ -276,33 +282,79 @@ export function verifyEdition(spec: Spec, bytes: string, approved: string) {
 export function editionPath(key: string) {
   return join(getEnv().STORAGE_DIR, 'public-lessons', key + '.json');
 }
+
+function coreEntryToEdition(entry: CoreLessonEntry) {
+  const payload = JSON.stringify(['core-lesson-v2', entry.slug, entry.lesson]);
+  const digest = editionHash(payload);
+  return {
+    key: digest,
+    digest,
+    content: entry.lesson,
+    retrieval: publicLessonSourcesSchema.parse({
+      method: 'lesson-bm25-v2',
+      roleId: 'open',
+      sourceRoleIds: [],
+      query: entry.lesson.title,
+      skillIds: [entry.lesson.skillId],
+      limit: 0,
+      hits: [],
+    }),
+    model: 'core-curated-v2',
+    promptRef: `core-lesson/${entry.slug}@v2`,
+    auditRef: 'core-lesson/human-curated',
+    calls: 0,
+    costUsd: 0,
+  };
+}
+
+/**
+ * Instant 0s lookup against the curated v2 core lessons pack (`content/core-lessons/`).
+ */
+export async function lookupCorePublicLesson(input: MatchCoreLessonInput) {
+  const entry = await matchCoreLesson(input);
+  return entry ? { entry, edition: coreEntryToEdition(entry) } : null;
+}
+
 export async function availablePublicLesson(
   ctx: ServiceContext,
   projectId: string,
   skillId: string,
 ) {
-  const approved = getEnv()
-    .PUBLIC_LESSON_DIGESTS.split(',')
-    .map((s) => s.trim())
-    .filter((s) => /^[a-f0-9]{64}$/.test(s));
-  if (!approved.length) return null;
   const project = await readProject(ctx, projectId);
   if (!project?.intakeSnapshot) return null;
   const { plan, bank } = snapshotSchema.parse(project.intakeSnapshot);
   const curriculum = projectCurriculum(plan, bank, project.id, project.materialTopics);
   const topic = curriculum.areas.flatMap((g) => g.topics).find((t) => t.skillId === skillId);
-  const card = topic && exactFoundation(topic);
-  if (!card) return null;
-  try {
-    const spec = await publicCourseSpec(card.id);
-    const body = await readFile(editionPath(spec.key), 'utf8');
-    const digest = editionHash(body);
-    if (!approved.includes(digest)) return null;
-    const edition = verifyEdition(spec, body, digest);
-    return edition && edition.model !== 'fake'
-      ? { edition, roleVersion: curriculum.role.version }
-      : null;
-  } catch {
-    return null;
+  if (!topic) return null;
+
+  const approved = getEnv()
+    .PUBLIC_LESSON_DIGESTS.split(',')
+    .map((s) => s.trim())
+    .filter((s) => /^[a-f0-9]{64}$/.test(s));
+  const card = exactFoundation(topic);
+  if (approved.length && card) {
+    try {
+      const spec = await publicCourseSpec(card.id);
+      const body = await readFile(editionPath(spec.key), 'utf8');
+      const digest = editionHash(body);
+      if (approved.includes(digest)) {
+        const edition = verifyEdition(spec, body, digest);
+        if (edition && edition.model !== 'fake') {
+          return { edition, roleVersion: curriculum.role.version };
+        }
+      }
+    } catch {
+      // Fall through to curated core lesson lookup.
+    }
   }
+
+  const core = await lookupCorePublicLesson({
+    topic: topic.title,
+    skillId: topic.publicCard?.id ?? skillId,
+    roleArchetype: classifyRoleArchetype({
+      roleId: project.roleId,
+      title: curriculum.role.name,
+    }),
+  });
+  return core ? { edition: core.edition, roleVersion: curriculum.role.version } : null;
 }

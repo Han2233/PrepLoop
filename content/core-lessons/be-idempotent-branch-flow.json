@@ -1,0 +1,154 @@
+{
+  "skillId": "core.be.idempotent-branch-flow",
+  "title": "写接口幂等与下游超时兜底",
+  "objectives": [
+    "区分“首次执行”、“重复重试命中幂等键”与“下游超时状态未知”三条执行分支",
+    "掌握业务唯一键 + 状态机 + 异步对账/查单补偿的工程闭环",
+    "杜绝“下游超时就立刻判定失败并退款/重试换新单号”的资损事故"
+  ],
+  "target": {
+    "exercise": "设计一个发券/扣款类写接口：客户端超时重试或下游支付/风控接口超时时，如何保证不重复扣款且最终状态一致？",
+    "criteria": [
+      "明确幂等键（Idempotency-Key）的生成方、作用域与参数一致性校验",
+      "区分明确失败与超时未知状态，绝不把超时直接当失败回滚",
+      "说明状态机落库、查单补偿与人工/对账兜底闭环"
+    ]
+  },
+  "steps": [
+    {
+      "id": "step-1",
+      "title": "分支时序图：切换首次成功、客户端重试与下游超时三条路径",
+      "body": "分布式系统里最危险的不是“接口明确报错”，而是**“请求发出去后超时，你不知道下游到底执行成功没有”**。如果此时直接把本地订单改回失败让用户重新发起，或者换一个新流水号重试，就会直接造成**重复扣款或双倍发券**。\n\n请在下方时序图中切换三条业务分支，观察**幂等键落库、状态机推进、原结果重放和异步查单补偿**分别如何协同。",
+      "narration": "写接口防重记住两条铁律：客户端重试必须复用同一个幂等键，下游超时只能记为处理中去异步查单，绝对不能直接当失败。",
+      "sourcePassageIds": [],
+      "diagram": {
+        "kind": "sequence",
+        "participants": [
+          { "id": "Client", "label": "客户端", "role": "person" },
+          { "id": "OrderSvc", "label": "订单服务", "role": "service" },
+          { "id": "IdemDB", "label": "幂等与状态库", "role": "store" },
+          { "id": "Downstream", "label": "下游扣款", "role": "service" },
+          { "id": "Compensator", "label": "查单补偿任务", "role": "queue" }
+        ],
+        "messages": [
+          { "from": "Client", "to": "OrderSvc", "text": "POST /pay (Idempotency-Key: K1)" },
+          { "from": "OrderSvc", "to": "IdemDB", "text": "唯一键插入 K1 (INIT + 参数摘要)" },
+          {
+            "from": "IdemDB",
+            "to": "OrderSvc",
+            "text": "插入成功，状态推进 PROCESSING",
+            "reply": true
+          },
+          { "from": "OrderSvc", "to": "Downstream", "text": "携带 K1 调用扣款接口" },
+          {
+            "from": "Downstream",
+            "to": "OrderSvc",
+            "text": "返回扣款成功 (tx_901)",
+            "reply": true
+          },
+          { "from": "OrderSvc", "to": "IdemDB", "text": "CAS 更新 K1 为 SUCCESS 并存结果" },
+          { "from": "OrderSvc", "to": "Client", "text": "返回 200 (tx_901)", "reply": true },
+          {
+            "from": "IdemDB",
+            "to": "OrderSvc",
+            "text": "唯一键冲突：命中已有 K1 且参数一致",
+            "reply": true
+          },
+          {
+            "from": "OrderSvc",
+            "to": "Client",
+            "text": "直接重放历史结果或返回处理中",
+            "reply": true
+          },
+          { "from": "Downstream", "to": "OrderSvc", "text": "网络超时（状态未知）", "reply": true },
+          { "from": "OrderSvc", "to": "Compensator", "text": "保持 PROCESSING，投递延迟查单任务" },
+          { "from": "Compensator", "to": "Downstream", "text": "按 K1 主动查单并推动最终态" }
+        ],
+        "branches": [
+          {
+            "id": "first_success",
+            "label": "分支 1：首次正常成功",
+            "activeIds": [
+              "Client",
+              "OrderSvc",
+              "IdemDB",
+              "Downstream",
+              "1",
+              "2",
+              "3",
+              "4",
+              "5",
+              "6",
+              "7"
+            ],
+            "note": "先用数据库唯一索引占位并记录参数摘要，再透传同一幂等键调下游，成功后 CAS 更新为终态并缓存响应。"
+          },
+          {
+            "id": "client_retry",
+            "label": "分支 2：客户端重复重试",
+            "activeIds": ["Client", "OrderSvc", "IdemDB", "1", "2", "8", "9"],
+            "note": "唯一键冲突拦截重复写入；先校验请求参数摘要防止 Key 复用冲突，已终态则直接重放结果，处理中则返回 202/处理中提示。"
+          },
+          {
+            "id": "downstream_timeout",
+            "label": "分支 3：下游超时兜底",
+            "activeIds": [
+              "Client",
+              "OrderSvc",
+              "IdemDB",
+              "Downstream",
+              "Compensator",
+              "1",
+              "2",
+              "3",
+              "4",
+              "10",
+              "11",
+              "12"
+            ],
+            "note": "下游超时绝不直接标记失败！本地保持 PROCESSING，投递延迟查单任务按原 K1 向下游反查终态，最后由日终对账兜底。"
+          }
+        ],
+        "caption": "点击上方分支切换按钮，对比首次成功、客户端携带同幂等键重试以及下游超时异步查单三条路径的消息流转。"
+      }
+    },
+    {
+      "id": "step-2",
+      "title": "写接口幂等防重 4 个容易漏掉的细节",
+      "body": "在面试官连环追问下，真正决定能不能拿 Strong Hire 的是以下四个边界细节：\n\n1. **幂等键归属与参数指纹**：幂等键应由**发起方在点击/建单前生成**，并按 `(ownerId/merchantId, bizType, idempotencyKey)` 建联合唯一索引；同时存请求核心参数的哈希（如金额、收款方），如果同一 Key 带了不同金额重试，直接返回 `409 Conflict` 拒绝，防止错误重放。\n2. **不用纯 Redis SETNX 替代数据库唯一约束**：Redis 持久化异步、主从切换可能丢 Key；高并发可用 Redis 做前置挡板，但最终防线必须是数据库唯一索引或状态机条件更新（`WHERE status = 'PROCESSING'`）。\n3. **区分业务明确失败 vs 网络超时未知**：下游返回“余额不足/卡号无效”可以安全推进为 `FAILED`；遇到连接超时、502/504 只能留在 `PROCESSING`，走指数退避主动查单 + 回调双保险。\n4. **终态不可逆与对账兜底**：状态机严禁从 `SUCCESS/FAILED` 回退，并以 T+1 或准实时对账任务扫描超时悬挂单做最终兜底。",
+      "narration": "记住四个高分细节：唯一索引要带业务作用域、同 Key 不同参数要直接报错、Redis 只当挡板不当唯一真相、超时一律按处理中查单加对账兜底。",
+      "sourcePassageIds": []
+    }
+  ],
+  "practice": [],
+  "sourcePassageIds": [],
+  "v2": {
+    "version": 2,
+    "format": "interactive",
+    "pitch60s": "设计高可靠写接口幂等，我会围绕“幂等键占位、状态机约束、超时查单补偿”三步做闭环。首先由发起方在动作前生成 Idempotency-Key，服务端以（租户、业务类型、幂等键）建数据库联合唯一索引，并同时存下请求核心参数的哈希摘要。首次请求先落库占位为 PROCESSING，再把同一个幂等键透传给下游；如果客户端因为弱网或应答丢失重试，唯一索引直接拦截并发重复写入，先核对参数摘要是否一致，若已终态就直接重放历史结果，若还在处理中则返回处理中，绝不二次调下游。最关键的是下游超时的处理：超时代表状态未知，绝不能直接当失败回滚或换新单号重试，而是保持本地 PROCESSING 状态，投递延迟任务按原幂等键向下游主动查单，同时接收异步回调并用准实时对账兜底，确保状态机单向流转、不产生资损。",
+    "interviewTraps": [
+      {
+        "trapQuestion": "用 Redis 的 SETNX 加过期时间做幂等键不是性能更高吗，为什么还要写数据库唯一索引？",
+        "weakAnswer": "因为 Redis 内存比较贵，存不下太多幂等键。",
+        "strongAnswer": "核心是可靠性而不是内存成本：Redis 默认异步主从复制，主节点宕机切换时已写入的幂等 Key 可能丢失，且 Key 过期后迟到的重试或 MQ 重投仍会穿透。高并发下可以把 Redis 当第一层防重挡板，但资金/发券类写操作必须以数据库唯一索引或带状态条件的 CAS 更新作为最终兜底。",
+        "why": "考察对 Redis 非强一致边界的认知，避免把缓存当成资金安全唯一防线。"
+      },
+      {
+        "trapQuestion": "如果客户端把同一个 Idempotency-Key 误用在了两笔金额不同的支付请求上，服务端怎么处理？",
+        "weakAnswer": "直接返回第一次支付的结果就行了，这就是幂等。",
+        "strongAnswer": "不能盲目重放！写入幂等记录时必须保存核心业务参数（金额、币种、目标账号）的指纹哈希。二次请求命中同 Key 时先比对参数哈希，若不一致必须直接返回 409/422 语义冲突错误，避免让调用方误以为新金额已经扣款成功。",
+        "why": "Stripe 等成熟支付 API 的标准实践，能答出参数指纹校验会极大加分。"
+      }
+    ],
+    "speakBackDrill": {
+      "prompt": "面试官问：“用户点击支付后网络抖动重试了两次，同时我们调第三方支付网关也发生了读超时，你这套写接口怎么保证既不重复扣款、又不会让订单永久卡死？”请 60 秒内口述。",
+      "keySignals": [
+        "客户端复用同一 Idempotency-Key，服务端用数据库联合唯一索引拦截并发重入并校验参数一致性",
+        "将同一幂等单号透传给第三方网关，避免换新单号导致重复扣款",
+        "网关读超时视为状态未知，本地保持 PROCESSING 绝不直接判失败",
+        "通过延迟查单任务 + 异步回调 + 对账任务推动悬挂单收敛到终态"
+      ],
+      "sampleStrongAnswer": "针对这两个问题我分两层兜底。第一，防客户端重复：前端每次下单生成唯一 Idempotency-Key，服务端用联合唯一索引落库占位为 PROCESSING 并记录金额等参数哈希。用户重试带着同 Key 进来时，数据库唯一约束直接挡住重复执行；核对参数一致后，若已成功就重放结果，若仍在处理中就直接返回处理中，不二次调用网关。第二，防网关超时卡死：调第三方网关必须透传同一外部交易号；一旦读超时，绝对不能当成失败让用户重付，而是保持 PROCESSING，立刻投递延迟队列按阶梯间隔（如 5s、30s、2m）主动查单，同时监听网关异步回调，两边用数据库 CAS 条件更新推进终态，最后用准实时对账扫尾，保证既不双扣也不悬挂。"
+    }
+  }
+}

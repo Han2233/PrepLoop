@@ -26,7 +26,7 @@ import { reviewJobType } from '../src/server/services/reviews';
 import { createTranscriptionHandler } from '../src/server/services/transcription-job';
 import { transcriptionJobType } from '../src/server/services/recordings';
 
-import { createLessonHandler } from '../src/server/services/lesson-job';
+import { createV2LessonHandler } from '../src/server/services/lesson-job';
 import { lessonJobType, lessonPrepJobType } from '../src/server/services/lessons';
 
 import {
@@ -48,8 +48,8 @@ const handlers = registerJobHandlers([
   [growthJobType, createPracticeGrowthHandler()],
   [sectionJobType, createSectionHandler()],
   [supplementJobType, createSupplementHandler()],
-  [lessonJobType, createLessonHandler()],
-  [lessonPrepJobType, createLessonHandler()],
+  [lessonJobType, createV2LessonHandler()],
+  [lessonPrepJobType, createV2LessonHandler()],
   [reviewAdvanceType, createReviewAdvanceHandler()],
   [transcriptionJobType, createTranscriptionHandler()],
   [interviewJobType, createInterviewHandler()],

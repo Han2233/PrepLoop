@@ -1,0 +1,151 @@
+{
+  "skillId": "core.ai.inference-kv-budget",
+  "title": "LLM 推理 TTFT / KV-Cache 与成本权衡",
+  "objectives": [
+    "区分 Prefill（决定 TTFT，算力受限）与 Decode（决定 TPOT，显存带宽受限）的瓶颈差异",
+    "定量理解 Prompt 前缀缓存命中率、上下文长度与模型路由对成本和延迟的杠杆效应",
+    "能给出面向高并发业务场景的“缓存 + 路由 + 流式输出”推理优化方案"
+  ],
+  "target": {
+    "exercise": "上线一个高并发 AI 助手后，首字延迟 TTFT 超过 3 秒且月度 Token 账单超预算，如何从推理机制和应用架构联合优化？",
+    "criteria": [
+      "准确区分 Prefill 与 Decode 阶段的硬件瓶颈与指标（TTFT vs TPOT）",
+      "说明 KV-Cache 与 Prefix Caching 生效前提（稳定前缀）及失效陷阱",
+      "结合大小模型路由、输出长度约束与流式渲染给出端到端优化方案"
+    ]
+  },
+  "steps": [
+    {
+      "id": "step-1",
+      "title": "推理经济性沙盘：调前缀命中率、输入长度与小模型分流比",
+      "body": "LLM 推理分为两个物理特性完全不同的阶段：**Prefill（预填充）**一次性并行计算全部输入 Token 并写入 KV-Cache，决定首字时间 **TTFT**，主要是计算密集型；**Decode（解码）**逐 Token 自回归生成，每步都要把整个 KV-Cache 从显存搬到计算单元，决定单字耗时 **TPOT**，主要是显存带宽密集型。\n\n拖动下方滑块调整**平均输入长度、Prefix Cache 命中率与轻量模型分流比例**，观察 TTFT、单次请求成本和显存 KV 占用如何变化。",
+      "narration": "理解推理优化只要抓住两点：Prefill 吃算力看 TTFT，Decode 吃显存带宽看 TPOT。调一下前缀缓存命中率和小模型分流比，看看账单和首字时间怎么瞬间掉下来。",
+      "sourcePassageIds": [],
+      "diagram": {
+        "kind": "budget_sim",
+        "title": "LLM 推理延迟、KV-Cache 与成本权衡沙盘",
+        "controls": [
+          {
+            "id": "promptTokensK",
+            "label": "平均输入上下文",
+            "unit": "K tok",
+            "min": 2,
+            "max": 32,
+            "step": 2,
+            "defaultValue": 12
+          },
+          {
+            "id": "prefixHitPct",
+            "label": "前缀缓存命中率",
+            "unit": "%",
+            "min": 0,
+            "max": 90,
+            "step": 10,
+            "defaultValue": 60
+          },
+          {
+            "id": "smallModelRoutePct",
+            "label": "轻量模型分流比",
+            "unit": "%",
+            "min": 0,
+            "max": 80,
+            "step": 10,
+            "defaultValue": 40
+          }
+        ],
+        "metrics": [
+          {
+            "id": "ttftMs",
+            "label": "预估 P90 首字延迟 (TTFT)",
+            "unit": "ms",
+            "formula": {
+              "op": "clamp",
+              "base": 620,
+              "terms": [
+                { "controlId": "promptTokensK", "weight": 85 },
+                { "controlId": "prefixHitPct", "weight": -9.5 },
+                { "controlId": "smallModelRoutePct", "weight": -4.5 }
+              ],
+              "min": 180,
+              "max": 4500
+            },
+            "threshold": { "warnAbove": 1500 }
+          },
+          {
+            "id": "costPer1kReqUsd",
+            "label": "每千次请求成本",
+            "unit": "USD",
+            "formula": {
+              "op": "clamp",
+              "base": 2.4,
+              "terms": [
+                { "controlId": "promptTokensK", "weight": 0.42 },
+                { "controlId": "prefixHitPct", "weight": -0.035 },
+                { "controlId": "smallModelRoutePct", "weight": -0.032 }
+              ],
+              "min": 0.4,
+              "max": 20
+            },
+            "threshold": { "warnAbove": 4.5 }
+          },
+          {
+            "id": "kvMemPerReqMb",
+            "label": "单请求 KV-Cache 占用",
+            "unit": "MB",
+            "formula": {
+              "op": "clamp",
+              "base": 40,
+              "terms": [
+                { "controlId": "promptTokensK", "weight": 28 },
+                { "controlId": "smallModelRoutePct", "weight": -1.8 }
+              ],
+              "min": 32,
+              "max": 1024
+            },
+            "threshold": { "warnAbove": 512 }
+          }
+        ],
+        "takeaway": "把动态变量（时间、用户名、检索片段）后置以拉高前缀缓存命中率，再把简单意图分流到轻量模型，能同时把 TTFT 压到 1 秒左右并砍掉一半以上 Token 成本。",
+        "caption": "调节上下文长度、前缀缓存命中率与轻量模型路由比例，观察 TTFT、每千次成本与单请求 KV 占用的变化。"
+      }
+    },
+    {
+      "id": "step-2",
+      "title": "应用层最容易落地的 4 个降本提速动作",
+      "body": "即使不自己部署推理引擎、只调用云端 API，应用层也有极高性价比的优化手段：\n\n1. **把动态字段挪到 Prompt 末尾**：在 System Prompt 开头放 `当前时间: 2026-03-01 12:03:05` 或随机 `requestId` 会直接让 Prefix Cache 命中率归零。正确做法是：**静态指令 + 固定工具定义 + 固定少样本放最前，用户画像与实时检索放最后**。\n2. **按难度做模型路由（Model Routing）**：分类、抽取、常规问答走低价快模型；只有复杂推理、多步规划或高风险复核才升级到推理强模型。\n3. **严控输出 Token（Output 最贵且最慢）**：输出 Token 单价通常是输入的 3~5 倍且逐字解码。用结构化 JSON Schema 替代啰嗦散文，并设合理 `max_tokens`。\n4. **架构级并发与批处理**：在线对话走 SSE 流式首字优先；离线评测或批量打标走异步队列 + Batch API，把高峰算力平滑掉。",
+      "narration": "很多团队花几周换引擎，不如把 System Prompt 里的动态时间戳移到末尾、把输出字数压掉一半来得立竿见影。先摘应用层的低垂果实，再谈底层量化和 PD 分离。",
+      "sourcePassageIds": []
+    }
+  ],
+  "practice": [],
+  "sourcePassageIds": [],
+  "v2": {
+    "version": 2,
+    "format": "interactive",
+    "pitch60s": "优化 LLM 线上首字延迟和成本，我会先按推理的两个物理阶段拆解：Prefill 决定首字时间 TTFT，主要受输入长度和算力影响；Decode 决定生成速度 TPOT，主要受显存带宽和输出长度影响。在应用层我先抓三件见效最快的事：第一，重构 Prompt 顺序，把静态指令和工具 Schema 固定在最前面，把时间戳、用户状态等动态信息移到末尾，把 Prefix Cache 命中率拉到 70% 以上，同时降 TTFT 和输入单价；第二，做大小模型路由，简单意图和结构化抽取走快模型，复杂任务再升级强模型；第三，用严格 Schema 和合理 max_tokens 压低最贵的输出 Token，配合 SSE 流式渲染改善体感。如果是自部署场景，再叠加 PagedAttention 提升显存利用率，并在长输入场景做 Prefill/Decode 分离。",
+    "interviewTraps": [
+      {
+        "trapQuestion": "我们接入了支持 Prefix Caching 的 API，为什么看监控缓存命中率只有 5%？",
+        "weakAnswer": "可能是服务商的缓存过期时间太短了，或者并发不够高。",
+        "strongAnswer": "最常见原因有三个：一是 System Prompt 开头拼了动态字段（如精确到秒的时间、traceId 或按用户变化的提示），导致首段哈希每次都变；二是工具列表 JSON 键序不稳定；三是单次前缀长度低于服务商最小缓存块阈值（如 64/1024 tokens）。",
+        "why": "能直接说出“动态字段前置破坏前缀哈希”和“键序抖动”，说明你真的看懂过线上 Token 账单。"
+      },
+      {
+        "trapQuestion": "为什么自部署推理服务时，长文本请求一多，正在生成的短请求也会突然变卡？",
+        "weakAnswer": "因为 GPU 显存不够用了，发生 OOM 重启了。",
+        "strongAnswer": "在共部署模式下，一个超长输入的 Prefill 计算会长时间霸占 GPU 算力，把同卡上正在做逐 Token Decode 的请求阻塞住，造成 TPOT 尖刺。解决思路是 Chunked Prefill（把长 Prefill 切块与 Decode 交错）或 PD 分离架构。",
+        "why": "考察对 Prefill 与 Decode 相互干扰机理的理解，是推理系统与 AI Infra 高频深挖题。"
+      }
+    ],
+    "speakBackDrill": {
+      "prompt": "面试官问：“你们 AI 功能日活涨了 5 倍后，首字要等 3 秒多且 API 费用暴涨，你主导优化的话，前两周先做哪三件事？”请 45~60 秒口述。",
+      "keySignals": [
+        "区分 TTFT（Prefill/输入）与 TPOT（Decode/输出）定位瓶颈",
+        "固定静态前缀、后置动态变量以提升 Prefix Cache 命中率",
+        "按任务复杂度做大小模型路由并控制最贵的输出 Token 长度",
+        "补充可观测指标（TTFT P90、缓存命中率、单次请求成本）闭环验收"
+      ],
+      "sampleStrongAnswer": "前两周我会先拉监控把耗时拆成 TTFT 和生成耗时，把成本拆成输入、缓存命中和输出三块，再做三件事。第一，治理 Prompt 结构：把动态时间戳和检索片段全部移到末尾，稳定前缀和工具定义顺序，先把 Prefix Cache 命中率拉起来，直接砍掉重复 Prefill 的时间和费用。第二，上线轻量路由：把简单意图分类、格式化和常规问答分流到低成本快模型，只有复杂推理才走强模型。第三，瘦身输出并启用流式渲染：用紧凑 JSON 替代冗长自然语言，设合理 max_tokens。最后盯 TTFT P90、缓存命中率和千次请求成本三个指标验收。"
+    }
+  }
+}

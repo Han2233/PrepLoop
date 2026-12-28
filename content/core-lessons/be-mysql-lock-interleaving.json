@@ -1,0 +1,133 @@
+{
+  "skillId": "core.be.mysql-lock-interleaving",
+  "title": "MySQL InnoDB 间隙锁与事务隔离",
+  "objectives": [
+    "区分快照读（MVCC ReadView）与当前读（Next-Key Lock / Gap Lock）的加锁与可见性差异",
+    "精确推演 RR 隔离级别下两个事务同时执行当前读不存在行 + INSERT 触发死锁的完整交错",
+    "掌握 RC 与 RR 隔离级别的选型权衡及线上死锁排查方法"
+  ],
+  "target": {
+    "exercise": "线上 MySQL（默认 RR 级别）频繁报 Deadlock found，日志显示两个事务都在对不存在的记录做 SELECT ... FOR UPDATE 后 INSERT，这是怎么触发的？如何治理？",
+    "criteria": [
+      "解释 Gap Lock 之间彼此兼容、但会阻塞插入意向锁（Insert Intention Lock）",
+      "区分 RR 下快照读防幻读（MVCC）与当前读防幻读（Next-Key Lock）的机制",
+      "给出具体治理方案（唯一键直接 INSERT、降级 RC、缩短事务等）及其代价"
+    ]
+  },
+  "steps": [
+    {
+      "id": "step-1",
+      "title": "事务交错推演：两个“查不到数据”的事务为什么会互锁死锁？",
+      "body": "很多开发者误以为“数据库里没有这行记录，加锁就不会锁任何东西”。但在 InnoDB 默认的 **Repeatable Read（RR）** 隔离级别下，为了防止当前读出现幻读，对不存在的记录执行 `SELECT ... FOR UPDATE` 会加上**间隙锁（Gap Lock）**。\n\n关键反直觉点在于：**Gap Lock 与 Gap Lock 是兼容的**（两个事务可以同时锁住同一个区间），但 **Gap Lock 会阻塞对方的插入意向锁（Insert Intention Lock）**！请在下方交错推演器中对比 RR 死锁路径与直接唯一键插入/RC 路径。",
+      "narration": "间隙锁最坑的一点就是它自己不互斥，却专门拦别人的插入意向锁。跟着步骤走一遍，看看两个事务是怎么一人拿一半间隙锁，然后同时卡死在 INSERT 上的。",
+      "sourcePassageIds": [],
+      "diagram": {
+        "kind": "interleaving",
+        "title": "InnoDB RR 间隙锁死锁与规避推演",
+        "actors": ["事务 T1（写订单 key=15）", "事务 T2（写订单 key=18）"],
+        "initialState": {
+          "已有索引区间": "(10, 20) 无记录",
+          "T1持锁": "无",
+          "T2持锁": "无",
+          "结果": "运行中"
+        },
+        "schedules": [
+          {
+            "id": "rr_gap_deadlock",
+            "label": "RR 模式：先 FOR UPDATE 再 INSERT（触发死锁）",
+            "summary": "T1 和 T2 在 (10, 20) 上同时拿到兼容的 Gap Lock，随后双方执行 INSERT 时各自等待对方的 Gap Lock 释放，形成循环等待死锁。",
+            "steps": [
+              {
+                "actor": 0,
+                "action": "T1 执行 SELECT ... WHERE id=15 FOR UPDATE（未命中，加 (10,20) Gap Lock）",
+                "stateChanges": { "T1持锁": "Gap(10,20)" }
+              },
+              {
+                "actor": 1,
+                "action": "T2 执行 SELECT ... WHERE id=18 FOR UPDATE（Gap 兼容，也拿到 (10,20) Gap Lock）",
+                "stateChanges": { "T2持锁": "Gap(10,20)" }
+              },
+              {
+                "actor": 0,
+                "action": "T1 执行 INSERT id=15，申请插入意向锁，被 T2 的 Gap(10,20) 阻塞",
+                "stateChanges": { "结果": "T1 等待 T2" }
+              },
+              {
+                "actor": 1,
+                "action": "T2 执行 INSERT id=18，申请插入意向锁，被 T1 的 Gap(10,20) 阻塞",
+                "stateChanges": { "结果": "Deadlock! 回滚代价更小的事务" },
+                "anomaly": "典型间隙锁死锁：两个事务甚至插入的不是同一条主键（15 vs 18），却因落在同一索引间隙而互锁！"
+              }
+            ]
+          },
+          {
+            "id": "direct_insert_unique",
+            "label": "优化方案：省去先查锁，直接 INSERT 靠唯一键防重",
+            "summary": "取消前置 FOR UPDATE，直接 INSERT；主键/唯一索引冲突由行级排他锁与 Duplicate Key 异常兜底，完全避免无谓的 Gap Lock 互锁。",
+            "steps": [
+              {
+                "actor": 0,
+                "action": "T1 直接执行 INSERT id=15（仅申请插入意向锁并成功加行锁 X）",
+                "stateChanges": { "T1持锁": "RecordX(15)", "已有索引区间": "含 15" }
+              },
+              {
+                "actor": 1,
+                "action": "T2 直接执行 INSERT id=18（不同记录，行锁互不冲突）",
+                "stateChanges": { "T2持锁": "RecordX(18)", "已有索引区间": "含 15, 18" }
+              },
+              {
+                "actor": 0,
+                "action": "T1 提交并释放 RecordX(15)",
+                "stateChanges": { "T1持锁": "已释放" }
+              },
+              {
+                "actor": 1,
+                "action": "T2 提交并释放 RecordX(18)",
+                "stateChanges": { "T2持锁": "已释放", "结果": "双方无锁冲突成功提交" }
+              }
+            ]
+          }
+        ],
+        "caption": "对比“先 FOR UPDATE 判空再 INSERT”与“直接 INSERT 靠唯一索引兜底”两种调度下的加锁行为与死锁结果。"
+      }
+    },
+    {
+      "id": "step-2",
+      "title": "线上隔离级别选型与死锁治理清单",
+      "body": "面对高并发 InnoDB 锁冲突，面试时给出结构化治理路径最容易拿高分：\n\n1. **先抓证据**：执行 `SHOW ENGINE INNODB STATUS\\G` 看 `LATEST DETECTED DEADLOCK`，确认双方各自持有什么锁（`lock_mode X locks gap before rec`）、在等什么锁（`insert intention waiting`），以及对应 SQL 和索引。\n2. **消除无索引全表锁**：`UPDATE/DELETE` 或 `FOR UPDATE` 条件列若没走索引，RR 下会沿聚簇索引把全表行和间隙全锁死。\n3. **评估降级 Read Committed（RC）**：互联网高并发业务常用 `RC + ROW 格式 Binlog`。RC 取消了大部分 Gap Lock（仅保留外键与唯一键冲突检查），显著减少锁范围与死锁率，代价是同一事务内两次快照读可能读到已提交新值（需业务可接受不可重复读）。\n4. **缩短事务与统一加锁顺序**：把 RPC/HTTP 调用彻底移出事务，多行更新按主键升序排列，避免 AB-BA 死锁。",
+      "narration": "排查死锁先看 SHOW ENGINE INNODB STATUS 里的持锁和等锁类型；治理上优先去冗余 FOR UPDATE、补齐索引、把外部调用踢出事务，高并发写场景可评估切到 RC 加 ROW Binlog。",
+      "sourcePassageIds": []
+    }
+  ],
+  "practice": [],
+  "sourcePassageIds": [],
+  "v2": {
+    "version": 2,
+    "format": "interactive",
+    "pitch60s": "InnoDB 在默认 RR 级别下之所以频繁出现“查不存在的记录然后插入却死锁”，根因在于间隙锁的兼容性规则：普通快照读走 MVCC 不加锁，但 SELECT ... FOR UPDATE 是当前读，查不到记录时会在相邻索引区间加上 Gap Lock 来防幻读。两个并发事务可以同时拿到同一个区间的 Gap Lock，彼此兼容不阻塞；但当它们紧接着执行 INSERT 时，都需要申请插入意向锁，而插入意向锁会被对方的 Gap Lock 阻塞，于是形成循环等待死锁。排查时我会先看 SHOW ENGINE INNODB STATUS 确认锁模式和索引；治理上，第一是把“先查后插”改成直接 INSERT 配合唯一索引防重；第二是确保当前读条件走精确索引避免锁扩散；第三是在不需要可重复读的互联网高并发业务里，评估切到 RC 隔离级别配 ROW 格式 Binlog 来大幅消除间隙锁冲突，同时把外部 RPC 移出事务缩短持锁时间。",
+    "interviewTraps": [
+      {
+        "trapQuestion": "MySQL RR 隔离级别已经彻底解决幻读了吗？",
+        "weakAnswer": "解决了，因为 RR 有 MVCC 和间隙锁，所以在 RR 下绝对不会出现幻读。",
+        "strongAnswer": "没有绝对消灭，要分场景说：纯快照读依靠事务首次读生成的 ReadView 不会看到其他事务新插入的行；纯当前读依靠 Next-Key Lock 锁住区间阻止插入。但如果同一个事务里“先快照读，随后对其他事务刚提交的新行执行了一次当前读/UPDATE”，该行的事务 ID 会变为当前事务，紧接着再快照读就能看到这行原本不存在的记录，出现混用场景下的幻读。",
+        "why": "这是区分背诵八股文和真正理解 MVCC + 当前读边界的经典试金石。"
+      },
+      {
+        "trapQuestion": "如果把隔离级别从 RR 降到 RC，为什么还要特别强调 Binlog 格式必须是 ROW？",
+        "weakAnswer": "因为 ROW 格式更安全，MySQL 8.0 默认就是 ROW。",
+        "strongAnswer": "RC 下去掉了间隙锁，允许并发事务交错插入或按不同顺序提交；如果 Binlog 用 STATEMENT 格式只记录 SQL 语句，主库按提交顺序写 Binlog 到从库重放时，可能导致主从数据不一致。ROW 格式直接记录每行变更后的镜像，因此 RC 必须配合 ROW 格式 Binlog。",
+        "why": "把事务隔离级别和主从复制 Binlog 格式串起来讲，能体现扎实的数据库底层功底。"
+      }
+    ],
+    "speakBackDrill": {
+      "prompt": "面试官问：“线上高并发下单接口经常报 InnoDB Deadlock，代码里是开启事务后先 SELECT ... FOR UPDATE 查订单是否存在，不存在就 INSERT，请解释死锁是怎么发生的以及怎么改。”请 60 秒内口述。",
+      "keySignals": [
+        "指出 RR 级别下 FOR UPDATE 未命中会对相邻索引区间加 Gap Lock",
+        "点明 Gap Lock 之间互相兼容，但会阻塞对方的插入意向锁（Insert Intention Lock）",
+        "说明即使两个事务插入不同业务主键，只要落在同一间隙就会互锁",
+        "给出直接 INSERT + 唯一索引捕获冲突、或评估 RC + ROW Binlog 等具体改法"
+      ],
+      "sampleStrongAnswer": "这是 RR 隔离级别下非常经典的间隙锁死锁。两个并发事务虽然插的订单号不同，但如果这两个不存在的键落在索引的同一个空隙里，双方先执行 SELECT ... FOR UPDATE 时都会成功拿到这个区间的 Gap Lock，因为 Gap Lock 之间是互相兼容的。但紧接着双方执行 INSERT 时，都需要申请插入意向锁，而插入意向锁会被对方持有的 Gap Lock 阻塞，于是 T1 等 T2、T2 等 T1，直接触发死锁回滚。改法上，最直接的是删掉前置 FOR UPDATE，改为直接 INSERT 依靠业务唯一索引防重并捕获 Duplicate Key 异常；同时检查事务里有没有外部 RPC 调用缩短持锁时间；如果整个业务属于高并发写且不依赖可重复读，还可以评估切到 RC 隔离级别配合 ROW 格式 Binlog 从根源减少间隙锁。"
+    }
+  }
+}
