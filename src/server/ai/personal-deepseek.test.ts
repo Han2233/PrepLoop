@@ -138,6 +138,21 @@ accountsTest(
         .map((r) => r.purpose)
         .sort(),
     ).toEqual(['account.verify_key', 'tutor.chat']);
+    expect(
+      records.find((r) => r.ownerId === alice.ownerId && r.purpose === 'account.verify_key')
+        ?.params,
+    ).toEqual({ thinking: 'disabled', maxTokens: 1, responseFormat: 'text' });
+    expect(
+      records.find((r) => r.ownerId === alice.ownerId && r.purpose === 'smoke.json')?.params,
+    ).toEqual({
+      thinking: 'enabled',
+      reasoningEffort: 'low',
+      maxTokens: 512,
+      responseFormat: 'json_object',
+    });
+    expect(
+      records.find((r) => r.ownerId === bob.ownerId && r.purpose === 'tutor.chat')?.params,
+    ).toEqual({ thinking: 'disabled', maxTokens: 8192, responseFormat: 'text' });
     const stored = JSON.stringify([await db.select().from(deepseekKeys), records]);
     for (const secret of [aliceKey, bobKey, standaloneKey]) expect(stored).not.toContain(secret);
     const [cipher] = await db

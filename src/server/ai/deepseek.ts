@@ -52,7 +52,9 @@ function body(request: ModelRequest) {
     model: request.model,
     messages: [{ role: 'system' as const, content: request.system }, ...request.messages],
     thinking: { type: request.params.thinking },
-    reasoning_effort: request.params.reasoningEffort,
+    ...(request.params.thinking === 'enabled' && request.params.reasoningEffort !== undefined
+      ? { reasoning_effort: request.params.reasoningEffort }
+      : {}),
     max_tokens: request.params.maxTokens,
     response_format: { type: request.params.responseFormat },
   };

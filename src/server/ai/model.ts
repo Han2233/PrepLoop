@@ -341,7 +341,7 @@ export function createModelAdapter(
       model,
       system,
       messages,
-      params: generationParams(purpose, 'text'),
+      params: generationParams(purpose, 'text', prompt.id),
     };
     const stop = new AbortController();
     const signal = stop.signal;

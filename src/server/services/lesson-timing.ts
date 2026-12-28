@@ -13,6 +13,7 @@ function phaseOf(purpose: Parameters<NonNullable<CallContext['beforeCall']>>[0])
     return 'practice';
 }
 export const leaseMs = 360_000;
+export const v2LessonLeaseMs = 90_000;
 const saved = z.object({
   history: z.partialRecord(phase, z.array(z.int().nonnegative()).max(8)).default({}),
   pausedBefore: phase.optional(),

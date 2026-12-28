@@ -22,6 +22,7 @@ const envSchema = z
       .default(128 * 1024 * 1024),
 
     // LLM: DeepSeek only (ADR-0003). "fake" = deterministic offline adapter for dev & tests.
+    LESSON_FORMAT: z.enum(['interactive', 'drill_card']).default('interactive'),
     REVIEW_ADVANCE_ENABLED: z.enum(['true', 'false']).default('false'),
     LESSON_AUDIT_SHADOW: z.enum(['off', 'tightened', 'grouped']).default('off'),
     LESSON_CLAIM_CHECK: z.enum(['true', 'false']).default('false'),

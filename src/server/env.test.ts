@@ -15,6 +15,7 @@ describe('parseEnv', () => {
   it('applies defaults for optional variables', () => {
     const env = parseEnv({});
     expect(env.NODE_ENV).toBe('development');
+    expect(env.LESSON_FORMAT).toBe('interactive');
     expect(env.LESSON_INDEPENDENT_CHECK).toBe('false');
     expect(env.LESSON_CLAIM_CHECK).toBe('false');
     expect(env.LESSON_AUDIT_SHADOW).toBe('off');
@@ -43,6 +44,12 @@ describe('parseEnv', () => {
     for (const value of ['0', '-1', '1.5', 'unlimited', '9007199254740992']) {
       expect(() => parseEnv({ MEDIA_MAX_UPLOAD_BYTES: value })).toThrow(/MEDIA_MAX_UPLOAD_BYTES/);
     }
+  });
+
+  it('accepts interactive or drill_card lesson formats and rejects unknown values', () => {
+    expect(parseEnv({ LESSON_FORMAT: 'interactive' }).LESSON_FORMAT).toBe('interactive');
+    expect(parseEnv({ LESSON_FORMAT: 'drill_card' }).LESSON_FORMAT).toBe('drill_card');
+    expect(() => parseEnv({ LESSON_FORMAT: 'slides' })).toThrow(/LESSON_FORMAT/);
   });
 
   it('rejects unknown provider values with a readable message', () => {
