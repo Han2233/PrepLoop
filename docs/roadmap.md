@@ -589,3 +589,12 @@
 - [x] **O21-01 发布配置与文档。** 固定版本，核对本地模板和服务端默认值，保持额外审核、提前复盘及公共成课复用关闭。更新[使用说明](../README.md)与[升级步骤](deployment.md#升级到-v100)。
 - [x] **O21-02 数据库升级。** 在独立 PostgreSQL 17 上比较从空库安装和从旧版 0029 升级的表结构。验证重复迁移、原课程、阅读进度、两种练习偏好、跨账号写入限制和任务恢复。
 - [x] **O21-03 离线发布检查。** 生产镜像包含公共题库并由运行账户加载。在隔离网络用模拟服务核对站点入口、后台进程、准备、短课、单题面试、复盘、原题复测和前后对比。真实模型质量、真人语音和公网负载另行验收。
+
+## v2.0 泛化工作室演进（feat/v2-studio）
+
+v1.0.0 研究基线已冻结在独立分支 `research/comp7607-v1.0.0`，供正式实验复现使用。产品化演进在 `feat/v2-studio` 上推进，架构决策见 [ADR-0049](decisions/0049-v2-general-studio.md)。
+
+- [x] **Wave 0 基线冻结与通用底座。** 冻结 `research/comp7607-v1.0.0` 并落地 `ADR-0049`；引入四类通用岗位原型 `RoleArchetype`（`engineering` / `ai_data` / `product_ops` / `design_general`）；在 `src/server/ai/config.ts` 按用途启用选择性 `thinking`；新增 `LESSON_FORMAT`（`interactive` / `drill_card`）交付开关与 90s v2 短课租约目标。
+- [x] **Wave 1 工作室导航、简历深挖与教练复盘。** 项目内收拢为「今日备战 / 开始实战 / 复盘过关」三步工作室布局；上线通用草稿板 `ScratchpadPanel`、简历深挖追问、高压复测（Devil Retake）、`StrongHireDiff` 强答对照与可点选/倍速 `AudioTimeline`。
+- [x] **Wave 2 声明式微模拟器与两阶段短课流水线。** 上线四类跨岗位声明式微模拟器（`InterleavingSimulator`、`BudgetSimulator`、`PipelineProbe`、分支高亮 `FlowFigure`）、`SpeakBackFinale`（高频坑题 + 60 秒口述核对）、`DrillCardView` 及两阶段短课流水线与 `POST /api/lessons/[lessonId]/speak-back`。
+- [x] **Wave 3 主题切换、组件展示与文档更新。** 新增手动主题切换器（`跟随系统 / 浅色 / 深色`）、在 `/dev/ui` 增加浅深色对照的 v2.0 组件展示区，并同步刷新前端规范、路线图与对外说明。

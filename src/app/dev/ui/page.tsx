@@ -8,6 +8,7 @@ import {
   Presentation,
   ScanText,
   SlidersHorizontal,
+  Sparkles,
   Sun,
   TextQuote,
   Workflow,
@@ -23,6 +24,7 @@ import { ReviewPreview } from '@/components/dev/review-preview';
 import { ReviewPagePreview } from '@/components/dev/review-page-preview';
 import { StatePreview } from '@/components/dev/state-preview';
 import { SurfacePreview } from '@/components/dev/surface-preview';
+import { V2StudioPreview } from '@/components/dev/v2-studio-preview';
 import { PageHeader } from '@/components/common/page-header';
 import { Button } from '@/components/ui/button';
 import { getEnv } from '@/server/env';
@@ -34,6 +36,12 @@ export const metadata: Metadata = {
 };
 
 const sections = [
+  {
+    id: 'v2-studio',
+    title: 'PrepLoop v2.0 新组件展示',
+    icon: Sparkles,
+    content: <V2StudioPreview />,
+  },
   { id: 'surfaces', title: '层级与页面标题', icon: Layers, content: <SurfacePreview /> },
   {
     id: 'skill-evidence',

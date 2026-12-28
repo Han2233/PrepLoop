@@ -6,6 +6,7 @@ import { usePathname } from 'next/navigation';
 import { documentKindSchema, documentLabels } from '@/lib/project-documents';
 import { cn } from '@/lib/utils';
 import { Brand } from './brand';
+import { ThemeToggle } from './theme-toggle';
 
 const destinations = [
   { href: '/projects', label: '项目', shortLabel: '项目', icon: Folders },
@@ -99,6 +100,7 @@ export function WorkspaceHeader({ keyNotice }: { keyNotice?: 'demo' | 'missing' 
               {keyNotice === 'demo' ? '离线演示' : '设置 Key'}
             </Link>
           )}
+          <ThemeToggle />
           <Link
             href="/account"
             aria-current={account ? 'page' : undefined}

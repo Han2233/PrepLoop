@@ -179,11 +179,12 @@
 }
 
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-theme='light']) {
     @apply dark-palette;
   }
 }
 
+:root[data-theme='dark'],
 [data-preview-theme='dark'] {
   @apply dark-palette;
 }

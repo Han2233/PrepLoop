@@ -24,6 +24,7 @@ describe('WorkspaceHeader', () => {
     expect(html).toContain('>题库<');
     expect(html).toContain('>记录<');
     expect(html).toContain('>账户<');
+    expect(html).toContain('aria-label="主题：跟随系统（点击切换为浅色）"');
     expect(html).not.toContain('max-[570px]:sr-only');
   });
 

@@ -21,6 +21,7 @@ it('renders the gallery groups in both themes and labels the fictional first ans
   );
   const html = renderToStaticMarkup(UiGalleryPage());
   for (const group of [
+    'PrepLoop v2.0 新组件展示',
     '层级与页面标题',
     '技能状态与回答证据',
     '复盘反馈',
@@ -31,6 +32,21 @@ it('renders the gallery groups in both themes and labels the fictional first ans
   ]) {
     expect(html).toContain('aria-label="' + group + ' · 浅色"');
     expect(html).toContain('aria-label="' + group + ' · 深色"');
+  }
+  // Verify v2.0 universal simulators, review coach diff, timeline speed controls, scratchpad, and drill card.
+  for (const marker of [
+    '并发更新下的缓存竞态',
+    'RAG 召回质量与成本权衡',
+    '活动转化漏斗排障',
+    '低风险直通路径',
+    '面试官视角教练建议',
+    '高分参考改写',
+    'aria-label="播放倍速"',
+    'aria-label="工作台草稿板"',
+    '速记演练卡',
+    '60 秒口述复述',
+  ]) {
+    expect(html).toContain(marker);
   }
   expect(html.match(/虚构示例 · 首次回答/g)).toHaveLength(2);
   // The review page preview is one full-width copy with a theme switch.
