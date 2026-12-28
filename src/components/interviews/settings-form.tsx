@@ -11,12 +11,18 @@ import {
   type InterviewSettings,
   type SettingsResult,
 } from '@/lib/interviews';
-import { sessionCount, sessionReserveCount, type SessionOptions } from '@/lib/interview-session';
+import {
+  defaultInterviewPressure,
+  pressureLabels,
+  sessionCount,
+  sessionReserveCount,
+  type InterviewPressure,
+  type SessionOptions,
+} from '@/lib/interview-session';
 import { cn } from '@/lib/utils';
 import { Button } from '../ui/button';
 
-export type LobbyRound = SessionOptions['round'] | 'project_deep_dive';
-export type InterviewerPressure = 'gentle' | 'standard' | 'stress';
+export type LobbyRound = SessionOptions['round'];
 
 const roundOptions: readonly { value: LobbyRound; label: string; hint: string }[] = [
   { value: 'combined', label: '综合面', hint: '全面考察岗位核心能力' },
@@ -34,10 +40,10 @@ const durationOptions: readonly { value: SessionOptions['minutes']; label: strin
   { value: undefined, label: '自定义题量' },
 ];
 
-const pressureOptions: readonly { value: InterviewerPressure; label: string; hint: string }[] = [
-  { value: 'gentle', label: '温和引导', hint: '循序渐进，适度提示方向' },
-  { value: 'standard', label: '标准大厂', hint: '结构严谨，围绕要点追问' },
-  { value: 'stress', label: '压力深挖', hint: '直击边界条件与反例质疑' },
+const pressureOptions: readonly { value: InterviewPressure; label: string; hint: string }[] = [
+  { value: 'supportive', label: pressureLabels.supportive, hint: '循序渐进，适度提示方向' },
+  { value: 'standard', label: pressureLabels.standard, hint: '结构严谨，围绕要点追问' },
+  { value: 'grilling', label: pressureLabels.grilling, hint: '直击边界条件与反例质疑' },
 ];
 
 const intentOptions = [
@@ -136,7 +142,7 @@ export function InterviewSettingsForm({
 }) {
   const [minutes, setMinutes] = useState<SessionOptions['minutes']>(undefined);
   const [round, setRound] = useState<LobbyRound>(initialRound);
-  const [pressure, setPressure] = useState<InterviewerPressure>('standard');
+  const [pressure, setPressure] = useState<InterviewPressure>(defaultInterviewPressure);
   const [intent, setIntent] = useState<'expand' | 'review'>('expand');
   const [areaId, setAreaId] = useState('');
   const sessionSetup = sessionAreas !== undefined;
@@ -151,14 +157,12 @@ export function InterviewSettingsForm({
   const saved = (!!result.saved || inlineSaved) && !dirty;
   const preview =
     availableTopics === undefined ? values : limitInterviewSettings(values, availableTopics);
-  const sessionRound: SessionOptions['round'] =
-    round === 'project_deep_dive' ? 'professional' : round;
-  const target = sessionCount({ round: sessionRound, minutes }, values);
+  const target = sessionCount({ round, minutes }, values);
   const specialtyCapacity =
     roundArea?.count ?? Math.max(0, ...(sessionAreas ?? []).map((a) => a.count));
   const count = Math.min(target, minutes === 15 ? specialtyCapacity : (availableTopics ?? target));
   const canExpand =
-    (availableTopics ?? count) > count && sessionReserveCount({ round: sessionRound, minutes }) > 0;
+    (availableTopics ?? count) > count && sessionReserveCount({ round, minutes }) > 0;
 
   function saveDefaultsInline() {
     setInlineError('');

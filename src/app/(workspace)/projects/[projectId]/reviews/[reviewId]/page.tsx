@@ -10,7 +10,15 @@ import { comparisonPath } from '@/lib/answer-comparison';
 import { versionLabel } from '@/lib/config-version';
 import { formatDate } from '@/lib/date-format';
 import { reportComparisons } from '@/server/services/retakes';
-import { RotateCcw, Columns2, CalendarDays, FileClock, History, ChevronDown } from 'lucide-react';
+import {
+  RotateCcw,
+  Columns2,
+  CalendarDays,
+  FileClock,
+  Flame,
+  History,
+  ChevronDown,
+} from 'lucide-react';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { z } from 'zod';
@@ -160,24 +168,44 @@ export default async function ReportPage({
         retakeControls={Object.fromEntries(
           report.questions
             .filter((q) => q.answered)
-            .map((q) => [
-              q.id,
-              <form
-                key={q.id}
-                action={beginRetake.bind(
-                  null,
-                  projectId,
-                  q.original?.reviewId ?? reviewId,
-                  q.original?.qaItemId ?? q.id,
-                  randomUUID(),
-                )}
-              >
-                <SubmitButton size="sm" variant="secondary" pendingLabel="正在打开原题…">
-                  <RotateCcw aria-hidden />
-                  重新回答
-                </SubmitButton>
-              </form>,
-            ]),
+            .map((q) => {
+              const targetReviewId = q.original?.reviewId ?? reviewId;
+              const targetQaId = q.original?.qaItemId ?? q.id;
+              return [
+                q.id,
+                <div key={q.id} className="flex flex-wrap items-center gap-2">
+                  <form
+                    action={beginRetake.bind(
+                      null,
+                      projectId,
+                      targetReviewId,
+                      targetQaId,
+                      randomUUID(),
+                    )}
+                  >
+                    <SubmitButton size="sm" variant="secondary" pendingLabel="正在打开原题…">
+                      <RotateCcw aria-hidden />
+                      重新回答
+                    </SubmitButton>
+                  </form>
+                  <form
+                    action={beginRetake.bind(
+                      null,
+                      projectId,
+                      targetReviewId,
+                      targetQaId,
+                      randomUUID(),
+                    )}
+                  >
+                    <input type="hidden" name="devilMode" value="1" />
+                    <SubmitButton size="sm" variant="soft" pendingLabel="正在开启魔鬼复测…">
+                      <Flame aria-hidden />
+                      魔鬼复测（带追问）
+                    </SubmitButton>
+                  </form>
+                </div>,
+              ];
+            }),
         )}
         comparisonControls={Object.fromEntries(
           report.questions.map((q) => [
@@ -197,6 +225,7 @@ export default async function ReportPage({
         actions={actions}
         ranking={ranking}
         recordingId={report.recordingId}
+        coachSummary={report.coachSummary}
         key={reviewId}
         questions={report.questions}
         speech={report.speech}

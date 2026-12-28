@@ -115,3 +115,18 @@ it('only offers paid advance checks as an unchecked per-session choice', () => {
   expect(offered).not.toMatch(/<input[^>]*checked/);
   expect(offered).toContain('中途退出也可能计费');
 });
+
+it('pre-selects project_deep_dive when initialRound is passed from the lobby query param', () => {
+  const html = renderToStaticMarkup(
+    <InterviewSettingsForm
+      initial={initial}
+      initialRound="project_deep_dive"
+      availableTopics={4}
+      sessionAreas={[{ areaId: 'projects', title: '项目深挖', count: 4 }]}
+      action={async () => ({})}
+      start={{ label: '开始面试', action: async () => {} }}
+    />,
+  );
+  expect(html).toContain('name="round" value="project_deep_dive"');
+  expect(html).toMatch(/aria-pressed="true"[^>]*>简历项目深挖<\/button>/);
+});

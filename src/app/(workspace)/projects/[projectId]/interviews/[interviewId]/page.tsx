@@ -240,6 +240,7 @@ export default async function InterviewPage({
               target={{ projectId, interviewId: id, seq: current.seq }}
               question={current.question}
               material={material}
+              archetype={view.archetype}
               earlier={exchanges(thread.filter((t) => t.seq < current.seq))}
               settings={await getNarrationSettings(ctx)}
               settingsAction={updateNarrationSettings}

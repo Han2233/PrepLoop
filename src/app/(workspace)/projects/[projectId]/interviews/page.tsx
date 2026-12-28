@@ -11,7 +11,7 @@ import { InterviewSettingsForm } from '@/components/interviews/settings-form';
 import { updateInterviewSettings } from '@/app/(workspace)/account/actions';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
-import { sessionLabel } from '@/lib/interview-session';
+import { sessionLabel, sessionOptionsSchema } from '@/lib/interview-session';
 import { interviewPath, type SettingsResult } from '@/lib/interviews';
 import { projectIdSchema } from '@/lib/project-documents';
 import { recordingPath } from '@/lib/recordings';
@@ -64,7 +64,9 @@ export default async function ProjectInterviewsPage({
     sections &&
     (sections.audit !== 'ready' || sections.items.some((item) => item.status !== 'ready'));
   const refreshFailed = refresh?.status === 'failed' || refresh?.status === 'cancelled';
-  const { notice } = await searchParams;
+  const { notice, round: rawRound } = await searchParams;
+  const parsedRound = sessionOptionsSchema.shape.round.safeParse(rawRound);
+  const initialRound = parsedRound.success ? parsedRound.data : 'combined';
   const active = activeInterview(
     interviews.filter((session) => session.source === 'mock' && !session.guidedPractice),
   );
@@ -142,6 +144,7 @@ export default async function ProjectInterviewsPage({
             <h3 className="sr-only">面试设置</h3>
             <InterviewSettingsForm
               initial={settings}
+              initialRound={initialRound}
               availableTopics={availableTopics}
               action={saveSettings}
               sessionAreas={areas}

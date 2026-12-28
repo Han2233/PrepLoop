@@ -7,8 +7,8 @@ describe('StrongHireDiff', () => {
     const html = renderToStaticMarkup(
       <StrongHireDiff
         barSignal={{
-          verdict: 'lean_no',
-          targetLevel: '高级岗位 / L6',
+          verdict: 'borderline',
+          targetLevel: 'senior',
           rejectionRisk: '未交代业务指标拆解与异常回滚方案',
         }}
         deliveryCheck={{
@@ -26,11 +26,11 @@ describe('StrongHireDiff', () => {
       />,
     );
 
-    expect(html).toContain('Lean No · 暂未达线');
-    expect(html).toContain('目标职级 · 高级岗位 / L6');
+    expect(html).toContain('Borderline · 边缘待补');
+    expect(html).toContain('目标职级 · 资深/专家');
     expect(html).toContain('拒录风险 · 未交代业务指标拆解与异常回滚方案');
     expect(html).toContain('STAR 缺环节');
-    expect(html).toContain('主导度一般');
+    expect(html).toContain('团队与个人混杂');
     expect(html).toContain('先给核心结论，再补充你主导决策的量化收益。');
     expect(html).toContain('你的原回答');
     expect(html).toContain('当时我们团队一起做了这个需求，效果还不错。');
@@ -39,21 +39,31 @@ describe('StrongHireDiff', () => {
     expect(html).toContain('关键升级点：补齐了量化基线、个人主导动作与风险兜底闭环。');
   });
 
-  it('omits rejection risk callout when no risk is flagged and renders strong hire state', () => {
+  it('renders strong hire state with clear ownership and empty original answer fallback', () => {
     const html = renderToStaticMarkup(
       <StrongHireDiff
-        barSignal={{ verdict: 'strong_hire', targetLevel: '资深专家' }}
-        deliveryCheck={{ starComplete: true, ownership: 'strong' }}
+        barSignal={{
+          verdict: 'strong_hire',
+          targetLevel: 'mid',
+          rejectionRisk: '',
+        }}
+        deliveryCheck={{
+          starComplete: true,
+          ownership: 'clear_i',
+          structureTip: '保持当前结论先行的表达节奏。',
+        }}
         strongRewrite={{
-          outline: ['结论先行'],
+          outline: ['结论先行', '数据验证'],
           spokenScript: '结构清晰，数据闭环完整。',
+          deltaNote: '保持现有个人主导叙事与指标闭环。',
         }}
       />,
     );
 
-    expect(html).toContain('Strong Hire · 远超录用线');
+    expect(html).toContain('Strong Hire · 强通过');
+    expect(html).toContain('目标职级 · 初中级');
     expect(html).toContain('STAR 完整');
-    expect(html).toContain('主导度强');
+    expect(html).toContain('个人主导清晰');
     expect(html).not.toContain('拒录风险');
     expect(html).toContain('本题暂无原回答文本。');
   });

@@ -1,73 +1,39 @@
 import { AlertTriangle, CheckCircle2, Sparkles, UserCheck } from 'lucide-react';
+import {
+  ownershipLabel,
+  targetLevelLabel,
+  type BarSignal,
+  type BarVerdict,
+  type DeliveryCheck,
+  type OwnershipSignal,
+  type StrongRewrite,
+} from '@/lib/review-coach';
 import { cn } from '@/lib/utils';
 import { Card } from '../ui/card';
 
-export type BarVerdict = 'strong_hire' | 'hire' | 'lean_no' | 'no_hire';
-export type OwnershipLevel = 'strong' | 'mixed' | 'weak';
-
-export interface BarSignal {
-  verdict: BarVerdict;
-  targetLevel: string;
-  rejectionRisk?: string | null;
-}
-
-export interface DeliveryCheck {
-  starComplete: boolean;
-  ownership: OwnershipLevel;
-  structureTip?: string | null;
-}
-
-export interface StrongRewrite {
-  outline: readonly string[];
-  spokenScript: string;
-  deltaNote?: string | null;
-}
-
-export interface CoachQuestionEntry {
-  barSignal: BarSignal;
-  deliveryCheck: DeliveryCheck;
-  strongRewrite: StrongRewrite;
-}
-
-export interface CoachSummary {
-  overallVerdict: BarVerdict;
-  topRejectionRisks: readonly string[];
-  topStrengths: readonly string[];
-  byQuestion: Readonly<Record<string, CoachQuestionEntry>>;
-}
-
-export const verdictMeta: Record<BarVerdict, { label: string; tone: string }> = {
+export const verdictMeta: Readonly<Record<BarVerdict, { label: string; tone: string }>> = {
   strong_hire: {
-    label: 'Strong Hire · 远超录用线',
+    label: 'Strong Hire · 强通过',
     tone: 'bg-status-retested-soft text-status-retested',
   },
   hire: {
-    label: 'Hire · 达到录用线',
+    label: 'Hire · 可过',
     tone: 'bg-status-demonstrated-soft text-status-demonstrated',
   },
-  lean_no: {
-    label: 'Lean No · 暂未达线',
+  borderline: {
+    label: 'Borderline · 边缘待补',
     tone: 'bg-status-gap-soft text-status-gap',
   },
   no_hire: {
-    label: 'No Hire · 存在拒录风险',
+    label: 'No Hire · 明确挂点',
     tone: 'bg-status-gap-soft text-status-gap',
   },
 };
 
-const ownershipMeta: Record<OwnershipLevel, { label: string; tone: string }> = {
-  strong: {
-    label: '主导度强',
-    tone: 'bg-status-demonstrated-soft text-status-demonstrated',
-  },
-  mixed: {
-    label: '主导度一般',
-    tone: 'bg-status-studied-soft text-status-studied',
-  },
-  weak: {
-    label: '偏执行配合',
-    tone: 'bg-status-gap-soft text-status-gap',
-  },
+const ownershipTone: Readonly<Record<OwnershipSignal, string>> = {
+  clear_i: 'bg-status-demonstrated-soft text-status-demonstrated',
+  mixed: 'bg-status-studied-soft text-status-studied',
+  mostly_we: 'bg-status-gap-soft text-status-gap',
 };
 
 export function StrongHireDiff({
@@ -82,7 +48,7 @@ export function StrongHireDiff({
   originalAnswer?: string | null;
 }) {
   const verdict = verdictMeta[barSignal.verdict];
-  const ownership = ownershipMeta[deliveryCheck.ownership];
+  const ownershipClass = ownershipTone[deliveryCheck.ownership];
 
   return (
     <Card
@@ -100,11 +66,9 @@ export function StrongHireDiff({
             <Sparkles aria-hidden className="size-3.5 shrink-0" />
             {verdict.label}
           </span>
-          {barSignal.targetLevel && (
-            <span className="bg-muted text-muted-foreground text-caption rounded-full px-2.5 py-1 font-medium">
-              目标职级 · {barSignal.targetLevel}
-            </span>
-          )}
+          <span className="bg-muted text-muted-foreground text-caption rounded-full px-2.5 py-1 font-medium">
+            目标职级 · {targetLevelLabel(barSignal.targetLevel)}
+          </span>
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5">
@@ -122,16 +86,16 @@ export function StrongHireDiff({
           <span
             className={cn(
               'text-caption inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 font-medium',
-              ownership.tone,
+              ownershipClass,
             )}
           >
             <UserCheck aria-hidden className="size-3.5 shrink-0" />
-            {ownership.label}
+            {ownershipLabel(deliveryCheck.ownership)}
           </span>
         </div>
       </header>
 
-      {barSignal.rejectionRisk && (
+      {barSignal.rejectionRisk.trim() && (
         <div
           role="note"
           className="bg-status-gap-soft text-status-gap rounded-item flex items-start gap-2 px-3.5 py-2.5"
@@ -143,7 +107,7 @@ export function StrongHireDiff({
         </div>
       )}
 
-      {deliveryCheck.structureTip && (
+      {deliveryCheck.structureTip.trim() && (
         <p className="text-meta text-muted-foreground wrap-anywhere">
           表达结构建议：{deliveryCheck.structureTip}
         </p>

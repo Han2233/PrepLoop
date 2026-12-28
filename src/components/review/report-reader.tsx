@@ -29,7 +29,8 @@ import { ContinueLesson, type LessonResume } from '../lessons/continue-lesson';
 import { StartLesson } from '../lessons/start-lesson';
 import { FindingCard } from './finding-card';
 import { QuestionNav } from './question-nav';
-import { StrongHireDiff, verdictMeta, type CoachSummary } from './strong-hire-diff';
+import { StrongHireDiff, verdictMeta } from './strong-hire-diff';
+import type { ReviewCoachSummary } from '@/lib/review-coach';
 import { TranscriptView } from './transcript-view';
 
 const hashListeners = new Set<() => void>();
@@ -98,7 +99,7 @@ export function ReportReader({
   ranking?: ActionRanking;
   recordingId?: string | null;
   /** Optional hiring-coach summary (bar verdict, top rejection risks, per-question rewrites). */
-  coachSummary?: CoachSummary | null;
+  coachSummary?: ReviewCoachSummary | null;
 }) {
   const location = useSyncExternalStore(subscribe, hash, initialHash);
   const [fragment, number] = location.slice(1).split('/');

@@ -4,6 +4,7 @@ import { SettingsDialog } from '../common/settings-dialog';
 import { NarrationSettingsForm } from './narration-settings';
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import type { ClipTarget } from '@/lib/answer-clips';
+import type { RoleArchetype } from '@/lib/role-archetype';
 import { narrationUrl, type NarrationResult, type NarrationSettings } from '@/lib/narration';
 import { stageButton } from '../common/stage-avatar';
 import { Card } from '../ui/card';
@@ -26,6 +27,7 @@ export function SpokenQuestion({
   earlier = [],
   context,
   material,
+  archetype,
   settingsAction,
 }: {
   target: Omit<ClipTarget, 'clipId'>;
@@ -43,6 +45,7 @@ export function SpokenQuestion({
   /** Extra material above the answer box, such as a retake's original context. */
   context?: ReactNode;
   material?: string;
+  archetype?: RoleArchetype;
   /** Saves narration settings from the stage without leaving the question (O1-19). */
   settingsAction: (previous: NarrationResult, form: FormData) => Promise<NarrationResult>;
 }) {
@@ -146,6 +149,7 @@ export function SpokenQuestion({
           hint={hint}
           hintLevel={hintLevel}
           guide={guide}
+          archetype={archetype}
           draftKey={'preploop:answer:' + target.interviewId + ':' + target.seq}
           onCapture={onCapture}
           onSubmitAnswer={stop}

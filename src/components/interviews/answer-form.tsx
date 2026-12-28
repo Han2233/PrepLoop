@@ -14,11 +14,7 @@ import { Keyboard, Lightbulb, Mic, NotebookPen } from 'lucide-react';
 import type { ClipTarget } from '@/lib/answer-clips';
 import type { RoleArchetype, ScratchpadMode } from '@/lib/role-archetype';
 import { cn } from '@/lib/utils';
-import {
-  defaultScratchpadMode,
-  formatScratchpadAttachment,
-  ScratchpadPanel,
-} from './scratchpad-panel';
+import { defaultScratchpadMode, ScratchpadPanel } from './scratchpad-panel';
 import { VoiceAnswer, type RecordingState } from './voice-answer';
 import { answerLimit } from '@/lib/interviews';
 import { Button } from '../ui/button';
@@ -153,7 +149,13 @@ export function AnswerForm({
   const [recording, setRecording] = useState<RecordingState>({ phase: 'idle', atRisk: false });
   const atRisk = voice && recording.atRisk;
   const voiceReady = recording.phase === 'ready';
-  const draft = answerDraft(voice, Boolean(text.trim()), storedClip, recording.phase);
+  const hasScratchpadDraft = includeScratchpad && Boolean(scratchpadText.trim());
+  const draft = answerDraft(
+    voice,
+    voice ? Boolean(text.trim()) : Boolean(text.trim() || hasScratchpadDraft),
+    storedClip,
+    recording.phase,
+  );
 
   const clearTextDraft = useCallback(() => {
     setTyped('');
@@ -228,12 +230,11 @@ export function AnswerForm({
     onSubmitAnswer();
     if (confirmation === 'end') form.set('finish', 'yes');
     if (includeScratchpad && scratchpadText.trim()) {
-      const currentAnswer = String(form.get('answer') ?? '');
-      const attachment = formatScratchpadAttachment(scratchpadMode, scratchpadText);
-      if (attachment) {
-        const combined = (currentAnswer + attachment).slice(0, answerLimit);
-        form.set('answer', combined);
-      }
+      form.set('scratchpadMode', scratchpadMode);
+      form.set('scratchpadContent', scratchpadText);
+    } else {
+      form.delete('scratchpadMode');
+      form.delete('scratchpadContent');
     }
     let result: string;
     try {
@@ -407,7 +408,7 @@ export function AnswerForm({
                 aria-label="你的回答"
                 name="answer"
                 id="answer"
-                required
+                required={!hasScratchpadDraft}
                 maxLength={answerLimit}
                 rows={scratchpadOpen ? 8 : 5}
                 readOnly={busy || confirmation === 'end'}

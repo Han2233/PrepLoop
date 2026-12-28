@@ -5,8 +5,20 @@ import { startRetake } from '@/server/services/retakes';
 import { revalidatePath } from 'next/cache';
 import { notFound, redirect } from 'next/navigation';
 import { z } from 'zod';
-import { interviewAnswer, interviewIds, interviewPath, interviewSeq } from '@/lib/interviews';
-import { sessionOptionsSchema, type SessionOptions } from '@/lib/interview-session';
+import {
+  answerLimit,
+  interviewAnswer,
+  interviewIds,
+  interviewPath,
+  interviewScratchpadSchema,
+  interviewSeq,
+  type InterviewScratchpad,
+} from '@/lib/interviews';
+import {
+  sessionOptionsSchema,
+  type InterviewPressure,
+  type SessionOptions,
+} from '@/lib/interview-session';
 import { skillIdSchema } from '@/server/content/role-config';
 import { publicError } from '@/server/errors';
 import { requireOwner } from '@/server/next/auth';
@@ -25,11 +37,14 @@ export async function beginRetake(
   reviewId: string,
   qaItemId: string,
   attemptId: string,
+  formData?: FormData,
 ) {
   const ctx = await requireOwner();
   if (!z.array(z.uuid()).safeParse([projectId, reviewId, qaItemId, attemptId]).success) notFound();
+  const rawDevilMode = formData instanceof FormData ? formData.get('devilMode') : null;
+  const devilMode = rawDevilMode === '1' || rawDevilMode === 'true';
   try {
-    await startRetake(ctx, projectId, reviewId, qaItemId, attemptId);
+    await startRetake(ctx, projectId, reviewId, qaItemId, attemptId, { devilMode });
   } catch (error) {
     throwActionError(error);
   }
@@ -58,12 +73,14 @@ export async function beginSession(projectId: string, id: string, form: FormData
   const parsed = sessionOptionsSchema.safeParse({
     round: form.get('round'),
     minutes: time === null || time === '' ? undefined : Number(time),
+    pressure: form.get('pressure') || undefined,
     areaId: form.get('areaId') || undefined,
     intent: form.get('intent') || undefined,
   });
   if (!parsed.success) notFound();
   return launch(projectId, id, {
     session: parsed.data,
+    pressure: parsed.data.pressure,
     advanceReview: form.get('advanceReview') === 'on',
   });
 }
@@ -83,7 +100,13 @@ export async function beginQuick(projectId: string, id: string, skillId?: string
 async function launch(
   projectId: string,
   id: string,
-  options: { quick?: boolean; skillId?: string; session?: SessionOptions; advanceReview?: boolean },
+  options: {
+    quick?: boolean;
+    skillId?: string;
+    session?: SessionOptions;
+    pressure?: InterviewPressure;
+    advanceReview?: boolean;
+  },
 ) {
   const ctx = await requireOwner();
   checkIds(projectId, id);
@@ -107,8 +130,23 @@ export async function answer(
 ) {
   const ctx = await requireOwner();
   checkIds(projectId, id);
-  const text = interviewAnswer.safeParse(form.get('answer'));
-  if (!text.success || !interviewSeq.safeParse(seq).success) return '请输入 1 到 8000 字的回答。';
+  const rawScratchpadContent = form.get('scratchpadContent');
+  let scratchpad: InterviewScratchpad | undefined;
+  if (typeof rawScratchpadContent === 'string' && rawScratchpadContent.trim().length > 0) {
+    const parsedScratchpad = interviewScratchpadSchema.safeParse({
+      mode: form.get('scratchpadMode'),
+      content: rawScratchpadContent,
+    });
+    if (!parsedScratchpad.success) return '草稿板内容无效，请检查后重试。';
+    scratchpad = parsedScratchpad.data;
+  }
+  const rawAnswer = form.get('answer');
+  const answerString = typeof rawAnswer === 'string' ? rawAnswer : '';
+  const text = interviewAnswer.safeParse(answerString);
+  const validText =
+    text.success ||
+    (Boolean(scratchpad) && !answerString.includes('\0') && answerString.length <= answerLimit);
+  if (!validText || !interviewSeq.safeParse(seq).success) return '请输入 1 到 8000 字的回答。';
   try {
     const clip = z
       .uuid()
@@ -122,9 +160,10 @@ export async function answer(
       projectId,
       id,
       seq,
-      text.data,
+      text.success ? text.data : answerString,
       clip.data,
       finish.data === 'yes',
+      scratchpad,
     );
   } catch (error) {
     return answerError(error);

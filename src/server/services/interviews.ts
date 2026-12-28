@@ -7,6 +7,7 @@ import {
   type SessionOptions,
 } from '../../lib/interview-session';
 import { findClip } from '../db/repositories/answer-clips';
+import { classifyRoleArchetype } from '../../lib/role-archetype';
 import {
   formatAnswerWithScratchpad,
   interviewAnswer,
@@ -426,7 +427,16 @@ export async function interviewView(ctx: ServiceContext, projectId: string, id: 
     timed && row.endedAt
       ? row.state.plan.length - new Set(row.state.turns.map((turn) => turn.mainIndex)).size
       : 0;
+  const snapshot = project.intakeSnapshot
+    ? snapshotSchema.safeParse(project.intakeSnapshot).data
+    : undefined;
+  const archetype = classifyRoleArchetype({
+    roleId: project.roleId,
+    title: snapshot?.plan.roleName ?? project.roleLabel ?? project.title,
+    goal: project.intakeGoal,
+  });
   return {
+    archetype,
     advanceReview:
       !!row.state.session && !row.endedAt && (await reviewAdvanceActive(ctx, projectId, id)),
     session: row.state.session,

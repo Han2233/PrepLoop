@@ -454,19 +454,20 @@ it('renders Top 拒录风险 summary, StrongHireDiff coach card, and xl sticky t
       questions={[{ ...question('q1', 1, 0, [finding('f1')]), answerIds: [utterance] }]}
       speech={[{ id: utterance, role: 'candidate', text: '我通过分层排查定位了线上抖动。' }]}
       coachSummary={{
-        overallVerdict: 'lean_no',
+        overallVerdict: 'borderline',
         topRejectionRisks: ['缺少异常回滚与指标监控设计'],
         topStrengths: ['排查路径清晰'],
         byQuestion: {
           q1: {
+            qaItemId: 'q1',
             barSignal: {
-              verdict: 'lean_no',
-              targetLevel: '资深 / L6',
+              verdict: 'borderline',
+              targetLevel: 'senior',
               rejectionRisk: '未交代监控告警与回滚闭环',
             },
             deliveryCheck: {
               starComplete: true,
-              ownership: 'strong',
+              ownership: 'clear_i',
               structureTip: '补充上线后量化指标变化。',
             },
             strongRewrite: {
