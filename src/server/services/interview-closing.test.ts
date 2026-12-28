@@ -34,11 +34,15 @@ describe('candidate closing exchange', () => {
   const eligible = (state: InterviewState) =>
     closingEligible({ source: 'mock', state, endedAt: new Date() });
 
-  it('shows only on normal completion of a full session', () => {
+  it('unlocks closing Q&A for all completed mock sessions regardless of duration', () => {
     expect(eligible(completed)).toBe(true);
+    expect(eligible({ ...completed, session: { round: 'manager', minutes: 15 } })).toBe(true);
+    expect(eligible({ ...completed, session: { round: 'combined', minutes: 5 } })).toBe(true);
+    expect(eligible({ ...completed, session: { round: 'project_deep_dive', minutes: 15 } })).toBe(
+      true,
+    );
     expect(eligible({ ...completed, status: 'abandoned' })).toBe(false);
     expect(eligible({ ...completed, plan: [topic, topic] })).toBe(false);
-    expect(eligible({ ...completed, session: { round: 'manager', minutes: 15 } })).toBe(false);
     expect(
       eligible({
         ...completed,
@@ -92,16 +96,20 @@ describe('candidate closing exchange', () => {
     ).toBe(true);
   });
 
-  it('quotes the saved description verbatim and recognizes missing source information', () => {
+  it('quotes the saved description verbatim or labels a simulated team reply with seniority coaching', () => {
     const line = '负责安排季度志愿者培训';
     expect(closingReply('「季度志愿者培训」怎么分工？', line + '。')).toMatchObject({
       kind: 'answered',
       jdQuote: line,
+      simulated: false,
+      coaching: expect.stringContaining('资深信号点评'),
     });
     const fallback = closingReply('新人培训通常要多久？', line + '。');
     expect(fallback).toMatchObject({
       kind: 'answered',
-      reply: expect.stringContaining('还回答不了这个问题'),
+      simulated: true,
+      reply: expect.stringContaining('【模拟团队回复】'),
+      coaching: expect.stringContaining('资深信号点评'),
     });
     expect(fallback).not.toHaveProperty('jdQuote');
   });

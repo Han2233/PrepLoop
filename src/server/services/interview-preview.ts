@@ -51,6 +51,7 @@ const preview = z.strictObject({
 const previewKey = (id: string, seq: number) => id + '/' + seq;
 
 export async function queuePreview(ctx: ServiceContext, row: SavedInterview) {
+  if (row.state.session?.round === 'project_deep_dive') return;
   const last = row.state.turns.at(-1);
   if (!last?.publishedAt || !nextIndependentTopic(row.state)) return;
   await enqueueJob(ctx, {
@@ -76,7 +77,13 @@ export function createPreviewHandler(generate?: typeof generateStructured): JobH
     const unused = { status: 'succeeded', step: 'unused', state: {} } as const;
     const row = await readInterview(ctx, projectId, interviewId);
     const current = row?.state.turns.at(-1);
-    if (!row || row.endedAt || current?.seq !== seq || current.publishedAt !== publishedAt)
+    if (
+      !row ||
+      row.endedAt ||
+      row.state.session?.round === 'project_deep_dive' ||
+      current?.seq !== seq ||
+      current.publishedAt !== publishedAt
+    )
       return unused;
     const state = nextIndependentTopic(row.state);
     if (!state) return unused;
@@ -190,7 +197,8 @@ export async function tryPreparedQuestion(
     state.status !== 'asking' ||
     state.followUpIndex ||
     !state.session?.minutes ||
-    state.session.minutes < 15
+    state.session.minutes < 15 ||
+    state.session.round === 'project_deep_dive'
   )
     return;
   const last = state.turns.at(-1);

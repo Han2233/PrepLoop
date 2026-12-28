@@ -3,7 +3,8 @@ import { publicCardSchema } from './public-card';
 import type { ClosingExchange } from '../../lib/interview-closing';
 import type { SupplementSource } from '../../lib/fact-supplement';
 import { z } from 'zod';
-import type { SessionOptions } from '../../lib/interview-session';
+import type { InterviewPressure, SessionOptions } from '../../lib/interview-session';
+import { defaultInterviewPressure } from '../../lib/interview-session';
 import { defaultInterviewSettings, maxFollowUpsSchema } from '../../lib/interviews';
 import type {
   InterviewDecision,
@@ -95,6 +96,68 @@ export interface InterviewTurn extends MainQuestion {
   hintLevel?: 1 | 2;
   decision: DecisionRecord | null;
 }
+export interface GrillingStage {
+  readonly stage: 0 | 1 | 2 | 3 | 4;
+  readonly name: string;
+  readonly focus: string;
+}
+
+export const PROJECT_DEEP_DIVE_MAX_FOLLOW_UPS = 5;
+
+export const PROJECT_DEEP_DIVE_STAGES: readonly GrillingStage[] = [
+  {
+    stage: 0,
+    name: '背景目标与个人主导',
+    focus: '厘清项目背景、核心业务目标，以及候选人本人的真实分工与主导边界',
+  },
+  {
+    stage: 1,
+    name: '关键取舍与权衡',
+    focus: '追问核心方案选型背后的权衡依据、放弃的备选方案及其代价',
+  },
+  {
+    stage: 2,
+    name: '量化指标与归因证明',
+    focus: '核实核心结果指标的口径、基线对比、归因逻辑以及如何排除其他干扰因素',
+  },
+  {
+    stage: 3,
+    name: '线上翻车与异常兜底',
+    focus: '探测真实故障、边界失效、异常回滚或风险应急预案的定位与止损机制',
+  },
+  {
+    stage: 4,
+    name: '10x 量级/预算/资源约束加压',
+    focus: '施加 10 倍量级增长、预算减半或关键资源受限等极端约束，检验方案演进与抗压上限',
+  },
+] as const;
+
+export function grillingStageForIndex(index: number): GrillingStage {
+  const clamped = Math.min(Math.max(0, Math.trunc(index)), PROJECT_DEEP_DIVE_STAGES.length - 1);
+  return PROJECT_DEEP_DIVE_STAGES[clamped]!;
+}
+
+export function grillingStageForState(
+  state: Pick<InterviewState, 'session' | 'status' | 'followUpIndex'>,
+): GrillingStage | undefined {
+  if (state.session?.round !== 'project_deep_dive') return undefined;
+  const stageIndex = state.status === 'deciding' ? state.followUpIndex + 1 : state.followUpIndex;
+  return grillingStageForIndex(stageIndex);
+}
+
+export function effectiveInterviewPressure(
+  state: Pick<InterviewState, 'pressure' | 'session'>,
+): InterviewPressure {
+  return state.pressure ?? state.session?.pressure ?? defaultInterviewPressure;
+}
+
+export function defaultMaxFollowUpsForRound(
+  round: SessionOptions['round'] | undefined,
+  configured: number,
+): number {
+  return round === 'project_deep_dive' ? PROJECT_DEEP_DIVE_MAX_FOLLOW_UPS : configured;
+}
+
 export interface InterviewState {
   closing?: ClosingExchange;
   closingLease?: { id: string; expiresAt: number };
@@ -102,6 +165,7 @@ export interface InterviewState {
   guidedPractice?: true;
   materialInterview?: { materialId: string };
   session?: SessionOptions;
+  pressure?: InterviewPressure;
   /** Number of scheduled questions before the optional topics in the plan. */
   plannedMainCount?: number;
   retake?: {
@@ -109,6 +173,7 @@ export interface InterviewState {
     reviewId: string;
     qaItemId: string;
     followUpIndex: number;
+    devilMode?: true;
     context: { speakerRole: 'candidate' | 'interviewer'; text: string }[];
   };
   plan: InterviewTopic[];

@@ -177,6 +177,7 @@ databaseTest(
     await finishInterview(f.ctx, f.projectId, finish);
     await f.start({ round: 'hr', minutes: 30 });
     await f.start({ round: 'combined', minutes: 5 });
+    await f.start({ round: 'project_deep_dive', minutes: 30 });
     for (let i = 0; i < 3; i++) expect(await f.preview()).toBe(true);
     expect(await f.preview()).toBe(false);
     expect(f.calls).not.toHaveBeenCalled();

@@ -1,8 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { loadRoleConfig } from '../content/load-role-config';
 import {
+  PROJECT_DEEP_DIVE_MAX_FOLLOW_UPS,
+  PROJECT_DEEP_DIVE_STAGES,
   advanceInterview as advance,
   createInterviewState,
+  defaultMaxFollowUpsForRound,
+  effectiveInterviewPressure,
+  grillingStageForIndex,
+  grillingStageForState,
   shouldSkipProbe,
 } from './interview-state';
 
@@ -219,4 +225,45 @@ it('protects the planned topics before considering additional topics', () => {
   ).toBe('completed');
   const legacy = { ...slower, plannedMainCount: undefined };
   expect(advance(legacy, next)).toMatchObject({ status: 'asking', mainIndex: 2 });
+});
+
+it('supports project_deep_dive 5-stage grilling arc and defaults pressure safely for legacy states', () => {
+  expect(PROJECT_DEEP_DIVE_MAX_FOLLOW_UPS).toBe(5);
+  expect(defaultMaxFollowUpsForRound('project_deep_dive', 2)).toBe(5);
+  expect(defaultMaxFollowUpsForRound('combined', 2)).toBe(2);
+  expect(PROJECT_DEEP_DIVE_STAGES.map((s) => s.name)).toEqual([
+    '背景目标与个人主导',
+    '关键取舍与权衡',
+    '量化指标与归因证明',
+    '线上翻车与异常兜底',
+    '10x 量级/预算/资源约束加压',
+  ]);
+  expect(grillingStageForIndex(0).stage).toBe(0);
+  expect(grillingStageForIndex(99).stage).toBe(4);
+  expect(effectiveInterviewPressure(initial)).toBe('standard');
+  expect(
+    effectiveInterviewPressure({
+      ...initial,
+      session: { round: 'combined', pressure: 'supportive' },
+    }),
+  ).toBe('supportive');
+  expect(effectiveInterviewPressure({ ...initial, pressure: 'grilling' })).toBe('grilling');
+
+  const deepDive = {
+    ...createInterviewState(role, [topic], PROJECT_DEEP_DIVE_MAX_FOLLOW_UPS),
+    session: { round: 'project_deep_dive' as const, pressure: 'grilling' as const },
+  };
+  expect(grillingStageForState({ ...deepDive, status: 'asking', followUpIndex: 0 })?.stage).toBe(0);
+  expect(grillingStageForState({ ...deepDive, status: 'deciding', followUpIndex: 0 })?.stage).toBe(
+    1,
+  );
+  expect(grillingStageForState({ ...deepDive, status: 'deciding', followUpIndex: 3 })?.stage).toBe(
+    4,
+  );
+  expect(grillingStageForState({ ...deepDive, status: 'deciding', followUpIndex: 4 })?.stage).toBe(
+    4,
+  );
+  expect(
+    grillingStageForState({ ...initial, status: 'deciding', followUpIndex: 0 }),
+  ).toBeUndefined();
 });

@@ -3,6 +3,7 @@ import { generateStructured } from '../../ai';
 import type { CallContext } from '../../ai/call-record';
 import {
   adaptiveQuestionPrompt,
+  buildInterviewerGuidance,
   followUpPrompt,
   questionPrompt,
   sessionQuestionPrompt,
@@ -99,18 +100,25 @@ export async function askMainQuestion(
   const targetCriterionIds = materials.session
     ? materials.criteria.slice(0, 1).map((c) => c.criterionId)
     : [];
+  const guidance = buildInterviewerGuidance(materials);
+  const guidedPrompt = guidance
+    ? {
+        ...scopedPrompt,
+        template: scopedPrompt.template + '\n' + guidance,
+      }
+    : scopedPrompt;
   const result = await generate({
     purpose: 'interview.question',
     prompt: materials.personalAngles?.length
       ? {
-          ...scopedPrompt,
-          id: scopedPrompt.id + '.personal',
-          version: scopedPrompt.version + '-1',
+          ...guidedPrompt,
+          id: guidedPrompt.id + '.personal',
+          version: guidedPrompt.version + '-1',
           template:
-            scopedPrompt.template +
+            guidedPrompt.template +
             '\npersonalAngles 是私人面经中与本轮相符的可选考点问法。自行核实问题前提，只用它启发提问。不能作为经历证据、答案或题库模板。题意重复时另选与 focus 相符的角度。',
         }
-      : scopedPrompt,
+      : guidedPrompt,
     schema: mainQuestionSchema(materials),
     example: {
       ...(task
@@ -260,22 +268,30 @@ export async function decideFollowUp(
       ? (publishedCheck ??
         (await checkMaterial(latest.question, materials.visibleMaterial, ctx, signal, generate)))
       : undefined;
+  const baseFollowUpPrompt = materials.visibleMaterial
+    ? {
+        ...sessionFollowUpPrompt,
+        id: sessionFollowUpPrompt.id + '.material',
+        version: sessionFollowUpPrompt.version + '-2',
+        template:
+          sessionFollowUpPrompt.template +
+          '\nvisibleMaterial 是候选人看到的原材料。追问可参考其中事实，仍只针对刚才的回答补问一件事。勿将材料事实当作候选人说过的话。materialCheck 是没看答案时对资料的核对，只供参考。核对指出题目自身冲突或信息不足时，别让候选人替出题人补事实。追问不直接给出核对结果。',
+      }
+    : materials.session
+      ? materials.session.round === 'hr'
+        ? sessionHrFollowUpPrompt
+        : sessionFollowUpPrompt
+      : followUpPrompt;
+  const guidance = buildInterviewerGuidance(materials);
+  const effectiveFollowUpPrompt = guidance
+    ? {
+        ...baseFollowUpPrompt,
+        template: baseFollowUpPrompt.template + '\n' + guidance,
+      }
+    : baseFollowUpPrompt;
   return generate({
     purpose: 'interview.follow_up',
-    prompt: materials.visibleMaterial
-      ? {
-          ...sessionFollowUpPrompt,
-          id: sessionFollowUpPrompt.id + '.material',
-          version: sessionFollowUpPrompt.version + '-2',
-          template:
-            sessionFollowUpPrompt.template +
-            '\nvisibleMaterial 是候选人看到的原材料。追问可参考其中事实，仍只针对刚才的回答补问一件事。勿将材料事实当作候选人说过的话。materialCheck 是没看答案时对资料的核对，只供参考。核对指出题目自身冲突或信息不足时，别让候选人替出题人补事实。追问不直接给出核对结果。',
-        }
-      : materials.session
-        ? materials.session.round === 'hr'
-          ? sessionHrFollowUpPrompt
-          : sessionFollowUpPrompt
-        : followUpPrompt,
+    prompt: effectiveFollowUpPrompt,
     schema: followUpSchema(materials, assess),
     example: next,
     offlineOutput: (): InterviewDecision => {

@@ -17,6 +17,7 @@ export async function startRetake(
   reviewId: string,
   qaItemId: string,
   attemptId: string,
+  options: { devilMode?: boolean } = {},
 ) {
   const saved = await readCompletedReview(ctx, projectId, reviewId);
   const original = saved?.items.find(({ qa }) => qa.id === qaItemId);
@@ -66,6 +67,7 @@ export async function startRetake(
     throw new AppError('role_unavailable');
   const active = role.skills.flatMap((a) => a.topics.filter((t) => !t.deprecated));
   const skills = active.filter((t) => qa.skillIds.includes(t.skillId));
+  const devilMode = options.devilMode === true;
   const state: InterviewState = {
     ...createInterviewState(
       role,
@@ -85,14 +87,22 @@ export async function startRetake(
             }),
         },
       ],
-      0,
+      devilMode ? 2 : 0,
     ),
+    ...(devilMode && { pressure: 'grilling' as const }),
     questionsVersion: saved.report.questionsVersion,
     ...(archive.interview.state.materialInterview && {
       materialInterview: archive.interview.state.materialInterview,
     }),
     status: 'awaiting_answer',
-    retake: { reviewId, qaItemId, followUpIndex: qa.followUpIndex, context, supplements },
+    retake: {
+      reviewId,
+      qaItemId,
+      followUpIndex: qa.followUpIndex,
+      ...(devilMode && { devilMode: true as const }),
+      context,
+      supplements,
+    },
     turns: [
       {
         seq: 1,

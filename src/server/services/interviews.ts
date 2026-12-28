@@ -1,11 +1,19 @@
 import {
+  interviewPressureSchema,
   sessionCount,
   sessionOptionsSchema,
   sessionReserveCount,
+  type InterviewPressure,
   type SessionOptions,
 } from '../../lib/interview-session';
 import { findClip } from '../db/repositories/answer-clips';
-import { interviewAnswer, interviewSeq } from '../../lib/interviews';
+import {
+  formatAnswerWithScratchpad,
+  interviewAnswer,
+  interviewScratchpadSchema,
+  interviewSeq,
+  type InterviewScratchpad,
+} from '../../lib/interviews';
 import {
   archiveMockTranscript,
   insertInterview,
@@ -21,8 +29,9 @@ import { planInterviewTopics } from '../domain/interview-plan';
 import { readProject } from '../db/repositories/projects';
 import {
   advanceInterview,
-  remainingTime,
   createInterviewState,
+  defaultMaxFollowUpsForRound,
+  remainingTime,
   type InterviewState,
 } from '../domain/interview-state';
 import { AppError } from '../errors';
@@ -118,6 +127,7 @@ export async function startInterview(
     skillId?: string;
     quick?: boolean;
     session?: SessionOptions;
+    pressure?: InterviewPressure;
     advanceReview?: boolean;
   } = {},
 ) {
@@ -130,6 +140,10 @@ export async function startInterview(
     throw new AppError('internet_role_required');
   const single = options.quick || options.skillId !== undefined;
   const session = options.session && sessionOptionsSchema.parse(options.session);
+  const pressure =
+    options.pressure !== undefined
+      ? interviewPressureSchema.parse(options.pressure)
+      : session?.pressure;
   if (session && (single || (session.areaId && session.minutes !== 15)))
     throw new AppError('validation');
   const [selection, settings] = await Promise.all([
@@ -156,10 +170,14 @@ export async function startInterview(
           routeOnly: single && checklist.length > 0,
         });
   if (!topics.length) throw new AppError('conflict');
+  const maxFollowUps = single
+    ? 0
+    : defaultMaxFollowUpsForRound(session?.round, settings.maxFollowUps);
   const state = advanceInterview(
     {
-      ...createInterviewState(role, topics, single ? 0 : settings.maxFollowUps),
-      ...(session && { session }),
+      ...createInterviewState(role, topics, maxFollowUps),
+      ...(session && { session: pressure ? { ...session, pressure } : session }),
+      ...(pressure && { pressure }),
       ...(topics.length > plannedMainCount && { plannedMainCount }),
       ...(single ? { guidedPractice: true as const } : {}),
     },
@@ -223,9 +241,21 @@ export async function submitInterviewAnswer(
   text: string,
   clipId?: string,
   finish = false,
+  scratchpad?: InterviewScratchpad | null,
 ) {
-  if (!interviewAnswer.safeParse(text).success || !interviewSeq.safeParse(seq).success)
+  if (!interviewSeq.safeParse(seq).success) throw new AppError('validation');
+  const parsedScratchpad =
+    scratchpad !== undefined && scratchpad !== null
+      ? interviewScratchpadSchema.safeParse(scratchpad)
+      : null;
+  if (parsedScratchpad && !parsedScratchpad.success) throw new AppError('validation');
+  const hasScratchpad = Boolean(parsedScratchpad?.data.content);
+  if (
+    !interviewAnswer.safeParse(text).success &&
+    (!hasScratchpad || text.includes('\0') || text.length > 8000)
+  )
     throw new AppError('validation');
+  const formattedText = formatAnswerWithScratchpad(text, parsedScratchpad?.data);
   await ctx.db.transaction(async (db) => {
     const tx = { ...ctx, db };
     const row = await readInterview(tx, projectId, id, true);
@@ -238,7 +268,7 @@ export async function submitInterviewAnswer(
       answerAudioId = clip.assetId;
     }
     const previous = row.state.turns[seq - 1];
-    if (previous?.answer === text && previous.answerAudioId === answerAudioId) {
+    if (previous?.answer === formattedText && previous.answerAudioId === answerAudioId) {
       if (finish && !row.endedAt && row.state.turns.at(-1)?.seq === seq)
         await persistTransition(tx, row, advanceInterview(row.state, { type: 'abandon' }));
       return;
@@ -247,14 +277,14 @@ export async function submitInterviewAnswer(
       throw new AppError('conflict');
     const answered = advanceInterview(row.state, {
       type: 'answer',
-      text,
+      text: formattedText,
       answerAudioId,
       answeredAt: new Date().toISOString(),
     });
     await persistTransition(
       tx,
       row,
-      row.source === 'retake' || (answered.maxFollowUps === 0 && answered.plan.length === 1)
+      answered.maxFollowUps === 0 && answered.plan.length === 1
         ? advanceInterview(answered, { type: 'apply_limit' })
         : finish
           ? advanceInterview(answered, { type: 'abandon' })
@@ -417,7 +447,7 @@ export async function interviewView(ctx: ServiceContext, projectId: string, id: 
     projectTitle: project.title,
     retake: row.state.retake,
     reviewJob:
-      row.endedAt && row.state.turns.some((t) => t.answer !== null && !t.hintLevel)
+      row.endedAt && row.state.turns.some((t) => t.answer !== null)
         ? await reviewJob(ctx, projectId, id)
         : undefined,
     reviewId: row.endedAt ? await latestReportId(ctx, projectId, id) : null,

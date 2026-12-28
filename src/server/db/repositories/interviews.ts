@@ -165,7 +165,7 @@ export async function archiveMockTranscript(
   const revisionId = randomUUID();
   const common = { ownerId, interviewId, revisionId };
   const { turns, plan } = interview.state;
-  const hasAnswers = turns.some((turn) => turn.answer !== null && !turn.hintLevel);
+  const hasAnswers = turns.some((turn) => turn.answer !== null);
   await db.insert(transcriptRevisions).values({
     id: revisionId,
     ownerId,
