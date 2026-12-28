@@ -1,6 +1,10 @@
+'use client';
+
+import { useState } from 'react';
 import type { FlowDiagram } from '@/lib/flow-diagram';
 import { layoutFlow, pickFlowDirection } from '@/lib/diagram-layout';
 import { cn } from '@/lib/utils';
+import { Button } from '../ui/button';
 import { diagramKey, focusBox, roleBox, roleIcons } from './diagram-style';
 import { LessonDiagramFigure } from './lesson-diagram-figure';
 
@@ -8,7 +12,8 @@ type FlowShape = Pick<FlowDiagram, 'nodes' | 'edges'>;
 
 /**
  * Draws a flow diagram from data. `visible` limits which nodes are shown (narration may reveal
- * them one by one) and `focus` marks the node being explained; without them the whole diagram shows.
+ * them one by one), `focus` marks the node being explained, and `activeIds` highlights a chosen
+ * branch path without extra LLM calls.
  */
 export function FlowGraphic({
   diagram,
@@ -16,6 +21,7 @@ export function FlowGraphic({
   label,
   visible,
   focus,
+  activeIds,
   nodeWidth,
   className,
 }: {
@@ -24,6 +30,7 @@ export function FlowGraphic({
   label: string;
   visible?: ReadonlySet<string>;
   focus?: string;
+  activeIds?: ReadonlySet<string>;
   nodeWidth?: number;
   className?: string;
 }) {
@@ -68,9 +75,15 @@ export function FlowGraphic({
       </defs>
       {layout.edges.map((edge) => {
         if (!shown(edge.from) || !shown(edge.to)) return null;
-        const active = focus !== undefined && (edge.from === focus || edge.to === focus);
+        const edgeKey = edge.from + '>' + edge.to;
+        const branchHit =
+          activeIds !== undefined &&
+          (activeIds.has(edgeKey) || (activeIds.has(edge.from) && activeIds.has(edge.to)));
+        const dimmed = activeIds !== undefined && !branchHit;
+        const active =
+          branchHit || (focus !== undefined && (edge.from === focus || edge.to === focus));
         return (
-          <g key={edge.from + '>' + edge.to} data-edge={edge.from + '>' + edge.to}>
+          <g key={edgeKey} data-edge={edgeKey} opacity={dimmed ? 0.28 : undefined}>
             <path
               d={edge.path}
               fill="none"
@@ -106,13 +119,20 @@ export function FlowGraphic({
       {layout.nodes.map((node) => {
         if (!shown(node.id)) return null;
         const Icon = roleIcons[node.role];
-        const active = focus === node.id;
+        const branchHit = activeIds !== undefined && activeIds.has(node.id);
+        const dimmed = activeIds !== undefined && !branchHit;
+        const active = focus === node.id || branchHit;
         const block = node.lines.length * 18 + node.detail.length * 16;
         const top = node.y + (node.h - block) / 2;
         const textX = Icon ? node.x + 14 + 16 + 7 : node.x + node.w / 2;
         const anchor = Icon ? 'start' : 'middle';
         return (
-          <g key={node.id} data-node={node.id} aria-current={active ? 'true' : undefined}>
+          <g
+            key={node.id}
+            data-node={node.id}
+            aria-current={active ? 'true' : undefined}
+            opacity={dimmed ? 0.32 : undefined}
+          >
             <rect
               x={node.x}
               y={node.y}
@@ -171,18 +191,62 @@ export function FlowFigure({
   visible?: ReadonlySet<string>;
   focus?: string;
 }) {
+  const [selectedBranchId, setSelectedBranchId] = useState<string | null>(null);
+  const branches = diagram.branches;
+  const activeBranch = branches?.find((b) => b.id === selectedBranchId);
+  const activeIds = activeBranch ? new Set(activeBranch.activeIds) : undefined;
   const wide = pickFlowDirection(diagram, diagram.direction, available);
   const narrow = pickFlowDirection(diagram, 'down', 340, { nodeWidth: phoneNodeWidth });
   // Variants switch on the space the figure gets (a container query), not on the viewport.
   return (
     <div className="@container min-w-0">
       <LessonDiagramFigure width={layoutFlow(diagram, wide).width} caption={diagram.caption}>
+        {branches && branches.length > 0 && (
+          <div className="border-border-subtle bg-muted/50 grid gap-2 border-b px-3 py-2.5">
+            <div
+              role="group"
+              aria-label="切换分支路径"
+              className="flex flex-wrap items-center gap-1.5"
+            >
+              <Button
+                type="button"
+                size="sm"
+                variant={selectedBranchId === null ? 'primary' : 'secondary'}
+                aria-pressed={selectedBranchId === null}
+                onClick={() => setSelectedBranchId(null)}
+              >
+                全部路径
+              </Button>
+              {branches.map((branch) => {
+                const selected = selectedBranchId === branch.id;
+                return (
+                  <Button
+                    key={branch.id}
+                    type="button"
+                    size="sm"
+                    variant={selected ? 'primary' : 'secondary'}
+                    aria-pressed={selected}
+                    onClick={() => setSelectedBranchId(selected ? null : branch.id)}
+                  >
+                    {branch.label}
+                  </Button>
+                );
+              })}
+            </div>
+            {activeBranch?.note && (
+              <p aria-live="polite" className="text-caption text-muted-foreground">
+                {activeBranch.note}
+              </p>
+            )}
+          </div>
+        )}
         <FlowGraphic
           diagram={diagram}
           direction={wide}
           label={diagram.caption}
           visible={visible}
           focus={focus}
+          activeIds={activeIds}
           className="hidden py-3 @2xl:block"
         />
         <FlowGraphic
@@ -192,6 +256,7 @@ export function FlowFigure({
           label={diagram.caption}
           visible={visible}
           focus={focus}
+          activeIds={activeIds}
           className="py-3 @2xl:hidden"
         />
       </LessonDiagramFigure>

@@ -1,7 +1,14 @@
 import { z } from 'zod';
-import { capacityDiagramSchema, eventOrderDiagramSchema } from './interactive-lesson';
+import {
+  budgetSimDiagramSchema,
+  capacityDiagramSchema,
+  eventOrderDiagramSchema,
+  interleavingDiagramSchema,
+  pipelineProbeDiagramSchema,
+} from './interactive-lesson';
 import { flowDiagramSchema, parseLegacyMermaid, sequenceDiagramSchema } from './flow-diagram';
 import { lessonWidgetSchema } from './lesson-widget';
+import { lessonV2MetaSchema } from './lesson-v2';
 import { exerciseFormat } from './exercise-format';
 
 const text = z.string().trim().min(1);
@@ -129,6 +136,9 @@ const authoredKinds = [
   layoutComparison,
   capacityDiagramSchema,
   eventOrderDiagramSchema,
+  interleavingDiagramSchema,
+  budgetSimDiagramSchema,
+  pipelineProbeDiagramSchema,
 ] as const;
 /** What new lessons may contain (ADR-0027 replaced Mermaid with flow and sequence diagrams). */
 export const authoredDiagramSchema = z.discriminatedUnion('kind', [...authoredKinds]);
@@ -214,10 +224,11 @@ export const lessonSchema = z.strictObject({
         widget: lessonWidgetSchema.optional(),
       }),
     )
-    .min(2)
+    .min(1)
     .max(6),
   practice: z.array(practiceSchema).max(4),
   sourcePassageIds: z.array(text),
+  v2: lessonV2MetaSchema.optional(),
 });
 export type Lesson = z.infer<typeof lessonSchema>;
 export const lessonSourceSchema = z.discriminatedUnion('kind', [

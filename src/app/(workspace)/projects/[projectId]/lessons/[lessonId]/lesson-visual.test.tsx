@@ -114,3 +114,90 @@ it('redraws lessons saved with the former Mermaid source', () => {
     LessonVisual({ diagram: { kind: 'mermaid', code: 'pie', caption: '无法读取' } }),
   ).toBeNull();
 });
+
+it('dispatches interleaving, budget_sim, and pipeline_probe declarative simulators', () => {
+  const interleavingHtml = renderToStaticMarkup(
+    LessonVisual({
+      diagram: {
+        kind: 'interleaving',
+        title: '双角色并行更新状态',
+        actors: ['角色 A', '角色 B'],
+        initialState: { 余量: '1' },
+        schedules: [
+          {
+            id: 's1',
+            label: '顺序',
+            summary: '依次更新。',
+            steps: [
+              { actor: 0, action: '读取', stateChanges: {} },
+              { actor: 0, action: '扣减', stateChanges: { 余量: '0' } },
+              { actor: 1, action: '检查', stateChanges: {} },
+            ],
+          },
+          {
+            id: 's2',
+            label: '交错',
+            summary: '同时读取。',
+            steps: [
+              { actor: 0, action: '读取', stateChanges: {} },
+              { actor: 1, action: '读取', stateChanges: {} },
+              { actor: 1, action: '写入', stateChanges: { 余量: '-1' }, anomaly: '出现负值' },
+            ],
+          },
+        ],
+        caption: '',
+      },
+    })!,
+  );
+  expect(interleavingHtml).toContain('双角色并行更新状态');
+
+  const budgetHtml = renderToStaticMarkup(
+    LessonVisual({
+      diagram: {
+        kind: 'budget_sim',
+        title: '资源与产出模拟',
+        controls: [{ id: 'x', label: '投入', min: 1, max: 10, step: 1, defaultValue: 5 }],
+        metrics: [
+          {
+            id: 'y',
+            label: '产出',
+            formula: { op: 'linear', base: 10, terms: [{ controlId: 'x', weight: 2 }] },
+          },
+        ],
+        takeaway: '投入增加会线性提升产出。',
+        caption: '',
+      },
+    })!,
+  );
+  expect(budgetHtml).toContain('资源与产出模拟');
+  expect(budgetHtml).toContain('20');
+
+  const probeHtml = renderToStaticMarkup(
+    LessonVisual({
+      diagram: {
+        kind: 'pipeline_probe',
+        title: '多环节异常排查',
+        stages: [
+          { id: 's1', label: '入口', role: '接收输入' },
+          { id: 's2', label: '校验', role: '过滤异常' },
+        ],
+        scenarios: [
+          {
+            id: 'c1',
+            label: '样本缺失',
+            symptom: '下游未收到数据',
+            culpritStageId: 's2',
+            diagnosis: '校验规则过严导致全部过滤。',
+            hops: [
+              { stageId: 's1', status: 'ok', input: '100', output: '100' },
+              { stageId: 's2', status: 'dropped', input: '100', output: '0' },
+            ],
+          },
+        ],
+        caption: '',
+      },
+    })!,
+  );
+  expect(probeHtml).toContain('多环节异常排查');
+  expect(probeHtml).toContain('定位为问题环节');
+});

@@ -27,6 +27,25 @@ describe('flowDiagramSchema', () => {
     expect(flowDiagramSchema.safeParse(flow).success).toBe(true);
   });
 
+  it('accepts optional interactive branches referencing declared nodes or edges', () => {
+    const withBranches: FlowDiagram = {
+      ...flow,
+      branches: [
+        { id: 'happy', label: '正常路径', activeIds: ['read', 'db'], note: '未触发延迟回填' },
+        { id: 'stale', label: '异常回填', activeIds: ['read', 'db', 'fill', 'db>fill'] },
+      ],
+    };
+    expect(flowDiagramSchema.safeParse(withBranches).success).toBe(true);
+
+    const invalid = {
+      ...flow,
+      branches: [{ id: 'bad', label: '未知路径', activeIds: ['missing_node'] }],
+    };
+    expect(flowDiagramSchema.safeParse(invalid).error?.issues.map((i) => i.message)).toContain(
+      'Branch activeIds must reference declared nodes or edges.',
+    );
+  });
+
   it('rejects edges to undeclared nodes, self loops, repeats and orphans', () => {
     const issues = (patch: Partial<typeof flow>) =>
       flowDiagramSchema.safeParse({ ...flow, ...patch }).error?.issues.map((i) => i.message);
@@ -65,6 +84,25 @@ describe('sequenceDiagramSchema', () => {
 
   it('accepts ordered messages between declared participants, including self actions', () => {
     expect(sequenceDiagramSchema.safeParse(sequence).success).toBe(true);
+  });
+
+  it('accepts optional interactive branches referencing participants or message numbers', () => {
+    const withBranches = {
+      ...sequence,
+      branches: [
+        { id: 'hit', label: '直接命中', activeIds: ['reader', 'cache', '1'], note: '无需暂停等待' },
+        { id: 'miss', label: '未命中分支', activeIds: ['1', '2', '3'] },
+      ],
+    };
+    expect(sequenceDiagramSchema.safeParse(withBranches).success).toBe(true);
+
+    const invalid = {
+      ...sequence,
+      branches: [{ id: 'bad', label: '越界消息', activeIds: ['99'] }],
+    };
+    expect(sequenceDiagramSchema.safeParse(invalid).error?.issues.map((i) => i.message)).toContain(
+      'Branch activeIds must reference declared participants or message numbers.',
+    );
   });
 
   it('rejects unknown endpoints and silent participants', () => {

@@ -30,15 +30,24 @@ const flowEdge = z.strictObject({
   dashed: z.boolean().optional(),
 });
 
+export const diagramBranchSchema = z.strictObject({
+  id: diagramNodeId,
+  label: text.max(40),
+  activeIds: z.array(text.max(40)).min(1).max(16),
+  note: text.max(240).optional(),
+});
+export type DiagramBranch = z.infer<typeof diagramBranchSchema>;
+
 export const flowDiagramSchema = z
   .strictObject({
     kind: z.literal('flow'),
     direction: z.enum(['right', 'down']),
     nodes: z.array(flowNode).min(2).max(10),
     edges: z.array(flowEdge).min(1).max(16),
+    branches: z.array(diagramBranchSchema).min(1).max(6).optional(),
     caption: text.max(480),
   })
-  .superRefine(({ nodes, edges }, ctx) => {
+  .superRefine(({ nodes, edges, branches }, ctx) => {
     const ids = new Set(nodes.map((n) => n.id));
     if (ids.size !== nodes.length || new Set(nodes.map((n) => n.label)).size !== nodes.length)
       ctx.addIssue({
@@ -64,6 +73,26 @@ export const flowDiagramSchema = z
         path: ['nodes'],
         message: 'Connect every node to the diagram.',
       });
+    if (branches) {
+      const branchIds = new Set<string>();
+      branches.forEach((branch, i) => {
+        if (branchIds.has(branch.id)) {
+          ctx.addIssue({
+            code: 'custom',
+            path: ['branches', i, 'id'],
+            message: 'Use distinct branch ids.',
+          });
+        }
+        branchIds.add(branch.id);
+        if (branch.activeIds.some((activeId) => !ids.has(activeId) && !pairs.has(activeId))) {
+          ctx.addIssue({
+            code: 'custom',
+            path: ['branches', i, 'activeIds'],
+            message: 'Branch activeIds must reference declared nodes or edges.',
+          });
+        }
+      });
+    }
   });
 export type FlowDiagram = z.infer<typeof flowDiagramSchema>;
 
@@ -84,9 +113,10 @@ export const sequenceDiagramSchema = z
     kind: z.literal('sequence'),
     participants: z.array(participant).min(2).max(6),
     messages: z.array(message).min(1).max(12),
+    branches: z.array(diagramBranchSchema).min(1).max(6).optional(),
     caption: text.max(480),
   })
-  .superRefine(({ participants, messages }, ctx) => {
+  .superRefine(({ participants, messages, branches }, ctx) => {
     const ids = new Set(participants.map((p) => p.id));
     if (
       ids.size !== participants.length ||
@@ -112,6 +142,29 @@ export const sequenceDiagramSchema = z
         path: ['participants'],
         message: 'Every participant must send or receive a message.',
       });
+    if (branches) {
+      const branchIds = new Set<string>();
+      const validMessageNums = new Set(messages.map((_, i) => String(i + 1)));
+      branches.forEach((branch, i) => {
+        if (branchIds.has(branch.id)) {
+          ctx.addIssue({
+            code: 'custom',
+            path: ['branches', i, 'id'],
+            message: 'Use distinct branch ids.',
+          });
+        }
+        branchIds.add(branch.id);
+        if (
+          branch.activeIds.some((activeId) => !ids.has(activeId) && !validMessageNums.has(activeId))
+        ) {
+          ctx.addIssue({
+            code: 'custom',
+            path: ['branches', i, 'activeIds'],
+            message: 'Branch activeIds must reference declared participants or message numbers.',
+          });
+        }
+      });
+    }
   });
 export type SequenceDiagram = z.infer<typeof sequenceDiagramSchema>;
 

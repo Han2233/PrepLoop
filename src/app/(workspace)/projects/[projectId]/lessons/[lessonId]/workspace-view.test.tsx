@@ -262,7 +262,8 @@ it('shows the saved route exercise and the prediction before prose, audio or ans
     question.answer,
   );
   expect(html).toContain(course.content.target.exercise);
-  expect(html).toMatch(/<details[^>]*><summary[^>]*>对照路线里的原练习/);
+  expect(html).toContain('对照路线里的原练习');
+  expect(html.match(/<details\b/g)).toHaveLength(1);
   expect(html).toContain(question.prompt);
   expect(html).toContain('给我一点提示');
   expect(html).toContain('直接看讲解');

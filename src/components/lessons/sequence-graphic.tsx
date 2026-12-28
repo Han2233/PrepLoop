@@ -1,20 +1,26 @@
+'use client';
+
+import { useState } from 'react';
 import type { SequenceDiagram } from '@/lib/flow-diagram';
 import { diagramType, layoutSequence, measureText } from '@/lib/diagram-layout';
 import { cn } from '@/lib/utils';
-import { diagramKey, roleBox, roleIcons } from './diagram-style';
+import { Button } from '../ui/button';
+import { diagramKey, focusBox, roleBox, roleIcons } from './diagram-style';
 import { LessonDiagramFigure } from './lesson-diagram-figure';
 
 type SequenceShape = Pick<SequenceDiagram, 'participants' | 'messages'>;
 
 /**
  * Draws who sends what to whom, in order. Messages carry their number so narration can refer to
- * them; `visible` shows only the first messages and `focus` marks the one being explained.
+ * them; `visible` shows only the first messages, `focus` marks the one being explained, and
+ * `activeIds` highlights a chosen branch path.
  */
 export function SequenceGraphic({
   diagram,
   label,
   visible,
   focus,
+  activeIds,
   compact = false,
   className,
 }: {
@@ -22,6 +28,7 @@ export function SequenceGraphic({
   label: string;
   visible?: number;
   focus?: number;
+  activeIds?: ReadonlySet<string>;
   compact?: boolean;
   className?: string;
 }) {
@@ -76,16 +83,23 @@ export function SequenceGraphic({
         const textWidth = Math.max(...p.lines.map((l) => measureText(l, diagramType.label)));
         const start = p.center - (textWidth + (Icon ? 23 : 0)) / 2;
         const top = p.y + (p.h - p.lines.length * 18) / 2;
+        const branchHit = activeIds !== undefined && activeIds.has(p.id);
+        const dimmed =
+          activeIds !== undefined &&
+          !branchHit &&
+          !diagram.messages.some(
+            (m, i) => activeIds.has(String(i + 1)) && (m.from === p.id || m.to === p.id),
+          );
         return (
-          <g key={p.id} data-participant={p.id}>
+          <g key={p.id} data-participant={p.id} opacity={dimmed ? 0.35 : undefined}>
             <rect
               x={p.x}
               y={p.y}
               width={p.w}
               height={p.h}
               rx={12}
-              strokeWidth={1.25}
-              className={roleBox[p.role]}
+              strokeWidth={branchHit ? 2 : 1.25}
+              className={branchHit ? focusBox : roleBox[p.role]}
             />
             {Icon && (
               <Icon
@@ -93,7 +107,7 @@ export function SequenceGraphic({
                 y={p.y + p.h / 2 - 8}
                 size={16}
                 aria-hidden
-                className="text-muted-foreground"
+                className={branchHit ? 'text-primary' : 'text-muted-foreground'}
               />
             )}
             <text
@@ -111,7 +125,13 @@ export function SequenceGraphic({
       })}
       {layout.messages.map((m) => {
         if (visible !== undefined && m.index >= visible) return null;
-        const active = focus === m.index;
+        const raw = diagram.messages[m.index]!;
+        const branchHit =
+          activeIds !== undefined &&
+          (activeIds.has(String(m.index + 1)) ||
+            (activeIds.has(raw.from) && activeIds.has(raw.to)));
+        const dimmed = activeIds !== undefined && !branchHit;
+        const active = focus === m.index || branchHit;
         const forward = m.x2 >= m.x1;
         const path = m.self
           ? `M ${m.x1} ${m.y - 14} H ${m.x1 + 30} V ${m.y} H ${m.x1 + 2}`
@@ -120,7 +140,12 @@ export function SequenceGraphic({
         const badgeX = m.self ? m.labelX + 9 : m.labelX - widest / 2 - 14;
         const textX = m.self ? m.labelX + 24 : m.labelX;
         return (
-          <g key={m.index} data-message={m.index} aria-current={active ? 'true' : undefined}>
+          <g
+            key={m.index}
+            data-message={m.index}
+            aria-current={active ? 'true' : undefined}
+            opacity={dimmed ? 0.28 : undefined}
+          >
             <path
               d={path}
               fill="none"
@@ -177,14 +202,58 @@ export function SequenceFigure({
   visible?: number;
   focus?: number;
 }) {
+  const [selectedBranchId, setSelectedBranchId] = useState<string | null>(null);
+  const branches = diagram.branches;
+  const activeBranch = branches?.find((b) => b.id === selectedBranchId);
+  const activeIds = activeBranch ? new Set(activeBranch.activeIds) : undefined;
   return (
     <div className="@container min-w-0">
       <LessonDiagramFigure width={layoutSequence(diagram).width} caption={diagram.caption}>
+        {branches && branches.length > 0 && (
+          <div className="border-border-subtle bg-muted/50 grid gap-2 border-b px-3 py-2.5">
+            <div
+              role="group"
+              aria-label="切换分支路径"
+              className="flex flex-wrap items-center gap-1.5"
+            >
+              <Button
+                type="button"
+                size="sm"
+                variant={selectedBranchId === null ? 'primary' : 'secondary'}
+                aria-pressed={selectedBranchId === null}
+                onClick={() => setSelectedBranchId(null)}
+              >
+                全部路径
+              </Button>
+              {branches.map((branch) => {
+                const selected = selectedBranchId === branch.id;
+                return (
+                  <Button
+                    key={branch.id}
+                    type="button"
+                    size="sm"
+                    variant={selected ? 'primary' : 'secondary'}
+                    aria-pressed={selected}
+                    onClick={() => setSelectedBranchId(selected ? null : branch.id)}
+                  >
+                    {branch.label}
+                  </Button>
+                );
+              })}
+            </div>
+            {activeBranch?.note && (
+              <p aria-live="polite" className="text-caption text-muted-foreground">
+                {activeBranch.note}
+              </p>
+            )}
+          </div>
+        )}
         <SequenceGraphic
           diagram={diagram}
           label={diagram.caption}
           visible={visible}
           focus={focus}
+          activeIds={activeIds}
           className="hidden py-3 @2xl:block"
         />
         <SequenceGraphic
@@ -192,6 +261,7 @@ export function SequenceFigure({
           label={diagram.caption}
           visible={visible}
           focus={focus}
+          activeIds={activeIds}
           compact
           className="py-3 @2xl:hidden"
         />
