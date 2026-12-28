@@ -136,6 +136,8 @@ describe('frame isolation', () => {
     expect(doc).toContain('--primary:rgb(79 70 229);');
     // Theme values cannot close the style element or open new markup.
     expect(doc).toContain('--card:whitescript;');
+    // Runtime accepts live theme updates when the OS color scheme changes.
+    expect(doc).toContain("case 'theme':");
   });
 });
 

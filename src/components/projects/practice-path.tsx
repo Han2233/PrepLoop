@@ -1,18 +1,26 @@
 'use client';
 
-import { BookOpen, FolderOpen, History, MessagesSquare, ScanText } from 'lucide-react';
+import {
+  BookOpen,
+  FolderOpen,
+  History,
+  Map as MapIcon,
+  MessagesSquare,
+  ScanText,
+} from 'lucide-react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { cn } from '@/lib/utils';
 
 const sections = [
-  { label: '面试准备', icon: BookOpen, slug: '' },
-  { label: '模拟面试', icon: MessagesSquare, slug: 'interviews' },
-  { label: '复盘与补强', icon: ScanText, slug: 'reviews' },
+  { label: '今日备战', icon: BookOpen, slug: '' },
+  { label: '开始实战', icon: MessagesSquare, slug: 'interviews' },
+  { label: '复盘过关', icon: ScanText, slug: 'reviews' },
 ];
 const tools = [
-  { label: '练习记录', icon: History, slug: 'history' },
+  { label: '技能地图', icon: MapIcon, slug: 'skills' },
   { label: '项目资料', icon: FolderOpen, slug: 'materials' },
+  { label: '活动记录', icon: History, slug: 'history' },
 ];
 
 export function PracticePath({
@@ -38,6 +46,8 @@ export function PracticePath({
       case 'compare':
       case 'recordings':
         return 'reviews';
+      case 'skills':
+        return 'skills';
       case 'history':
         return 'history';
       case 'documents':
@@ -61,7 +71,7 @@ export function PracticePath({
             </Link>
           )}
         </Heading>
-        <nav aria-label="项目工具" className="flex items-center gap-1">
+        <nav aria-label="项目工具" className="flex flex-wrap items-center gap-1">
           {tools.map(({ label, icon: Icon, slug }) => (
             <Link
               key={slug}

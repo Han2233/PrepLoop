@@ -9,6 +9,7 @@ import {
   initialPlayer,
   isPlaybackShortcutTarget,
   playerReducer,
+  shouldHandleSpaceShortcut,
   stopBefore,
   type PlayerState,
   type StageStep,
@@ -46,11 +47,13 @@ export function useLessonPlayer({
   at,
   target,
   rate,
+  listening = false,
 }: {
   steps: readonly StageStep[];
   at: number;
   target: CourseTarget;
   rate: number;
+  listening?: boolean;
 }) {
   const router = useRouter();
   const [state, dispatch] = useReducer(playerReducer, undefined, () => initialPlayer(true));
@@ -75,11 +78,12 @@ export function useLessonPlayer({
     at: number;
     steps: readonly StageStep[];
     rate: number;
-  }>({ state, at, steps, rate });
+    listening: boolean;
+  }>({ state, at, steps, rate, listening });
   const continueOnArrival = useRef(false);
 
   useEffect(() => {
-    latest.current = { state, at, steps, rate };
+    latest.current = { state, at, steps, rate, listening };
   });
 
   useEffect(() => {
@@ -315,8 +319,9 @@ export function useLessonPlayer({
     const onKey = (event: KeyboardEvent) => {
       if (event.ctrlKey || event.metaKey || event.altKey || event.defaultPrevented) return;
       if (!isPlaybackShortcutTarget(event.target)) return;
-      const { state, at } = latest.current;
+      const { state, at, listening } = latest.current;
       if (event.key === ' ') {
+        if (!shouldHandleSpaceShortcut(listening, state.mode)) return;
         event.preventDefault();
         if (state.mode === 'playing') pause();
         else if (state.mode === 'paused' || state.mode === 'asking') resume();

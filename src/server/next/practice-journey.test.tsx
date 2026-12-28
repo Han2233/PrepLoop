@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { renderToStaticMarkup as render } from 'react-dom/server';
+import type * as navigation from 'next/navigation';
 import { expect, vi } from 'vitest';
 import ProjectPage from '@/app/(workspace)/projects/[projectId]/page';
 import ProjectInterviewsPage from '@/app/(workspace)/projects/[projectId]/interviews/page';
@@ -31,6 +32,10 @@ import { requireOwner } from './auth';
 
 vi.mock('./auth', () => ({ requireOwner: vi.fn() }));
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }));
+vi.mock('next/navigation', async (original) => ({
+  ...(await original<typeof navigation>()),
+  useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }),
+}));
 vi.mock('@/components/common/refresh-while-pending', () => ({ RefreshWhilePending: () => null }));
 
 databaseTest(

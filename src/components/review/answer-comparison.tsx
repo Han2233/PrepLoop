@@ -123,7 +123,7 @@ export function AnswerComparison({
                   ? r.before.description
                   : '有变化的评价要点'}
               </h3>
-              <div className="grid gap-4 min-[580px]:grid-cols-2">
+              <div className="grid gap-4 md:grid-cols-2">
                 {[r.before, r.after].map((cell, i) => (
                   <div key={i} className="grid min-w-0 content-start gap-3">
                     <h4 className="text-caption text-muted-foreground font-medium">{titles[i]}</h4>
@@ -150,7 +150,7 @@ export function AnswerComparison({
         {view.unassigned.some((f) => f.length) && (
           <Card className="grid gap-3">
             <h3 className="text-body font-semibold">其他核验记录</h3>
-            <div className="grid gap-4 min-[580px]:grid-cols-2">
+            <div className="grid gap-4 md:grid-cols-2">
               {view.unassigned.map((entries, i) => (
                 <div key={i} className="grid content-start gap-2">
                   <h4 className="text-caption text-muted-foreground">{titles[i]}</h4>
@@ -200,7 +200,7 @@ export function AnswerComparison({
             </p>
           </div>
         )}
-        <div className="mt-4 grid min-w-0 gap-3 min-[580px]:grid-cols-2">
+        <div className="mt-4 grid min-w-0 gap-3 md:grid-cols-2">
           {sides.map((side, i) => (
             <Card key={side.reportId} className="grid min-w-0 content-start gap-3">
               <div className="flex flex-wrap items-center justify-between gap-2">

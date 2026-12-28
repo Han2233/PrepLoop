@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import type { CourseTarget } from '@/lib/classroom';
 import type { StageStep, StopReason } from '@/lib/classroom-player';
 import type { FlowDiagram, SequenceDiagram } from '@/lib/flow-diagram';
@@ -34,6 +35,11 @@ function stepUrl(id: string, anchor = 'lesson-step', explain = false) {
   return '?step=' + encodeURIComponent(id) + reveal + '#' + anchor;
 }
 
+/** Returns true when the URL fragment targets the classroom Q&A panel. */
+export function shouldOpenChatForHash(hash: string) {
+  return hash === '#classroom';
+}
+
 const stopText: Record<StopReason, string> = {
   question: '作答后继续讲解。',
   interactive: '试着调一调图里的条件。',
@@ -41,12 +47,18 @@ const stopText: Record<StopReason, string> = {
   manual: '本步已讲完。',
 };
 
-function modeButton(active: boolean) {
+function modeButton(active: boolean, darkStage: boolean) {
+  if (darkStage) {
+    return cn(
+      'text-meta inline-flex h-9 items-center gap-1.5 rounded-full px-3 font-medium [&_svg]:size-4',
+      active
+        ? 'bg-stage-foreground text-stage'
+        : 'text-stage-foreground hover:bg-stage-surface-hover',
+    );
+  }
   return cn(
-    'text-meta inline-flex h-9 items-center gap-1.5 rounded-full px-3 font-medium [&_svg]:size-4',
-    active
-      ? 'bg-stage-foreground text-stage'
-      : 'text-stage-foreground hover:bg-stage-surface-hover',
+    'text-meta inline-flex h-8 items-center gap-1.5 rounded-full px-3 font-medium transition-colors [&_svg]:size-4',
+    active ? 'bg-card text-foreground shadow-card' : 'text-muted-foreground hover:text-foreground',
   );
 }
 
@@ -85,6 +97,7 @@ export function LessonReader({
   /** Saves the chapter the learner is on, so another device can continue from it (O1-26). */
   recordProgress?: (stepId: string) => Promise<unknown>;
 }) {
+  const router = useRouter();
   // A failed save stays silent: losing the position never interrupts the lesson.
   const shownChapter = chapters[at]?.id;
   const recorded = useRef<string | null>(null);
@@ -106,9 +119,25 @@ export function LessonReader({
     )
       window.location.replace(stepUrl(diagramStepId, 'lesson-diagram', practiceEnabled));
   }, [diagramStepId, practiceEnabled]);
-  const player = useLessonPlayer({ steps, at, target, rate });
   const [tab, setTab] = useState<'script' | 'chat' | null>(null);
   const [listen, setListen] = useState(false);
+  const player = useLessonPlayer({ steps, at, target, rate, listening: listen });
+  useEffect(() => {
+    const syncClassroomHash = () => {
+      if (!shouldOpenChatForHash(window.location.hash)) return;
+      setTab('chat');
+      window.setTimeout(() => {
+        document.getElementById('classroom')?.scrollIntoView({
+          block: 'start',
+          behavior: 'instant',
+        });
+        document.getElementById('classroom-question')?.focus({ preventScroll: true });
+      }, 0);
+    };
+    syncClassroomHash();
+    window.addEventListener('hashchange', syncClassroomHash);
+    return () => window.removeEventListener('hashchange', syncClassroomHash);
+  }, []);
   const widgetSummary = useRef<string | null>(null);
   const reportWidget = useCallback((summary: string | null) => {
     widgetSummary.current = summary;
@@ -169,6 +198,8 @@ export function LessonReader({
         focus={view.focusMessage}
       />
     ) : null;
+  const hasVisual = Boolean(stageWidget || stageFigure || visual);
+  const showDarkStage = hasVisual || listening;
 
   const main =
     mode === 'playing' ? (
@@ -210,7 +241,7 @@ export function LessonReader({
               id="lesson-chapter"
               className="border-input bg-card text-foreground h-9 min-w-0 flex-1 rounded-lg border px-2"
               value={current.id}
-              onChange={(e) => window.location.assign(stepUrl(e.target.value))}
+              onChange={(e) => router.push(stepUrl(e.target.value), { scroll: false })}
             >
               {chapters.map((chapter, i) => (
                 <option key={chapter.id} value={chapter.id}>
@@ -233,19 +264,27 @@ export function LessonReader({
             <section
               aria-label="课堂舞台"
               id="lesson-step"
-              className="bg-stage-gradient text-stage-foreground rounded-card shadow-card grid min-w-0 gap-3 p-3 sm:gap-4 sm:p-5"
+              className={
+                showDarkStage
+                  ? 'bg-stage-gradient text-stage-foreground rounded-card shadow-card grid min-w-0 gap-3 p-3 sm:gap-4 sm:p-5'
+                  : 'bg-card border-card-border shadow-card rounded-card flex min-w-0 flex-wrap items-center gap-2 border px-3 py-2.5 sm:px-4'
+              }
             >
               <div className="flex min-w-0 flex-wrap items-center gap-2">
                 {step && (
                   <div
                     role="group"
                     aria-label="学习方式"
-                    className="border-stage-border bg-stage-surface flex gap-1 rounded-full border p-1"
+                    className={
+                      showDarkStage
+                        ? 'border-stage-border bg-stage-surface flex gap-1 rounded-full border p-1'
+                        : 'bg-muted flex gap-1 rounded-full p-1'
+                    }
                   >
                     <button
                       type="button"
                       aria-pressed={!listening}
-                      className={modeButton(!listening)}
+                      className={modeButton(!listening, showDarkStage)}
                       onClick={() => {
                         player.pause();
                         setListen(false);
@@ -257,28 +296,50 @@ export function LessonReader({
                     <button
                       type="button"
                       aria-pressed={listening}
-                      className={modeButton(listening)}
-                      onClick={() => setListen(true)}
+                      className={modeButton(listening, showDarkStage)}
+                      onClick={() => {
+                        setListen(true);
+                        if (mode === 'paused' || mode === 'asking') player.resume();
+                        else if (mode !== 'playing') player.play();
+                      }}
                     >
                       <Play aria-hidden />
                       听讲
                     </button>
                   </div>
                 )}
-                <button
-                  type="button"
-                  className={stageButton}
-                  onClick={() => {
-                    stage.ask();
-                    window.setTimeout(
-                      () => document.getElementById('classroom-question')?.focus(),
-                      0,
-                    );
-                  }}
-                >
-                  <MessageCircle aria-hidden />
-                  提问
-                </button>
+                {showDarkStage ? (
+                  <button
+                    type="button"
+                    className={stageButton}
+                    onClick={() => {
+                      stage.ask();
+                      window.setTimeout(
+                        () => document.getElementById('classroom-question')?.focus(),
+                        0,
+                      );
+                    }}
+                  >
+                    <MessageCircle aria-hidden />
+                    提问
+                  </button>
+                ) : (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => {
+                      stage.ask();
+                      window.setTimeout(
+                        () => document.getElementById('classroom-question')?.focus(),
+                        0,
+                      );
+                    }}
+                  >
+                    <MessageCircle aria-hidden />
+                    提问
+                  </Button>
+                )}
               </div>
               {stageWidget ? (
                 <div className="bg-card text-foreground rounded-item border-stage-border min-w-0 border p-2 sm:p-3">
@@ -419,6 +480,44 @@ export function LessonReader({
             {sources}
           </div>
           <aside className="grid min-w-0 gap-3 @3xl:sticky @3xl:top-4">
+            <Card className="hidden gap-2 @3xl:grid">
+              <p className="text-caption text-subtle-foreground px-2 font-medium">课程目录</p>
+              <nav aria-label="课程目录" className="grid gap-1">
+                {chapters.map((chapter, i) => (
+                  <Link
+                    key={chapter.id}
+                    href={stepUrl(chapter.id)}
+                    scroll={false}
+                    aria-current={at === i ? 'step' : undefined}
+                    className={cn(
+                      'rounded-item grid gap-1 px-3 py-2',
+                      at === i ? 'bg-primary-soft text-primary-soft-foreground' : 'hover:bg-muted',
+                    )}
+                  >
+                    <span className="text-meta flex items-baseline gap-2 font-medium">
+                      {chapter.id === 'practice' ? (
+                        <ListChecks aria-hidden className="size-4 shrink-0 self-center" />
+                      ) : (
+                        <span aria-hidden className="w-4 shrink-0 tabular-nums">
+                          {i + 1}.
+                        </span>
+                      )}
+                      {chapter.title}
+                    </span>
+                  </Link>
+                ))}
+              </nav>
+              {diagramStepId && (
+                <Link
+                  href={stepUrl(diagramStepId, 'lesson-diagram', practiceEnabled)}
+                  prefetch={false}
+                  className="text-meta text-primary-soft-foreground inline-flex min-h-6 w-fit items-center gap-2 px-3"
+                >
+                  <BookOpen aria-hidden className="size-4" />
+                  看图示
+                </Link>
+              )}
+            </Card>
             <div
               role="tablist"
               aria-label="课堂侧栏"
@@ -426,8 +525,8 @@ export function LessonReader({
             >
               {(
                 [
-                  ['script', '讲解词', ScrollText],
                   ['chat', '问答', MessageCircle],
+                  ['script', '讲解词', ScrollText],
                 ] as const
               ).map(([id, label, Icon]) => (
                 <button
@@ -454,82 +553,6 @@ export function LessonReader({
                 </button>
               ))}
             </div>
-            <Card
-              role="tabpanel"
-              id="stage-panel-script"
-              aria-labelledby="stage-tab-script"
-              hidden={tab !== 'script'}
-              className="gap-2"
-            >
-              <nav aria-label="课程目录" className="grid gap-1">
-                {chapters.map((chapter, i) => {
-                  const sentenceList = at === i ? lines : null;
-                  return (
-                    <div key={chapter.id} className="grid gap-1">
-                      <Link
-                        href={stepUrl(chapter.id)}
-                        scroll={false}
-                        aria-current={at === i ? 'step' : undefined}
-                        className={cn(
-                          'rounded-item grid gap-1 px-3 py-2',
-                          at === i
-                            ? 'bg-primary-soft text-primary-soft-foreground'
-                            : 'hover:bg-muted',
-                        )}
-                      >
-                        <span className="text-meta flex items-baseline gap-2 font-medium">
-                          {chapter.id === 'practice' ? (
-                            <ListChecks aria-hidden className="size-4 shrink-0 self-center" />
-                          ) : (
-                            <span aria-hidden className="w-4 shrink-0 tabular-nums">
-                              {i + 1}.
-                            </span>
-                          )}
-                          {chapter.title}
-                        </span>
-                      </Link>
-                      {sentenceList && (
-                        <ol
-                          aria-label="本步讲解词，点一句从这里讲"
-                          className="grid gap-0.5 px-2 pb-1"
-                        >
-                          {sentenceList.map((line, k) => (
-                            <li key={k}>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setListen(true);
-                                  player.seek(k);
-                                }}
-                                aria-current={spoken === k ? 'true' : undefined}
-                                className={cn(
-                                  'text-caption w-full rounded-lg px-2 py-1 text-left leading-relaxed',
-                                  spoken === k
-                                    ? 'bg-primary-soft text-primary-soft-foreground font-medium'
-                                    : 'text-muted-foreground hover:bg-muted',
-                                )}
-                              >
-                                {line.text}
-                              </button>
-                            </li>
-                          ))}
-                        </ol>
-                      )}
-                    </div>
-                  );
-                })}
-              </nav>
-              {diagramStepId && (
-                <Link
-                  href={stepUrl(diagramStepId, 'lesson-diagram', practiceEnabled)}
-                  prefetch={false}
-                  className="text-meta text-primary-soft-foreground inline-flex min-h-6 w-fit items-center gap-2 px-3"
-                >
-                  <BookOpen aria-hidden className="size-4" />
-                  看图示
-                </Link>
-              )}
-            </Card>
             <div
               role="tabpanel"
               id="stage-panel-chat"
@@ -538,6 +561,45 @@ export function LessonReader({
             >
               {chat}
             </div>
+            <Card
+              role="tabpanel"
+              id="stage-panel-script"
+              aria-labelledby="stage-tab-script"
+              hidden={tab !== 'script'}
+              className="gap-2"
+            >
+              <p className="text-caption text-subtle-foreground px-1 font-medium">
+                {current.title} · 本步讲解词
+              </p>
+              {lines ? (
+                <ol aria-label="本步讲解词，点一句从这里讲" className="grid gap-0.5">
+                  {lines.map((line, k) => (
+                    <li key={k}>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setListen(true);
+                          player.seek(k);
+                        }}
+                        aria-current={spoken === k ? 'true' : undefined}
+                        className={cn(
+                          'text-caption w-full rounded-lg px-2 py-1 text-left leading-relaxed',
+                          spoken === k
+                            ? 'bg-primary-soft text-primary-soft-foreground font-medium'
+                            : 'text-muted-foreground hover:bg-muted',
+                        )}
+                      >
+                        {line.text}
+                      </button>
+                    </li>
+                  ))}
+                </ol>
+              ) : (
+                <p className="text-caption text-muted-foreground px-1 leading-relaxed">
+                  {subtitle}
+                </p>
+              )}
+            </Card>
           </aside>
         </div>
       </div>

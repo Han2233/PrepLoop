@@ -89,3 +89,19 @@ it('shows complete project history and filters recordings without exposing other
   expect(filtered).toContain('外部录音');
   expect(filtered).not.toContain('模拟场次');
 });
+
+it('shows a clear CTA back to project practice when history is empty', () => {
+  const emptyAll = renderToStaticMarkup(
+    <RecentSessions projectId="p" sessions={[]} courses={[]} history="all" />,
+  );
+  expect(emptyAll).toContain('还没有练习记录');
+  expect(emptyAll).toContain('href="/projects/p"');
+  expect(emptyAll).toContain('去今日备战');
+
+  const emptyFilter = renderToStaticMarkup(
+    <RecentSessions projectId="p" sessions={[session]} courses={[]} history="recordings" />,
+  );
+  expect(emptyFilter).toContain('还没有这类记录');
+  expect(emptyFilter).toContain('href="/projects/p"');
+  expect(emptyFilter).toContain('href="/projects/p/history"');
+});

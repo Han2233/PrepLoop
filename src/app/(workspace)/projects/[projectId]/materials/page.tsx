@@ -31,7 +31,7 @@ export default async function ProjectMaterialsPage({
           </Button>
         }
       />
-      <div className="grid items-start gap-5 @[580px]:grid-cols-[minmax(12rem,2fr)_minmax(0,3fr)]">
+      <div className="grid items-start gap-5 @[768px]:grid-cols-[minmax(12rem,2fr)_minmax(0,3fr)]">
         <Card className="grid gap-3">
           <h2 className="text-title flex items-center gap-2 font-semibold">
             <Target aria-hidden className="text-primary size-5" />

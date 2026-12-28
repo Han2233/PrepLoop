@@ -378,7 +378,7 @@ export default async function ProjectPage({
       <div
         className={cn(
           'grid min-w-0 items-start gap-4 lg:gap-6',
-          snapshot && 'min-[580px]:grid-cols-[minmax(11.5rem,31%)_minmax(0,1fr)]',
+          snapshot && 'lg:grid-cols-[minmax(11.5rem,31%)_minmax(0,1fr)]',
         )}
       >
         {snapshot && (
@@ -402,10 +402,10 @@ export default async function ProjectPage({
             )}
           />
         )}
-        <div className="grid min-w-0 gap-4 max-[579px]:row-start-1">
+        <div className="grid min-w-0 gap-4 max-lg:row-start-1">
           {snapshot ? (
             <Link
-              className="text-primary-soft-foreground text-meta flex w-fit items-center gap-1.5 min-[580px]:hidden"
+              className="text-primary-soft-foreground text-meta flex w-fit items-center gap-1.5 lg:hidden"
               href="#preparation"
             >
               <ListTree aria-hidden className="size-4" />

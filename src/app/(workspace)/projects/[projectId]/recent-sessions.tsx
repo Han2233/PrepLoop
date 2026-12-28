@@ -9,6 +9,7 @@ import {
 } from 'lucide-react';
 import Link from 'next/link';
 import { ProjectDate } from '@/components/projects/document-meta';
+import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { comparisonPath } from '@/lib/answer-comparison';
 import { sessionLabel, type SessionOptions } from '@/lib/interview-session';
@@ -189,9 +190,23 @@ export function RecentSessions({
           ))}
         </ul>
       ) : (
-        <p className="text-meta text-muted-foreground px-1 pb-2">
-          {history && history !== 'all' ? '还没有这类记录' : '还没有练习记录'}
-        </p>
+        <div className="grid justify-items-start gap-3 px-1 pb-2">
+          <p className="text-meta text-muted-foreground">
+            {history && history !== 'all' ? '还没有这类记录' : '还没有练习记录'}
+          </p>
+          {history && (
+            <div className="flex flex-wrap gap-2">
+              <Button asChild size="sm" variant="soft">
+                <Link href={'/projects/' + projectId}>去今日备战</Link>
+              </Button>
+              {history !== 'all' && sorted.length > 0 && (
+                <Button asChild size="sm" variant="ghost">
+                  <Link href={'/projects/' + projectId + '/history'}>查看全部记录</Link>
+                </Button>
+              )}
+            </div>
+          )}
+        </div>
       )}
     </Card>
   );

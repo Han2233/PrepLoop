@@ -1,4 +1,4 @@
-import { projectCaption } from '@/lib/project-heading';
+import { projectCaption, projectHeading } from '@/lib/project-heading';
 import { ReviewReminder } from '@/components/projects/review-reminder';
 import { ArrowRight, ChevronRight, FolderOpen } from 'lucide-react';
 import Link from 'next/link';
@@ -30,13 +30,26 @@ export function nextStepText(step: NextStep) {
 export function ProjectRow({
   project,
   role,
+  roles = [],
   context,
 }: {
-  project: { id: string; title: string; updatedAt: Date; planning?: boolean };
+  project: {
+    id: string;
+    title: string;
+    roleLabel?: string | null;
+    updatedAt: Date;
+    planning?: boolean;
+  };
   role: string;
+  roles?: readonly string[];
   context?: ProjectListContext;
 }) {
   const latest = context?.latest;
+  const heading = projectHeading(
+    project.title,
+    project.roleLabel !== undefined ? project.roleLabel : role === '正在整理方向' ? null : role,
+    roles,
+  );
   return (
     <Link
       href={'/projects/' + project.id}
@@ -47,9 +60,9 @@ export function ProjectRow({
       </span>
       <div className="grid min-w-0 flex-1 gap-1">
         <span className="text-title line-clamp-2 font-semibold wrap-anywhere group-hover:underline">
-          {project.title}
+          {heading}
         </span>
-        {projectCaption(role) && !project.title.includes(role) && (
+        {projectCaption(role) && !heading.includes(role) && (
           <span className="text-meta text-muted-foreground">{role}</span>
         )}
         {project.planning && (

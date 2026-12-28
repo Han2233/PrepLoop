@@ -119,3 +119,8 @@ export function isPlaybackShortcutTarget(target: EventTarget | null) {
     'input, textarea, select, button, a, [contenteditable="true"], [role="slider"], [draggable="true"]',
   );
 }
+
+/** Space toggles narration only while listening mode is active, never hijacking reading scroll. */
+export function shouldHandleSpaceShortcut(listening: boolean, mode: PlayerMode) {
+  return listening || mode === 'playing';
+}

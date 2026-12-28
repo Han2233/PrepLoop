@@ -33,18 +33,20 @@ export function queueWaitText({
 }: QueueWait) {
   if (retryInSeconds > 0) return '上一次没有成功，约 ' + retryInSeconds + ' 秒后自动重试。';
   if (ahead === 0 && running < slots)
-    return waitedSeconds > 30
-      ? '处理位空闲却还没开始，后台服务可能暂时没有运行。可以先离开，稍后回来查看。'
-      : '处理位空闲，通常几秒内开始。';
-  const work =
-    lane === 'interactive'
-      ? '面试出题共用 ' + slots + ' 个处理位'
-      : '短课生成、复盘、转写等后台任务共用 ' + slots + ' 个处理位';
-  return (
-    (ahead ? '前面还有 ' + ahead + ' 个任务排队，' : '') +
-    running +
-    ' 个正在处理（' +
-    work +
-    '），轮到后自动开始。'
-  );
+    return waitedSeconds > 25
+      ? '等待时间稍长，后台处理服务可能暂时没有运行。可以先离开，稍后回来查看。'
+      : '正在为你准备，通常几秒内开始。';
+  const taskLabel = lane === 'interactive' ? '面试准备任务' : '后台任务';
+  if (ahead > 0) {
+    return (
+      '前面还有 ' +
+      ahead +
+      ' 个' +
+      taskLabel +
+      '排队（当前 ' +
+      running +
+      ' 个进行中），轮到后自动开始。'
+    );
+  }
+  return '当前有 ' + running + ' 个' + taskLabel + '正在处理，轮到后自动开始。';
 }

@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import type * as navigation from 'next/navigation';
 import { expect, it, vi } from 'vitest';
-import { LessonReader } from './lesson-reader';
+import { LessonReader, shouldOpenChatForHash } from './lesson-reader';
 import { presentQuestion } from './question-presentation';
 import { StepQuestion } from './step-question';
 
@@ -174,4 +174,51 @@ it('shows the whole diagram before playback and lists the current step sentence 
   expect(markup).toContain('aria-label="本步讲解词，点一句从这里讲"');
   expect(markup.match(/<button[^>]*>先看读请求。<\/button>/)).not.toBeNull();
   expect(markup.match(/<button[^>]*>再看回填。<\/button>/)).not.toBeNull();
+});
+
+it('uses a compact mode bar without the dark stage on diagramless reading steps and keeps the outline visible in the desktop rail', () => {
+  const diagramless = renderToStaticMarkup(
+    <LessonReader
+      chapters={stageSteps.map(({ id, title }) => ({ id, title }))}
+      at={0}
+      steps={stageSteps}
+      target={target}
+      rate={1}
+      practiceEnabled={false}
+      sources={null}
+      panel={<p>纯文字步骤</p>}
+      chat={<p>问答区</p>}
+    />,
+  );
+  expect(diagramless).not.toContain('bg-stage-gradient');
+  expect(diagramless).toContain('看图文');
+  expect(diagramless).toContain('听讲');
+  // Persistent desktop course step outline appears before the Q&A / Script tabs and is not hidden.
+  expect(diagramless).toContain('aria-label="课程目录"');
+  expect(diagramless.indexOf('aria-label="课程目录"')).toBeLessThan(
+    diagramless.indexOf('role="tablist"'),
+  );
+  // Tabs below outline show 问答 and 讲解词.
+  expect(diagramless.indexOf('id="stage-tab-chat"')).toBeLessThan(
+    diagramless.indexOf('id="stage-tab-script"'),
+  );
+
+  const withVisual = renderToStaticMarkup(
+    <LessonReader
+      chapters={stageSteps.map(({ id, title }) => ({ id, title }))}
+      at={0}
+      steps={stageSteps}
+      target={target}
+      rate={1}
+      practiceEnabled={false}
+      visual={<svg aria-label="图示" />}
+      sources={null}
+      panel={<p>含图步骤</p>}
+    />,
+  );
+  expect(withVisual).toContain('bg-stage-gradient');
+
+  expect(shouldOpenChatForHash('#classroom')).toBe(true);
+  expect(shouldOpenChatForHash('#lesson-step')).toBe(false);
+  expect(shouldOpenChatForHash('')).toBe(false);
 });

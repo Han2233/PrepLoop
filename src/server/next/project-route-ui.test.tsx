@@ -17,6 +17,7 @@ import ProjectInterviewsPage from '@/app/(workspace)/projects/[projectId]/interv
 vi.mock('@/server/next/auth', () => ({ requireOwner: vi.fn() }));
 vi.mock('next/navigation', () => ({
   usePathname: () => '/projects/demo',
+  useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }),
   notFound: () => {
     throw new Error('Unexpected missing project');
   },

@@ -81,7 +81,7 @@ export default async function ProjectInterviewsPage({
       )}
       {(pendingSections || (refresh && !refreshFailed)) && <RefreshWhilePending />}
       <PageHeader title="模拟面试" className="sr-only" />
-      <div className="grid items-start gap-5 @[580px]:grid-cols-[minmax(0,3fr)_minmax(12rem,2fr)]">
+      <div className="grid items-start gap-5 @[768px]:grid-cols-[minmax(0,3fr)_minmax(12rem,2fr)]">
         <Card variant="raised" className="grid gap-4">
           <div className="grid gap-2">
             <h2 className="text-title flex items-center gap-2 font-semibold">

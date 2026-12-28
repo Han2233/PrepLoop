@@ -19,24 +19,32 @@ function render(path: string) {
 }
 it('exposes stable project pages before the first answer, without depending on scroll targets', () => {
   const html = render('');
-  for (const suffix of ['', '/interviews', '/reviews', '/history', '/materials']) {
+  for (const suffix of ['', '/interviews', '/reviews', '/skills', '/materials', '/history']) {
     expect(html).toContain('href="' + home + suffix + '"');
   }
   expect(html).not.toContain('#interview');
-  expect(html).toContain('复盘与补强');
+  expect(html).toContain('今日备战');
+  expect(html).toContain('开始实战');
+  expect(html).toContain('复盘过关');
+  expect(html).toContain('技能地图');
+  expect(html).toContain('项目资料');
+  expect(html).toContain('活动记录');
 });
 it.each([
-  ['', '面试准备'],
-  ['/lessons/new', '面试准备'],
-  ['/interviews', '模拟面试'],
-  ['/interviews/full', '模拟面试'],
-  ['/interviews/retake', '复盘与补强'],
-  ['/lessons/follow-up', '复盘与补强'],
-  ['/compare/after', '复盘与补强'],
-  ['/reviews/skipped', '复盘与补强'],
-  ['/reviews', '复盘与补强'],
-  ['/history', '练习记录'],
+  ['', '今日备战'],
+  ['/lessons/new', '今日备战'],
+  ['/interviews', '开始实战'],
+  ['/interviews/full', '开始实战'],
+  ['/interviews/retake', '复盘过关'],
+  ['/lessons/follow-up', '复盘过关'],
+  ['/compare/after', '复盘过关'],
+  ['/reviews/skipped', '复盘过关'],
+  ['/reviews', '复盘过关'],
+  ['/skills', '技能地图'],
+  ['/skills/backend.cache', '技能地图'],
+  ['/history', '活动记录'],
   ['/documents/resume', '项目资料'],
+  ['/materials', '项目资料'],
 ])(
   'highlights the current section on %s and never guesses a report or question anchor',
   (path, label) => {

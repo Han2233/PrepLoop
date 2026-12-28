@@ -193,7 +193,7 @@ export function IntakeComposer({ accountId, needsKey, action, keyAction }: Intak
           disabled={pending || submitted}
           maxLength={100000}
           placeholder="例如：下周面试推荐算法岗，我想练召回、排序，还有怎么讲清项目取舍……"
-          className="text-body placeholder:text-subtle-foreground min-h-24 w-full resize-y bg-transparent outline-none"
+          className="text-body placeholder:text-subtle-foreground min-h-24 w-full resize-none bg-transparent outline-none"
         />
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div className="flex flex-wrap items-center gap-2">

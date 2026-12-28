@@ -1,6 +1,15 @@
 'use client';
-import { useActionState, useEffect, useState, useSyncExternalStore, useTransition } from 'react';
+import {
+  useActionState,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  useTransition,
+} from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { Keyboard, Lightbulb, Mic } from 'lucide-react';
 import type { ClipTarget } from '@/lib/answer-clips';
 import { VoiceAnswer, type RecordingState } from './voice-answer';
@@ -8,13 +17,30 @@ import { answerLimit } from '@/lib/interviews';
 import { Button } from '../ui/button';
 import { SubmitButton } from '../common/submit-button';
 
+const draftListeners = new Set<() => void>();
+function notifyDraftChange() {
+  for (const listener of draftListeners) listener();
+}
 function subscribeToMode(onChange: () => void) {
+  draftListeners.add(onChange);
   window.addEventListener('storage', onChange);
-  return () => window.removeEventListener('storage', onChange);
+  return () => {
+    draftListeners.delete(onChange);
+    window.removeEventListener('storage', onChange);
+  };
 }
 const initialMode = () => false;
 const submitRetry = '暂时无法提交，草稿仍在。请重试。';
 export type Draft = 'none' | 'ready' | 'voice' | 'other';
+
+export function isSubmitShortcut(event: {
+  key: string;
+  metaKey: boolean;
+  ctrlKey: boolean;
+  isComposing?: boolean;
+}) {
+  return (event.metaKey || event.ctrlKey) && event.key === 'Enter' && !event.isComposing;
+}
 
 export function answerDraft(
   voice: boolean,
@@ -55,6 +81,9 @@ export function AnswerForm({
   draftKey: string;
   target: Omit<ClipTarget, 'clipId'>;
 }) {
+  const router = useRouter();
+  const formRef = useRef<HTMLFormElement>(null);
+  const allowSkipSubmit = useRef(false);
   const storedMode = useSyncExternalStore(
     subscribeToMode,
     () => {
@@ -91,6 +120,8 @@ export function AnswerForm({
     initialMode,
   );
   const [confirmation, setConfirmation] = useState<'end' | 'skip' | null>(null);
+  const [leaveTarget, setLeaveTarget] = useState<string | null>(null);
+  const [voiceResetKey, setVoiceResetKey] = useState(0);
   const [auxError, setAuxError] = useState('');
   const [auxPending, startAction] = useTransition();
   function run(action: () => Promise<string>) {
@@ -108,6 +139,34 @@ export function AnswerForm({
   const atRisk = voice && recording.atRisk;
   const voiceReady = recording.phase === 'ready';
   const draft = answerDraft(voice, Boolean(text.trim()), storedClip, recording.phase);
+
+  const clearTextDraft = useCallback(() => {
+    setTyped('');
+    try {
+      sessionStorage.removeItem(draftKey);
+    } catch {
+      /* Browser storage is optional. */
+    }
+    notifyDraftChange();
+  }, [draftKey]);
+
+  const clearVoiceDraft = useCallback(() => {
+    try {
+      const clip = sessionStorage.getItem(draftKey + ':clip');
+      if (clip) sessionStorage.removeItem(draftKey + ':clip:' + clip);
+      sessionStorage.removeItem(draftKey + ':clip');
+    } catch {
+      /* Browser storage is optional. */
+    }
+    setRecording({ phase: 'idle', atRisk: false });
+    setVoiceResetKey((key) => key + 1);
+    notifyDraftChange();
+  }, [draftKey]);
+
+  const clearOtherDraft = useCallback(() => {
+    if (voice) clearTextDraft();
+    else clearVoiceDraft();
+  }, [voice, clearTextDraft, clearVoiceDraft]);
 
   useEffect(() => {
     if (!atRisk) return;
@@ -140,9 +199,8 @@ export function AnswerForm({
         (next.pathname === window.location.pathname && next.search === window.location.search)
       )
         return;
-      if (!window.confirm('录音还没有保存。离开本页会放弃这段录音，确认离开？')) {
-        event.preventDefault();
-      }
+      event.preventDefault();
+      setLeaveTarget(next.pathname + next.search + next.hash);
     }
     window.addEventListener('beforeunload', unload);
     document.addEventListener('click', followLink, true);
@@ -170,6 +228,7 @@ export function AnswerForm({
       } catch {
         /* Storage can be disabled. */
       }
+      notifyDraftChange();
     }
     return result;
   }, '');
@@ -185,21 +244,41 @@ export function AnswerForm({
     } catch {
       /* Browser storage is optional. */
     }
+    notifyDraftChange();
+  }
+  function submitCurrentFromSkip() {
+    setConfirmation(null);
+    allowSkipSubmit.current = true;
+    formRef.current?.requestSubmit();
+  }
+  function clearDraftAndSkip() {
+    if (!skip) return;
+    clearTextDraft();
+    clearVoiceDraft();
+    setConfirmation(null);
+    onSubmitAnswer();
+    run(skip);
   }
   return (
     <>
       <form
+        ref={formRef}
         id="current-answer"
         action={submit}
         onReset={(e) => e.preventDefault()}
         onSubmit={(event) => {
+          const skipOverride = allowSkipSubmit.current;
+          allowSkipSubmit.current = false;
           if (
             busy ||
             draft === 'other' ||
-            confirmation === 'skip' ||
+            (confirmation === 'skip' && !skipOverride && draft !== 'ready') ||
             (confirmation === 'end' && draft !== 'ready')
-          )
+          ) {
             event.preventDefault();
+            return;
+          }
+          if (confirmation === 'skip') setConfirmation(null);
         }}
         className="grid gap-3"
       >
@@ -214,7 +293,7 @@ export function AnswerForm({
               onClick={() => {
                 if (voice) choose(false);
               }}
-              disabled={busy || atRisk || !!confirmation}
+              disabled={busy || atRisk || confirmation === 'end'}
             >
               <Keyboard aria-hidden />
               文字回答
@@ -227,7 +306,7 @@ export function AnswerForm({
               onClick={() => {
                 if (!voice) choose(true);
               }}
-              disabled={busy || !!confirmation}
+              disabled={busy || confirmation === 'end'}
             >
               <Mic aria-hidden />
               语音回答
@@ -257,7 +336,7 @@ export function AnswerForm({
                 type="button"
                 variant="soft"
                 size="sm"
-                disabled={busy || !!confirmation}
+                disabled={busy || confirmation === 'end'}
                 onClick={() => run(() => hint(hintLevel ? 2 : 1))}
               >
                 <Lightbulb aria-hidden />
@@ -271,11 +350,13 @@ export function AnswerForm({
         )}
         {voice ? (
           <VoiceAnswer
+            key={voiceResetKey}
             target={target}
             draftKey={draftKey}
-            disabled={busy || !!confirmation}
+            disabled={busy || confirmation === 'end'}
             onRecording={setRecording}
             onCapture={onCapture}
+            onClipChange={notifyDraftChange}
           />
         ) : (
           <textarea
@@ -286,7 +367,7 @@ export function AnswerForm({
             required
             maxLength={answerLimit}
             rows={5}
-            readOnly={busy || !!confirmation}
+            readOnly={busy || confirmation === 'end'}
             onChange={(e) => {
               setTyped(e.target.value);
               try {
@@ -294,18 +375,60 @@ export function AnswerForm({
               } catch {
                 /* Storage is optional. */
               }
+              notifyDraftChange();
+            }}
+            onKeyDown={(e) => {
+              if (
+                !isSubmitShortcut({
+                  key: e.key,
+                  metaKey: e.metaKey,
+                  ctrlKey: e.ctrlKey,
+                  isComposing: e.nativeEvent.isComposing,
+                })
+              )
+                return;
+              if (busy || confirmation === 'end' || draft === 'other') return;
+              e.preventDefault();
+              formRef.current?.requestSubmit();
             }}
             className="border-input bg-background text-body w-full resize-y rounded-lg border p-3 leading-relaxed"
             placeholder="写下你的思路…"
           />
         )}
-        {!voice && !confirmation && text && (
+        {!voice && confirmation !== 'end' && text && (
           <p className="text-meta text-muted-foreground">草稿仅在此标签页保留</p>
         )}
-        {!confirmation && draft === 'other' && (
-          <p role="status" className="text-meta text-muted-foreground">
-            另一种回答方式里还有草稿。切回后清理草稿，再提交当前回答。
-          </p>
+        {confirmation !== 'end' && draft === 'other' && (
+          <div
+            role="status"
+            className="bg-muted rounded-item flex flex-wrap items-center justify-between gap-2 px-3 py-2"
+          >
+            <p className="text-meta text-muted-foreground">
+              {voice
+                ? '文字回答里还有草稿，清空后即可提交语音回答。'
+                : '语音回答里还有录音草稿，清空后即可提交文字回答。'}
+            </p>
+            <div className="flex flex-wrap gap-2">
+              <Button
+                type="button"
+                size="sm"
+                variant="soft"
+                disabled={busy}
+                onClick={clearOtherDraft}
+              >
+                清空另一草稿
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                disabled={busy || atRisk}
+                onClick={() => choose(!voice)}
+              >
+                {voice ? '切回文字回答' : '切回语音回答'}
+              </Button>
+            </div>
+          </div>
         )}
         {(error || auxError) && (
           <p role="alert" className="text-meta text-error-foreground">
@@ -317,14 +440,47 @@ export function AnswerForm({
             正在保存并结束…
           </p>
         )}
-        {!confirmation && (!voice || voiceReady) && (
-          <div className="flex justify-end">
+        {confirmation !== 'end' && (!voice || voiceReady) && (
+          <div className="flex flex-wrap items-center justify-end gap-3">
+            <span className="text-caption text-subtle-foreground">⌘/Ctrl + Enter 提交</span>
             <Button type="submit" disabled={busy || draft === 'other'}>
               {pending ? '正在保存…' : '提交回答'}
             </Button>
           </div>
         )}
       </form>
+      {leaveTarget && atRisk && (
+        <div
+          role="status"
+          className="bg-muted rounded-item flex flex-wrap items-center justify-between gap-2 px-3 py-2"
+        >
+          <p className="text-meta text-muted-foreground">
+            录音还没有保存。离开本页会放弃这段录音，确认离开？
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <Button
+              type="button"
+              size="sm"
+              variant="destructive"
+              onClick={() => {
+                const destination = leaveTarget;
+                setLeaveTarget(null);
+                router.push(destination);
+              }}
+            >
+              放弃录音并离开
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="secondary"
+              onClick={() => setLeaveTarget(null)}
+            >
+              留在当前页
+            </Button>
+          </div>
+        </div>
+      )}
       {!pending && (
         <footer className="flex flex-wrap items-start justify-between gap-3">
           {confirmation === 'end' ? (
@@ -333,25 +489,52 @@ export function AnswerForm({
               hasAnswers={hasAnswers}
               draft={draft}
               assisted={!!hintLevel}
+              onClearOtherDraft={draft === 'other' ? clearOtherDraft : undefined}
               onCancel={() => setConfirmation(null)}
             />
           ) : confirmation === 'skip' && skip ? (
-            <div className="grid gap-2">
-              <p role="status" className="text-meta text-muted-foreground">
-                {hasDraft ? '请先提交或清空草稿。' : '这题将记为未作答。'}
+            <div role="status" className="bg-muted rounded-item grid w-full gap-2 px-3 py-2.5">
+              <p className="text-meta text-muted-foreground">
+                {hasDraft
+                  ? '当前还有未提交的草稿。可以直接提交当前回答，或清空草稿后跳过这题。'
+                  : '这题将记为未作答。'}
               </p>
               <div className="flex flex-wrap gap-2">
-                <Button
-                  type="button"
-                  size="sm"
-                  disabled={busy || hasDraft}
-                  onClick={() => {
-                    onSubmitAnswer();
-                    run(skip);
-                  }}
-                >
-                  {auxPending ? '正在跳过…' : '跳过这题'}
-                </Button>
+                {hasDraft ? (
+                  <>
+                    {draft === 'ready' && (
+                      <Button
+                        type="button"
+                        size="sm"
+                        disabled={busy}
+                        onClick={submitCurrentFromSkip}
+                      >
+                        提交当前回答
+                      </Button>
+                    )}
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="destructive"
+                      disabled={busy || atRisk}
+                      onClick={clearDraftAndSkip}
+                    >
+                      {auxPending ? '正在跳过…' : '清空并跳过'}
+                    </Button>
+                  </>
+                ) : (
+                  <Button
+                    type="button"
+                    size="sm"
+                    disabled={busy}
+                    onClick={() => {
+                      onSubmitAnswer();
+                      run(skip);
+                    }}
+                  >
+                    {auxPending ? '正在跳过…' : '跳过这题'}
+                  </Button>
+                )}
                 <Button
                   type="button"
                   size="sm"
@@ -418,6 +601,7 @@ type EndProps = {
   hasAnswers: boolean;
   draft?: Draft;
   assisted?: boolean;
+  onClearOtherDraft?: () => void;
 };
 
 export function EndControl(props: EndProps) {
@@ -436,6 +620,7 @@ export function EndConfirmation({
   hasAnswers,
   draft = 'none',
   assisted = false,
+  onClearOtherDraft,
   onCancel,
 }: EndProps & { onCancel: () => void }) {
   const [endError, confirmEnd, ending] = useActionState(async () => {
@@ -451,7 +636,7 @@ export function EndConfirmation({
       ? '提交后保留这段练习回答，不生成复盘。'
       : '这段回答还没提交。一起提交，复盘里就能看到它。',
     voice: '这段录音还没提交。请先完成录音和转写。',
-    other: '另一种回答方式里还有草稿。请切回去检查。',
+    other: '另一种回答方式里还有草稿。请切回去检查，或清空另一草稿。',
     none: hasAnswers
       ? assisted
         ? '已提交的练习回答会保留。'
@@ -459,7 +644,7 @@ export function EndConfirmation({
       : '这场面试还没有提交回答。现在结束会记为未作答。',
   };
   return (
-    <div className="grid gap-2">
+    <div className="bg-muted rounded-item grid w-full gap-2 px-3 py-2.5">
       <p role="status" className="text-meta text-muted-foreground">
         {notice[draft]}
       </p>
@@ -472,6 +657,11 @@ export function EndConfirmation({
         {draft === 'ready' && (
           <Button type="submit" form="current-answer" name="finish" value="yes" size="sm">
             提交并结束
+          </Button>
+        )}
+        {draft === 'other' && onClearOtherDraft && (
+          <Button type="button" variant="soft" size="sm" onClick={onClearOtherDraft}>
+            清空另一草稿
           </Button>
         )}
         <Button type="button" variant="secondary" size="sm" onClick={onCancel} disabled={ending}>

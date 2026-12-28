@@ -53,6 +53,7 @@ async function ProjectList() {
                     role={
                       p.roleLabel ?? roles.find((r) => r.id === p.roleId)?.name ?? '正在整理方向'
                     }
+                    roles={roles.map((r) => r.name)}
                     context={context.get(p.id)}
                   />
                 </li>

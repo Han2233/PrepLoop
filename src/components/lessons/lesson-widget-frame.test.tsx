@@ -1,12 +1,16 @@
 import { renderToStaticMarkup } from 'react-dom/server';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { extractWidgetConfig, widgetDocument } from '@/lib/lesson-widget';
 import {
   sampleWidgetCues,
   sampleWidgetDescription,
   sampleWidgetHtml,
 } from '@/lib/lesson-widget-sample';
-import { LessonWidgetFrame, SandboxedFrame } from './lesson-widget-frame';
+import {
+  LessonWidgetFrame,
+  SandboxedFrame,
+  subscribeColorSchemeChange,
+} from './lesson-widget-frame';
 
 const widget = {
   html: sampleWidgetHtml,
@@ -48,4 +52,28 @@ it('sandboxes the frame to scripts only and keeps a loading frame out of reach',
   expect(ready).toContain('height:720px');
   expect(ready).not.toContain('aria-hidden="true"');
   expect(ready).toContain('title="分批"');
+});
+
+it('subscribes to OS prefers-color-scheme changes and cleans up on unmount', () => {
+  const listeners = new Set<() => void>();
+  const addEventListener = vi.fn((event: string, cb: () => void) => {
+    if (event === 'change') listeners.add(cb);
+  });
+  const removeEventListener = vi.fn((event: string, cb: () => void) => {
+    if (event === 'change') listeners.delete(cb);
+  });
+  const matchMedia = vi.fn(() => ({ addEventListener, removeEventListener }));
+  vi.stubGlobal('window', { matchMedia });
+  try {
+    const onChange = vi.fn();
+    const unsubscribe = subscribeColorSchemeChange(onChange);
+    expect(matchMedia).toHaveBeenCalledWith('(prefers-color-scheme: dark)');
+    expect(addEventListener).toHaveBeenCalledWith('change', onChange);
+    for (const cb of listeners) cb();
+    expect(onChange).toHaveBeenCalledTimes(1);
+    unsubscribe();
+    expect(removeEventListener).toHaveBeenCalledWith('change', onChange);
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });

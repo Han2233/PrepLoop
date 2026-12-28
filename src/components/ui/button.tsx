@@ -10,10 +10,9 @@ const buttonVariants = cva(
       variant: {
         primary: 'bg-primary text-primary-foreground shadow-primary hover:bg-primary/90',
         secondary: 'border border-border-strong bg-card text-card-foreground hover:bg-muted',
-        soft: 'bg-primary-soft text-primary-soft-foreground hover:underline underline-offset-4',
+        soft: 'bg-primary-soft text-primary-soft-foreground hover:bg-primary-soft/80',
         ghost: 'text-muted-foreground hover:bg-muted hover:text-foreground',
-        destructive:
-          'bg-destructive text-destructive-foreground hover:underline underline-offset-4',
+        destructive: 'bg-destructive text-destructive-foreground hover:bg-destructive/90',
       },
       size: {
         default: 'h-9 px-4',

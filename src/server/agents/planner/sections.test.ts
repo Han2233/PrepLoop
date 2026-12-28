@@ -118,3 +118,17 @@ it('retries a block that assumes applicant history and accepts a single distinct
   expect(result.attempt).toBe(2);
   expect(result.output.topics).toEqual([draft]);
 });
+
+it('builds a concise offline title without mid-word chops for long goals', async () => {
+  const generate = createModelAdapter(new FakeLLM(), 'fake').generateStructured;
+  const longGoal = '我下周面试后端开发实习，想练一次订单超时和 MySQL 事务隔离级别的问题。';
+  const { output } = await draftOutline(
+    { goal: longGoal, resume: '', jd: '' },
+    ctx,
+    undefined,
+    generate,
+  );
+  expect(output.title.length).toBeLessThanOrEqual(18);
+  expect(output.title).not.toContain('MySQL 事');
+  expect(output.title).toBe('我下周面试后端开发实习面试准备');
+});

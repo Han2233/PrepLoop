@@ -1,7 +1,19 @@
 import { renderToStaticMarkup } from 'react-dom/server';
-import { expect, it } from 'vitest';
-import { answerDraft, EndConfirmation, PauseInterview } from './answer-form';
+import type * as navigation from 'next/navigation';
+import { expect, it, vi } from 'vitest';
+import {
+  answerDraft,
+  AnswerForm,
+  EndConfirmation,
+  isSubmitShortcut,
+  PauseInterview,
+} from './answer-form';
 import { recordingAtRisk } from './voice-answer';
+
+vi.mock('next/navigation', async (original) => ({
+  ...(await original<typeof navigation>()),
+  useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }),
+}));
 
 function confirmEnd(
   draft: 'none' | 'ready' | 'voice' | 'other',
@@ -65,4 +77,40 @@ it('gives precedence to a draft in the other input before permitting submission'
   expect(answerDraft(true, false, true, 'ready')).toBe('ready');
   expect(confirmEnd('other')).not.toContain('提交并结束');
   expect(confirmEnd('other')).not.toContain('确认结束');
+});
+
+it('offers a 1-click clear-other-draft escape in EndConfirmation and supports Cmd/Ctrl+Enter submission', () => {
+  const html = renderToStaticMarkup(
+    <EndConfirmation
+      action={async () => {}}
+      hasAnswers
+      draft="other"
+      onClearOtherDraft={() => {}}
+      onCancel={() => {}}
+    />,
+  );
+  expect(html).toContain('清空另一草稿');
+
+  expect(isSubmitShortcut({ key: 'Enter', metaKey: true, ctrlKey: false })).toBe(true);
+  expect(isSubmitShortcut({ key: 'Enter', metaKey: false, ctrlKey: true })).toBe(true);
+  expect(isSubmitShortcut({ key: 'Enter', metaKey: false, ctrlKey: false })).toBe(false);
+  expect(isSubmitShortcut({ key: 'Enter', metaKey: true, ctrlKey: false, isComposing: true })).toBe(
+    false,
+  );
+
+  const formHtml = renderToStaticMarkup(
+    <AnswerForm
+      action={async () => ''}
+      draftKey="test-draft"
+      target={{ projectId: 'p1', interviewId: 'i1', seq: 1 }}
+      onCapture={() => {}}
+      onSubmitAnswer={() => {}}
+      end={async () => {}}
+      hasAnswers={false}
+      skip={async () => ''}
+    />,
+  );
+  expect(formHtml).toContain('提交回答');
+  expect(formHtml).toContain('⌘/Ctrl + Enter 提交');
+  expect(formHtml).toContain('跳过');
 });

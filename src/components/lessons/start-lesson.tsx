@@ -1,6 +1,7 @@
 'use client';
 
 import { BookOpen } from 'lucide-react';
+import { useRouter } from 'next/navigation';
 import { useActionState } from 'react';
 import { z } from 'zod';
 import { lessonPath, type LessonSource } from '@/lib/lesson';
@@ -20,6 +21,7 @@ export function StartLesson({
   primary?: boolean;
   hasPublic?: boolean;
 }) {
+  const router = useRouter();
   const [error, submit, pending] = useActionState(async (_: string, form: FormData) => {
     const standard = hasPublic && form.get('delivery') === 'public';
     const start = Date.now();
@@ -37,7 +39,7 @@ export function StartLesson({
         return res.status === 404 ? '这条学习建议已不可用。' : '短课暂时无法打开，请重试。';
       const { lessonId } = z.object({ lessonId: z.uuid() }).parse(await res.json());
       beginLessonTiming(lessonId, start, standard ? 'public' : 'open');
-      window.location.assign(lessonPath(projectId, lessonId));
+      router.push(lessonPath(projectId, lessonId), { scroll: false });
       return '';
     } catch {
       return '连接失败，请重试。';
