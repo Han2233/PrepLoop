@@ -7,6 +7,7 @@ const disabledPurposes = [
   'interview.follow_up',
   'interview.closing',
   'tutor.chat',
+  'lesson.speak_back_check',
   'planner.role_scope',
   'planner.outline',
 ] as const satisfies readonly LlmPurpose[];
@@ -21,6 +22,8 @@ const enabledRepresentativePurposes = [
   'lesson.audit',
   'lesson.revise',
   'lesson.widget',
+  'lesson.compose',
+  'lesson.sanity',
   'planner.match',
   'planner.prepare',
   'planner.expand_section',
