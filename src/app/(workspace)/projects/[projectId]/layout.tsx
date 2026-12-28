@@ -42,13 +42,11 @@ export default async function ProjectLayout({
             ? updating
               ? '正在更新准备路线'
               : '准备路线待更新'
-            : project.intakeGoal === null
-              ? project.title
-              : projectHeading(
-                  project.title,
-                  project.roleLabel,
-                  roles.map((role) => role.name),
-                )
+            : projectHeading(
+                project.title,
+                project.roleLabel,
+                roles.map((role) => role.name),
+              )
         }
         remediationLessons={remediation.map((x) => x.id)}
         retakeIds={sessions.filter((s) => s.source === 'retake').map((s) => s.id)}

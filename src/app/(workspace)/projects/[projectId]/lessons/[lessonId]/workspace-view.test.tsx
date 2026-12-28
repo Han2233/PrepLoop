@@ -16,7 +16,7 @@ vi.mock('@/components/lessons/classroom-chat', { spy: true });
 vi.mock('@/components/lessons/lesson-reader', { spy: true });
 vi.mock('next/navigation', async (original) => ({
   ...(await original<typeof navigation>()),
-  useRouter: () => ({ refresh: vi.fn() }),
+  useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }),
 }));
 vi.mock('@/app/(workspace)/account/actions', () => ({ updateLessonPracticePreference: vi.fn() }));
 vi.mock('@/app/(workspace)/interviews/actions', () => ({ beginRetake: vi.fn() }));

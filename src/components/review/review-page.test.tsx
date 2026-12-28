@@ -1,12 +1,18 @@
 import { renderToStaticMarkup as render } from 'react-dom/server';
-import { describe, expect, it } from 'vitest';
+import type * as navigation from 'next/navigation';
+import { describe, expect, it, vi } from 'vitest';
 import type { ReportFinding, ReportQuestion, ReviewActionItem } from '@/lib/review-detail';
 import { alignAnswers, type comparisonSide } from '@/lib/answer-comparison';
 import { AnswerComparison } from './answer-comparison';
 import { FindingCard } from './finding-card';
 import { QuestionNav, questionStatusText } from './question-nav';
 import { ReportOverview } from './report-overview';
-import { ReportReader } from './report-reader';
+import { replaceReportHash, ReportReader } from './report-reader';
+
+vi.mock('next/navigation', async (original) => ({
+  ...(await original<typeof navigation>()),
+  useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }),
+}));
 
 const utterance = '00000000-0000-4000-8000-000000000001';
 function finding(id: string, overrides: Partial<ReportFinding> = {}): ReportFinding {
@@ -429,4 +435,17 @@ it('opens the answered question when a full interview started with a skip', () =
   );
   expect(html).toContain('重试沿用同一个请求号。');
   expect(html).toContain('主问题 1，未作答');
+  expect(html).toContain('lg:grid-cols-');
+  expect(html).not.toContain('580px');
+});
+
+it('replaces the URL fragment with history.replaceState instead of pushing browser history', () => {
+  const replaceState = vi.fn();
+  vi.stubGlobal('window', { history: { replaceState } });
+  try {
+    replaceReportHash('f-123');
+    expect(replaceState).toHaveBeenCalledWith(null, '', '#f-123');
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });

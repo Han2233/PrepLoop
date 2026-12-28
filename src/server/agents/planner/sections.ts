@@ -2,6 +2,7 @@ import { exerciseFormat } from '../../../lib/exercise-format';
 import { inScope, matchPublicCards, incidentalDuty } from '../../domain/interview-depth';
 import { z } from 'zod';
 import { maxDocumentChars } from '../../../lib/project-documents';
+import { trimProjectTitle } from '../../../lib/project-heading';
 import { selectInterviewLibraryAngles } from '../../domain/interview-library';
 import { generateStructured } from '../../ai';
 import type { CallContext } from '../../ai/call-record';
@@ -146,9 +147,16 @@ export function draftOutline(
       .transform((raw) => normalizeOutline({ ...raw, starter: raw.starter }, input)),
     example,
     offlineOutput: () => {
-      const heading = input.jd.split(/[\n。；]/u)[0]?.trim() || input.goal.trim();
-      const roleName = heading.slice(0, 35) || example.roleName;
-      return { ...example, roleName, title: roleName + '面试准备' };
+      const heading = input.jd.split(/[\n，,。！？；]/u)[0]?.trim() || input.goal.trim();
+      const roleName = trimProjectTitle(heading, 14, { ellipsis: false }) || example.roleName;
+      const title = roleName.endsWith('面试准备')
+        ? roleName
+        : roleName.endsWith('面试')
+          ? roleName + '准备'
+          : (roleName + '面试准备').length <= 18
+            ? roleName + '面试准备'
+            : trimProjectTitle(roleName, 18);
+      return { ...example, roleName, title };
     },
     messages: [{ role: 'user', content: JSON.stringify(input) }],
     ctx,

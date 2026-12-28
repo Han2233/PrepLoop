@@ -8,6 +8,7 @@ import {
   type DocumentKind,
   maxDocumentBytes,
 } from '../../lib/project-documents';
+import { trimProjectTitle } from '../../lib/project-heading';
 import { confirmInternetTarget } from '../agents/planner/internet-role';
 import { internetRole, targetSignal } from '../domain/internet-role';
 import { draftIntake, intakeDraftSchema } from '../agents/planner/intake';
@@ -96,7 +97,7 @@ export async function beginIntake(
       const tx = { ...ctx, db };
       const created = await insertProject(tx, {
         id,
-        title: goal.slice(0, 65) || '从资料开始准备',
+        title: trimProjectTitle(goal, 18) || '从资料开始准备',
         roleId: 'open',
         roleConfigVersion: 'pending',
         intakeGoal: goal,

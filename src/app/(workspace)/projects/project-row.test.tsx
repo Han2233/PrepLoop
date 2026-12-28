@@ -71,4 +71,22 @@ describe('ProjectRow', () => {
     expect(planning).toContain('正在规划练习路线');
     expect(planning).not.toContain('下一步');
   });
+
+  it('displays the canonical concise project heading instead of a raw long paragraph', () => {
+    const goal = '我下周面试后端开发实习，想练一次订单超时和 MySQL 事务隔离级别。';
+    const html = render(
+      <ProjectRow
+        project={{
+          id: 'p2',
+          title: goal + '面试准备',
+          roleLabel: null,
+          updatedAt: new Date('2026-11-24T02:00:00Z'),
+        }}
+        role="正在整理方向"
+        roles={['后端开发', 'AI 应用开发']}
+      />,
+    );
+    expect(html).toContain('后端开发面试准备');
+    expect(html).not.toContain('MySQL 事');
+  });
 });

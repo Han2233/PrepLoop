@@ -1,9 +1,14 @@
 import { randomUUID } from 'node:crypto';
 import { renderToStaticMarkup } from 'react-dom/server';
+import type * as navigation from 'next/navigation';
 import { expect, it, vi } from 'vitest';
 import LearningPage from '@/app/(workspace)/learning/page';
 import { pendingActionsByReview } from '../services/action-plans';
 
+vi.mock('next/navigation', async (original) => ({
+  ...(await original<typeof navigation>()),
+  useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }),
+}));
 vi.mock('../services/classroom', () => ({
   learningSpaceLessons: async () => ({ inProgress: [], finished: [], ready: [] }),
   lessonGenerationList: async () => [],

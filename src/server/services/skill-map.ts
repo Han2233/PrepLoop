@@ -5,6 +5,7 @@ import { completedRetakes } from '../db/repositories/retakes';
 import { comparisonPath } from '../../lib/answer-comparison';
 import { lessonPath } from '../../lib/lesson';
 import { documentLabels } from '../../lib/project-documents';
+import { projectHeading } from '../../lib/project-heading';
 import { reviewPath } from '../../lib/review-detail';
 import type { AnswerEvidence, SkillObservationKind } from '../../lib/review-status';
 import {
@@ -27,6 +28,7 @@ import {
 import { dutyProgress } from '../domain/duty-progress';
 import type { ServiceContext } from './context';
 import { readLesson } from './lessons';
+import { projectRoles } from './projects';
 import { reviewDetail } from './review-detail';
 
 type Observation = Awaited<ReturnType<typeof readSkillObservations>>[number];
@@ -298,9 +300,10 @@ export async function skillFollowUp(
 export async function projectSkillMap(ctx: ServiceContext, projectId: string, skillId?: string) {
   const project = await readProject(ctx, projectId);
   if (!project) return null;
-  const [role, inactive] = await Promise.all([
+  const [role, inactive, roles] = await Promise.all([
     roleForProject(project, project.materialTopics),
     inactivePersonalSkills(ctx, project),
+    projectRoles(),
   ]);
   const observations = await readSkillObservations(
     ctx,
@@ -387,7 +390,11 @@ export async function projectSkillMap(ctx: ServiceContext, projectId: string, sk
         .filter((o) => o.kind === 'lesson_completed' && o.sourceType === 'lesson')
         .map((o) => o.sourceId),
     ).size,
-    projectTitle: project.title,
+    projectTitle: projectHeading(
+      project.title,
+      project.roleLabel,
+      roles.map((entry) => entry.name),
+    ),
     roleName: role.name,
     selected,
     route:

@@ -90,7 +90,7 @@ export default async function ProjectHistoryPage({
         className={cn(
           'grid items-start gap-5',
           !!(completed || reviewed || milestones.length) &&
-            '@[580px]:grid-cols-[minmax(0,3fr)_minmax(12rem,2fr)]',
+            '@[768px]:grid-cols-[minmax(0,3fr)_minmax(12rem,2fr)]',
         )}
       >
         <RecentSessions

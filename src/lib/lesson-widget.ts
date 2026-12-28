@@ -335,6 +335,16 @@ const runtime = `(function () {
           if (api && typeof api.setState === 'function') api.setState(m.state || {});
           report('state');
           break;
+        case 'theme':
+          if (m.theme && typeof m.theme === 'object') {
+            Object.keys(m.theme).forEach(function (k) {
+              if (/^[a-z0-9-]+$/.test(k) && typeof m.theme[k] === 'string') {
+                document.documentElement.style.setProperty('--' + k, m.theme[k]);
+              }
+            });
+          }
+          if (typeof m.font === 'string' && document.body) document.body.style.fontFamily = m.font;
+          break;
       }
     } catch (e) {
       post({ type: 'error', message: String((e && e.message) || 'command failed').slice(0, 200) });

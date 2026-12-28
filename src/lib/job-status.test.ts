@@ -10,21 +10,32 @@ const wait = {
   waitedSeconds: 0,
 };
 
-it('says what a queued job waits for', () => {
-  expect(queueWaitText(wait)).toBe('处理位空闲，通常几秒内开始。');
-  expect(queueWaitText({ ...wait, waitedSeconds: 45 })).toBe(
-    '处理位空闲却还没开始，后台服务可能暂时没有运行。可以先离开，稍后回来查看。',
+it('explains queue state in calm user-facing copy without worker slot jargon', () => {
+  const ready = queueWaitText(wait);
+  const stalled = queueWaitText({ ...wait, waitedSeconds: 30 });
+  const busyBackground = queueWaitText({ ...wait, running: 2 });
+  const queuedBackground = queueWaitText({ ...wait, running: 2, ahead: 3 });
+  const queuedInteractive = queueWaitText({ ...wait, lane: 'interactive', running: 1, ahead: 1 });
+  const retrying = queueWaitText({ ...wait, ahead: 4, retryInSeconds: 8 });
+
+  expect(ready).toBe('正在为你准备，通常几秒内开始。');
+  expect(queueWaitText({ ...wait, waitedSeconds: 20 })).toBe('正在为你准备，通常几秒内开始。');
+  expect(stalled).toBe('等待时间稍长，后台处理服务可能暂时没有运行。可以先离开，稍后回来查看。');
+  expect(busyBackground).toBe('当前有 2 个后台任务正在处理，轮到后自动开始。');
+  expect(queuedBackground).toBe('前面还有 3 个后台任务排队（当前 2 个进行中），轮到后自动开始。');
+  expect(queuedInteractive).toBe(
+    '前面还有 1 个面试准备任务排队（当前 1 个进行中），轮到后自动开始。',
   );
-  expect(queueWaitText({ ...wait, running: 2 })).toBe(
-    '2 个正在处理（短课生成、复盘、转写等后台任务共用 2 个处理位），轮到后自动开始。',
-  );
-  expect(queueWaitText({ ...wait, running: 2, ahead: 3 })).toBe(
-    '前面还有 3 个任务排队，2 个正在处理（短课生成、复盘、转写等后台任务共用 2 个处理位），轮到后自动开始。',
-  );
-  expect(queueWaitText({ ...wait, lane: 'interactive', running: 1, ahead: 1 })).toBe(
-    '前面还有 1 个任务排队，1 个正在处理（面试出题共用 2 个处理位），轮到后自动开始。',
-  );
-  expect(queueWaitText({ ...wait, ahead: 4, retryInSeconds: 8 })).toBe(
-    '上一次没有成功，约 8 秒后自动重试。',
-  );
+  expect(retrying).toBe('上一次没有成功，约 8 秒后自动重试。');
+
+  for (const text of [
+    ready,
+    stalled,
+    busyBackground,
+    queuedBackground,
+    queuedInteractive,
+    retrying,
+  ]) {
+    expect(text).not.toContain('处理位');
+  }
 });

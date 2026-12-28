@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { renderToStaticMarkup } from 'react-dom/server';
+import type * as navigation from 'next/navigation';
 import { expect, it, vi } from 'vitest';
 import { PrepChecklistPanel } from '@/app/(workspace)/projects/[projectId]/prep-checklist';
 import SkillLearningPage from '@/app/(workspace)/projects/[projectId]/skills/[skillId]/page';
@@ -7,6 +8,10 @@ import { skillLearningView } from '../services/prep-checklists';
 
 vi.mock('./auth', () => ({ requireOwner: vi.fn() }));
 vi.mock('../services/prep-checklists', () => ({ skillLearningView: vi.fn() }));
+vi.mock('next/navigation', async (original) => ({
+  ...(await original<typeof navigation>()),
+  useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }),
+}));
 
 it('prints the supporting answer on the checklist and connects the learning entry to the same source versions', async () => {
   const projectId = randomUUID(),

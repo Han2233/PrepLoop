@@ -21,12 +21,14 @@ export function VoiceAnswer({
   disabled,
   onRecording,
   onCapture,
+  onClipChange,
 }: {
   target: Target;
   draftKey: string;
   disabled: boolean;
   onRecording: (state: RecordingState) => void;
   onCapture: (active: boolean) => void;
+  onClipChange?: () => void;
 }) {
   const key = draftKey + ':clip';
   const [clipId, setClipId] = useState(() => {
@@ -41,6 +43,7 @@ export function VoiceAnswer({
   const [text, setText] = useState('');
   const [error, setError] = useState('');
   const [elapsed, setElapsed] = useState(0);
+  const [confirmDiscard, setConfirmDiscard] = useState(false);
   const generation = useRef({ version: 0 }),
     capture = useRef<Awaited<ReturnType<typeof startAnswerRecording>> | null>(null);
   const put = useRef<AbortController | null>(null);
@@ -121,6 +124,7 @@ export function VoiceAnswer({
   async function record() {
     const current = ++generation.current.version;
     setError('');
+    setConfirmDiscard(false);
     onCapture(true);
     setPhase('requesting');
     setElapsed(0);
@@ -137,6 +141,7 @@ export function VoiceAnswer({
       setRetry(false);
       try {
         sessionStorage.removeItem(key);
+        onClipChange?.();
       } catch {
         /* Browser storage is optional. */
       }
@@ -184,6 +189,7 @@ export function VoiceAnswer({
     const current = generation.current.version;
     const mic = capture.current;
     capture.current = null;
+    setConfirmDiscard(false);
     setPhase('uploading');
     try {
       const data = await mic.finish();
@@ -194,6 +200,7 @@ export function VoiceAnswer({
       wav.current = data;
       try {
         sessionStorage.setItem(key, id);
+        onClipChange?.();
       } catch {
         /* Browser storage is optional. */
       }
@@ -226,8 +233,7 @@ export function VoiceAnswer({
       }
     }
   }
-  function discard() {
-    if (!window.confirm('放弃这段录音？你仍可以重新录制或改用文字回答。')) return;
+  function confirmDiscardRecording() {
     generation.current.version++;
     capture.current?.cancel();
     capture.current = null;
@@ -237,6 +243,7 @@ export function VoiceAnswer({
     try {
       sessionStorage.removeItem(key);
       if (clipId) sessionStorage.removeItem(key + ':' + clipId);
+      onClipChange?.();
     } catch {
       /* Browser storage is optional. */
     }
@@ -245,8 +252,12 @@ export function VoiceAnswer({
     setText('');
     setError('');
     setRetry(false);
+    setConfirmDiscard(false);
     setPhase('idle');
   }
+  const canDiscard =
+    phase === 'ready' ||
+    recordingAtRisk(phase, Boolean(clipId && retry && !asset && phase === 'error'));
   return (
     <div className="grid gap-3" aria-live="polite">
       {phase === 'idle' && (
@@ -308,6 +319,13 @@ export function VoiceAnswer({
                 /* Browser storage is optional. */
               }
             }}
+            onKeyDown={(e) => {
+              if ((e.metaKey || e.ctrlKey) && e.key === 'Enter' && !e.nativeEvent.isComposing) {
+                if (disabled) return;
+                e.preventDefault();
+                e.currentTarget.form?.requestSubmit();
+              }
+            }}
             className="border-input bg-background text-body w-full resize-y rounded-lg border p-3 leading-relaxed"
             placeholder="未识别到文字，可以补写回答或重新录制。"
           />
@@ -316,31 +334,74 @@ export function VoiceAnswer({
           )}
         </>
       )}
-      <div className="flex flex-wrap gap-2">
-        {['idle', 'ready', 'error'].includes(phase) && (
-          <Button type="button" size="sm" variant="secondary" disabled={disabled} onClick={record}>
-            <Mic aria-hidden />
-            {phase === 'idle' ? '开始录音' : '重新录制'}
-          </Button>
-        )}
-        {phase === 'recording' && (
-          <Button type="button" onClick={finish}>
-            <Square aria-hidden />
-            回答完毕
-          </Button>
-        )}
-        {phase === 'error' && retry && clipId && (
-          <Button type="button" variant="secondary" size="sm" onClick={resume}>
-            <RotateCcw aria-hidden />
-            重试转写
-          </Button>
-        )}
-        {recordingAtRisk(phase, Boolean(clipId && retry && !asset && phase === 'error')) && (
-          <Button type="button" size="sm" variant="ghost" disabled={disabled} onClick={discard}>
-            放弃这段录音
-          </Button>
-        )}
-      </div>
+      {confirmDiscard && canDiscard ? (
+        <div
+          role="status"
+          className="bg-muted rounded-item flex flex-wrap items-center justify-between gap-2 px-3 py-2"
+        >
+          <p className="text-meta text-muted-foreground">
+            放弃这段录音？你仍可以重新录制或改用文字回答。
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <Button
+              type="button"
+              size="sm"
+              variant="destructive"
+              disabled={disabled}
+              onClick={confirmDiscardRecording}
+            >
+              确认放弃
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="secondary"
+              disabled={disabled}
+              onClick={() => setConfirmDiscard(false)}
+            >
+              保留录音
+            </Button>
+          </div>
+        </div>
+      ) : (
+        <div className="flex flex-wrap gap-2">
+          {['idle', 'ready', 'error'].includes(phase) && (
+            <Button
+              type="button"
+              size="sm"
+              variant="secondary"
+              disabled={disabled}
+              onClick={record}
+            >
+              <Mic aria-hidden />
+              {phase === 'idle' ? '开始录音' : '重新录制'}
+            </Button>
+          )}
+          {phase === 'recording' && (
+            <Button type="button" onClick={finish}>
+              <Square aria-hidden />
+              回答完毕
+            </Button>
+          )}
+          {phase === 'error' && retry && clipId && (
+            <Button type="button" variant="secondary" size="sm" onClick={resume}>
+              <RotateCcw aria-hidden />
+              重试转写
+            </Button>
+          )}
+          {canDiscard && (
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              disabled={disabled}
+              onClick={() => setConfirmDiscard(true)}
+            >
+              放弃这段录音
+            </Button>
+          )}
+        </div>
+      )}
     </div>
   );
 }

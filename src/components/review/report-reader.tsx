@@ -23,12 +23,22 @@ import { FindingCard } from './finding-card';
 import { QuestionNav } from './question-nav';
 import { TranscriptView } from './transcript-view';
 
+const hashListeners = new Set<() => void>();
 function subscribe(notify: () => void) {
+  hashListeners.add(notify);
   window.addEventListener('hashchange', notify);
-  return () => window.removeEventListener('hashchange', notify);
+  return () => {
+    hashListeners.delete(notify);
+    window.removeEventListener('hashchange', notify);
+  };
 }
 const hash = () => window.location.hash;
 const initialHash = () => '';
+/** Replaces the URL fragment without pushing a browser history entry, and notifies listeners. */
+export function replaceReportHash(fragment: string) {
+  window.history.replaceState(null, '', '#' + fragment);
+  for (const notify of hashListeners) notify();
+}
 function locateMark() {
   const mark = document.getElementById('review-quote');
   const transcript = mark?.closest('details');
@@ -183,7 +193,7 @@ export function ReportReader({
     if (window.location.hash === '#' + fragment) {
       // A playback transition may have hidden the selected quote until the next render.
       requestAnimationFrame(locateAnchor);
-    } else window.location.hash = fragment;
+    } else replaceReportHash(fragment);
   }
   function openFinding(id: string) {
     revealing.current = true;
@@ -224,7 +234,7 @@ export function ReportReader({
           }}
         />
       )}
-      <div className="grid min-w-0 items-start gap-3 min-[580px]:grid-cols-[minmax(11.5rem,30%)_minmax(0,1fr)] lg:gap-5">
+      <div className="grid min-w-0 items-start gap-3 lg:grid-cols-[minmax(11.5rem,30%)_minmax(0,1fr)] lg:gap-5">
         <aside className="grid min-w-0 gap-4">
           <ReportOverview
             compact

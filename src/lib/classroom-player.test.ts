@@ -5,6 +5,7 @@ import {
   initialPlayer,
   isPlaybackShortcutTarget,
   playerReducer,
+  shouldHandleSpaceShortcut,
   stopBefore,
   type PlayerEvent,
   type StageStep,
@@ -106,5 +107,14 @@ describe('isPlaybackShortcutTarget', () => {
     expect(isPlaybackShortcutTarget(inside(false))).toBe(true);
     expect(isPlaybackShortcutTarget(inside(true))).toBe(false);
     expect(isPlaybackShortcutTarget(null)).toBe(true);
+  });
+
+  it('guards Space playback shortcut to active listening mode so reading scroll is never hijacked', () => {
+    expect(shouldHandleSpaceShortcut(false, 'idle')).toBe(false);
+    expect(shouldHandleSpaceShortcut(false, 'paused')).toBe(false);
+    expect(shouldHandleSpaceShortcut(false, 'asking')).toBe(false);
+    expect(shouldHandleSpaceShortcut(true, 'idle')).toBe(true);
+    expect(shouldHandleSpaceShortcut(true, 'paused')).toBe(true);
+    expect(shouldHandleSpaceShortcut(false, 'playing')).toBe(true);
   });
 });

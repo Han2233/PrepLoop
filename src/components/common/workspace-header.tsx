@@ -8,9 +8,9 @@ import { cn } from '@/lib/utils';
 import { Brand } from './brand';
 
 const destinations = [
-  { href: '/projects', label: '项目', icon: Folders },
-  { href: '/learning', label: '学习空间', icon: BookOpen },
-  { href: '/interviews', label: '面试记录', icon: History },
+  { href: '/projects', label: '项目', shortLabel: '项目', icon: Folders },
+  { href: '/account/materials', label: '题库与面经', shortLabel: '题库', icon: BookOpen },
+  { href: '/interviews', label: '全部记录', shortLabel: '记录', icon: History },
 ] as const;
 
 export function WorkspaceHeader({ keyNotice }: { keyNotice?: 'demo' | 'missing' }) {
@@ -18,26 +18,22 @@ export function WorkspaceHeader({ keyNotice }: { keyNotice?: 'demo' | 'missing' 
   const section = destinations.find(
     (item) => path === item.href || path.startsWith(item.href + '/'),
   );
-  const account = path === '/account';
+  const account = !section && (path === '/account' || path.startsWith('/account/'));
+  const learning = path === '/learning' || path.startsWith('/learning/');
   const [, , projectId, resource, kind] = path.split('/');
   const projectPage = section?.href === '/projects' && !!projectId && projectId !== 'new';
-  const studio =
-    projectPage &&
-    (!resource ||
-      [
-        'lessons',
-        'interviews',
-        'reviews',
-        'compare',
-        'history',
-        'materials',
-        'recordings',
-      ].includes(resource));
+  const studio = projectPage;
   const documentKind = documentKindSchema.safeParse(kind);
   const crumbs = [
     { label: '工作区', href: '/projects' },
-    { label: section?.label ?? '我的账户', href: section?.href ?? '/account' },
+    {
+      label: section?.label ?? (learning ? '学习空间' : '我的账户'),
+      href: section?.href ?? (learning ? '/learning' : '/account'),
+    },
   ];
+  if (section?.href === '/account/materials' && path.split('/')[3]) {
+    crumbs.push({ label: '资料详情', href: path });
+  }
   if (section?.href === '/projects' && projectId) {
     crumbs.push({
       label: projectId === 'new' ? '新建项目' : '项目主页',
@@ -58,38 +54,38 @@ export function WorkspaceHeader({ keyNotice }: { keyNotice?: 'demo' | 'missing' 
   }
   return (
     <header className="border-border bg-card border-b">
-      <div
-        className={cn(
-          'mx-auto flex max-w-[1240px] flex-wrap items-center justify-between gap-x-4 gap-y-2 px-6 py-3',
-          studio &&
-            'max-[360px]:[&>a]:text-meta max-sm:gap-x-1 max-sm:px-3 max-sm:py-2 max-[360px]:[&>a]:gap-1',
-        )}
-      >
+      <div className="mx-auto flex max-w-[1240px] flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-3 sm:px-6">
         <Brand />
         <nav
           aria-label="主导航"
-          className={cn(
-            'order-3 flex w-full flex-wrap gap-1 sm:order-none sm:w-auto',
-            studio && 'max-sm:order-none max-sm:w-auto',
-          )}
+          className="order-3 flex w-full flex-wrap items-center gap-1 sm:order-none sm:w-auto"
         >
-          {destinations.map(({ href, label, icon: Icon }) => (
+          {destinations.map(({ href, label, shortLabel, icon: Icon }) => (
             <Link
               key={href}
               href={href}
               aria-current={section?.href === href ? 'page' : undefined}
               className={cn(
-                'text-meta text-muted-foreground hover:bg-muted inline-flex min-h-9 items-center gap-1.5 rounded-full px-3 font-medium',
+                'text-caption sm:text-meta text-muted-foreground hover:bg-muted inline-flex min-h-9 items-center gap-1.5 rounded-full px-2.5 font-medium sm:px-3',
                 section?.href === href && 'bg-muted text-foreground',
-                studio && 'max-sm:px-1.5',
               )}
             >
-              <Icon aria-hidden className="size-4" />
-              <span className={studio ? 'max-[570px]:sr-only' : undefined}>{label}</span>
+              <Icon aria-hidden className="size-4 shrink-0" />
+              {shortLabel === label ? (
+                <span>{label}</span>
+              ) : (
+                <>
+                  <span className="hidden min-[380px]:inline">{label}</span>
+                  <span aria-hidden className="min-[380px]:hidden">
+                    {shortLabel}
+                  </span>
+                  <span className="sr-only min-[380px]:hidden">{label}</span>
+                </>
+              )}
             </Link>
           ))}
         </nav>
-        <div className="flex items-center gap-1 max-[360px]:gap-0">
+        <div className="flex items-center gap-1">
           {keyNotice && !account && (
             <Link
               href="/account#deepseek-key"
@@ -98,7 +94,7 @@ export function WorkspaceHeader({ keyNotice }: { keyNotice?: 'demo' | 'missing' 
                   ? '离线演示，设置个人 DeepSeek Key'
                   : '使用 AI 前需设置个人 DeepSeek Key'
               }
-              className="text-caption text-primary-soft-foreground bg-primary-soft inline-flex min-h-7 items-center rounded-full px-2 font-medium hover:underline max-[360px]:px-1"
+              className="text-caption text-primary-soft-foreground bg-primary-soft hover:bg-primary-soft/80 inline-flex min-h-7 items-center rounded-full px-2.5 font-medium transition-colors"
             >
               {keyNotice === 'demo' ? '离线演示' : '设置 Key'}
             </Link>
@@ -107,19 +103,22 @@ export function WorkspaceHeader({ keyNotice }: { keyNotice?: 'demo' | 'missing' 
             href="/account"
             aria-current={account ? 'page' : undefined}
             className={cn(
-              'text-meta hover:bg-muted inline-flex min-h-9 items-center gap-2 rounded-full px-3',
-              account && 'bg-muted',
-              studio && 'max-sm:px-1.5',
+              'text-caption sm:text-meta text-muted-foreground hover:bg-muted inline-flex min-h-9 items-center gap-1.5 rounded-full px-2.5 font-medium sm:px-3',
+              account && 'bg-muted text-foreground',
             )}
           >
-            <UserRound aria-hidden className="size-4" />
-            <span className={studio ? 'max-[570px]:sr-only' : undefined}>我的账户</span>
+            <UserRound aria-hidden className="size-4 shrink-0" />
+            <span className="hidden sm:inline">我的账户</span>
+            <span aria-hidden className="sm:hidden">
+              账户
+            </span>
+            <span className="sr-only sm:hidden">我的账户</span>
           </Link>
         </div>
       </div>
       {!studio && (
         <nav aria-label="面包屑" className="border-border-subtle border-t">
-          <ol className="text-caption mx-auto flex max-w-[1240px] flex-wrap items-center gap-2 px-6 py-1.5">
+          <ol className="text-caption mx-auto flex max-w-[1240px] flex-wrap items-center gap-2 px-4 py-1.5 sm:px-6">
             {crumbs.map((crumb, index) => (
               <li key={crumb.label} className="flex items-center gap-2">
                 {index > 0 && (

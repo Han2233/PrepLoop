@@ -25,6 +25,16 @@ function themeAt(element: HTMLElement) {
   return { theme, font: style.fontFamily };
 }
 
+/** Subscribes to OS light/dark color-scheme changes so legacy iframe widgets live-sync themes. */
+export function subscribeColorSchemeChange(onChange: () => void) {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
+    return () => {};
+  }
+  const media = window.matchMedia('(prefers-color-scheme: dark)');
+  media.addEventListener('change', onChange);
+  return () => media.removeEventListener('change', onChange);
+}
+
 /**
  * Runs a model-generated widget in a sandboxed frame (ADR-0026): scripts only, no same-origin
  * access, and a policy without network. Messages are accepted only from this frame and checked.
@@ -51,10 +61,24 @@ export function LessonWidgetFrame({
   const applied = useRef<number | null>(null);
 
   // The document is built in the browser, where the current theme values are known.
+  // Also listen for OS color-scheme changes so sandboxed widgets live-sync theme tokens.
   useEffect(() => {
     if (!host.current) return;
     const { theme, font } = themeAt(host.current);
     setSrcDoc(widgetDocument(widget.html, theme, font));
+    return subscribeColorSchemeChange(() => {
+      if (!host.current) return;
+      const next = themeAt(host.current);
+      const target = frame.current?.contentWindow;
+      if (target) {
+        target.postMessage(
+          { channel: 'preploop-stage', type: 'theme', theme: next.theme, font: next.font },
+          '*',
+        );
+      } else {
+        setSrcDoc(widgetDocument(widget.html, next.theme, next.font));
+      }
+    });
   }, [widget.html]);
 
   useEffect(() => {

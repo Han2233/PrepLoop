@@ -181,7 +181,7 @@ export function ReviewLibrary({
       <div
         className={cn(
           'grid items-start gap-4',
-          hasSidebar && '@[580px]:grid-cols-[minmax(0,3fr)_minmax(12rem,2fr)]',
+          hasSidebar && '@[768px]:grid-cols-[minmax(0,3fr)_minmax(12rem,2fr)]',
         )}
       >
         <div className="grid min-w-0 gap-4">
