@@ -1,0 +1,169 @@
+{
+  "skillId": "core.ai.agent-context-budget",
+  "title": "Agent 上下文压缩与工具预算权衡",
+  "objectives": [
+    "量化多轮工具调用下上下文膨胀对首字延迟、单次成本和指令遵循率的影响",
+    "掌握“工具输出裁剪 + 历史摘要压缩 + 最大步数熔断”的三层预算治理",
+    "能在面试中讲清无上限循环的风险以及降级收口策略"
+  ],
+  "target": {
+    "exercise": "一个支持多工具调用的研发 Agent 经常出现单次任务费用飙升、响应超 40 秒甚至陷入死循环，如何设计上下文与预算控制？",
+    "criteria": [
+      "算清每轮把完整工具结果拼回上下文导致的二次方 Token 增长",
+      "区分近期原文保留、旧轮次摘要压缩与大结果落盘按需读取",
+      "明确硬性步数上限、总 Token 预算与熔断后的兜底输出"
+    ]
+  },
+  "steps": [
+    {
+      "id": "step-1",
+      "title": "预算沙盘：拖动步数与上下文策略，观察成本与失忆拐点",
+      "body": "多步 Agent 最容易踩的坑是**上下文平方级膨胀**：第 1 步返回的 4KB JSON 工具结果，会在第 2、3、4……N 步被反复作为输入重新计费；同时窗口塞满噪声后，模型对系统指令和关键约束的注意力反而下降（Lost in the Middle）。\n\n请拖动下方滑块调整**最大工具步数、单次工具返回截断上限和历史保留轮数**，观察总输入 Token、单次成本和有效记忆留存率如何触发告警。",
+      "narration": "Agent 每多跑一步，前面所有工具输出都要重新喂给模型一遍。拖动三个参数看看，为什么只限步数或者只做摘要都不够，必须组合控预算。",
+      "sourcePassageIds": [],
+      "diagram": {
+        "kind": "budget_sim",
+        "title": "Agent 上下文与工具调用预算沙盘",
+        "controls": [
+          {
+            "id": "maxSteps",
+            "label": "最大工具步数",
+            "unit": "步",
+            "min": 2,
+            "max": 12,
+            "step": 1,
+            "defaultValue": 6
+          },
+          {
+            "id": "toolOutputKb",
+            "label": "单次工具输出上限",
+            "unit": "K tok",
+            "min": 1,
+            "max": 8,
+            "step": 1,
+            "defaultValue": 3
+          },
+          {
+            "id": "keepRawTurns",
+            "label": "保留原文轮数",
+            "unit": "轮",
+            "min": 1,
+            "max": 6,
+            "step": 1,
+            "defaultValue": 2
+          }
+        ],
+        "metrics": [
+          {
+            "id": "totalInputK",
+            "label": "累计输入 Token",
+            "unit": "K",
+            "formula": {
+              "op": "clamp",
+              "base": 4,
+              "terms": [
+                { "controlId": "maxSteps", "weight": 3.5 },
+                { "controlId": "toolOutputKb", "weight": 4.2 },
+                { "controlId": "keepRawTurns", "weight": 2.4 }
+              ],
+              "min": 5,
+              "max": 120
+            },
+            "threshold": { "warnAbove": 45 }
+          },
+          {
+            "id": "p90LatencySec",
+            "label": "预估任务总耗时",
+            "unit": "s",
+            "formula": {
+              "op": "clamp",
+              "base": 3,
+              "terms": [
+                { "controlId": "maxSteps", "weight": 3.8 },
+                { "controlId": "toolOutputKb", "weight": 1.6 },
+                { "controlId": "keepRawTurns", "weight": 0.9 }
+              ],
+              "min": 4,
+              "max": 90
+            },
+            "threshold": { "warnAbove": 35 }
+          },
+          {
+            "id": "taskCostCents",
+            "label": "单任务成本",
+            "unit": "美分",
+            "formula": {
+              "op": "clamp",
+              "base": 0.4,
+              "terms": [
+                { "controlId": "maxSteps", "weight": 0.45 },
+                { "controlId": "toolOutputKb", "weight": 0.55 },
+                { "controlId": "keepRawTurns", "weight": 0.3 }
+              ],
+              "min": 0.5,
+              "max": 15
+            },
+            "threshold": { "warnAbove": 4.5 }
+          },
+          {
+            "id": "keyFactRetention",
+            "label": "关键事实留存率",
+            "unit": "%",
+            "formula": {
+              "op": "clamp",
+              "base": 68,
+              "terms": [
+                { "controlId": "keepRawTurns", "weight": 6 },
+                { "controlId": "toolOutputKb", "weight": 2.5 },
+                { "controlId": "maxSteps", "weight": -1.5 }
+              ],
+              "min": 40,
+              "max": 98
+            },
+            "threshold": { "warnBelow": 78 }
+          }
+        ],
+        "takeaway": "把单次工具返回控制在 2~3K tokens、仅保留最近 2 轮原文并对旧轮次做结构化摘要，同时将最大步数封顶在 5~6 步，可在保证关键事实留存的同时压住耗时与费用。",
+        "caption": "调节步数、工具输出截断与原文保留轮数，观察累计 Token、总耗时、成本与关键事实留存率的权衡。"
+      }
+    },
+    {
+      "id": "step-2",
+      "title": "生产级三道护栏：把“失控循环”关进代码笼子",
+      "body": "在工程落地中，**预算控制绝对不能只写在 Prompt 里让模型自觉遵守**，必须由编排代码强制执行三道护栏：\n\n1. **工具返回瘦身（Tool Output Shaping）**：不要把整页 HTML 或 500 行数据库 JSON 直接塞回消息流。在工具层做字段白名单投影和条数截断，超长原文写入临时存储并返回摘要 + 句柄，模型需要细节时再按行号读取。\n2. **分层记忆与前缀缓存友好（Sliding Window + Summary）**：固定系统提示词和工具定义放在最前面保持前缀稳定（吃满 Prefix Cache），中间放结构化状态摘要，尾部只保留最近 2~3 轮完整对话。\n3. **硬性熔断与优雅收口（Hard Cap & Finalize）**：程序维护 `maxSteps`、`maxTokens` 和重复调用检测（同一工具+相同参数连调 2 次即拦截）；触发预算上限时禁止继续调工具，改为强制发起一次“基于已有证据总结当前进展与缺口”的收口调用。",
+      "narration": "记住一条铁律：停止条件、步数上限和重复调用拦截必须写在代码里，绝不能指望模型自己喊停。预算用完时强制切入收口模式，给用户可用结论而不是直接报错。",
+      "sourcePassageIds": []
+    }
+  ],
+  "practice": [],
+  "sourcePassageIds": [],
+  "v2": {
+    "version": 2,
+    "format": "interactive",
+    "pitch60s": "控制 Agent 上下文膨胀和工具失控，核心是用代码做三层预算治理，而不是靠 Prompt 叮嘱。第一层在工具输出侧瘦身：对检索、SQL、日志类工具做字段投影和长度截断，超长原文落盘只返回句柄和摘要，避免单次大 JSON 在后续每轮被重复计费。第二层在上下文编排侧做分层压缩：前缀固定 System Prompt 和工具 Schema 吃满前缀缓存，中间维护结构化事实表，尾部只保留最近 2 轮完整工具交互。第三层在循环控制侧设硬熔断：代码层强制限制最大步数、总 Token 预算和总超时，并拦截相同参数的重复调用；一旦触顶就禁用工具，强制做一次最终总结收口，既控住成本和 P90 延迟，又保证用户拿到部分有效结果。",
+    "interviewTraps": [
+      {
+        "trapQuestion": "为什么每次压缩历史消息时，直接把旧消息替换成新摘要有时反而会让费用更高或首字更慢？",
+        "weakAnswer": "因为生成摘要本身也需要额外调一次模型。",
+        "strongAnswer": "除了摘要调用本身的开销，更隐蔽的是破坏了 Prompt Prefix Cache：每轮都改写历史前缀会导致缓存全量失效，所有 Token 重新 Prefill。工程上应按块（例如每满 4 轮或超阈值时）触发一次压缩，平时保持前缀只追加不修改。",
+        "why": "能主动关联到 Prefix Cache 命中率，是 2026 年 AI 应用工程面试里非常亮眼的实战信号。"
+      },
+      {
+        "trapQuestion": "如果 Agent 连续两次用完全一样的参数调用同一个工具，你怎么处理？",
+        "weakAnswer": "在 Prompt 里告诉它不要重复调用同一个工具。",
+        "strongAnswer": "在编排层对 (toolName, normalizedArgs) 做哈希去重缓存：同一轮任务内再次命中时，直接拦截执行并向模型注入明确的系统提示“该查询已执行且结果无变化，请基于已有结果推进或直接回答”，同时计入循环告警计数。",
+        "why": "考察是否具备“程序控制流程而非模型自律”的工程意识。"
+      }
+    ],
+    "speakBackDrill": {
+      "prompt": "面试官问：“你的 Agent 在处理复杂工单时经常跑 10 步以上，单次花费翻倍还经常超时，你会怎么改造上下文和工具预算机制？”请 60 秒内口述。",
+      "keySignals": [
+        "指出多轮累积导致工具输出重复计费与注意力稀释",
+        "在工具层做输出截断/字段过滤或落盘句柄",
+        "分层保留最近原文并对旧轮次按阈值块级压缩以保护 Prefix Cache",
+        "代码层硬限制步数/Token/重复调用，并在触顶时执行强制收口"
+      ],
+      "sampleStrongAnswer": "我会从工具瘦身、上下文压缩和硬熔断三块改造。首先在工具层限制单次返回大小，只吐出核心字段，超长日志落盘给摘要和偏移量，按需再读，先砍掉源头噪声。其次在上下文上保持前缀稳定吃满 Prefix Cache，只保留最近 2 轮完整交互，超过阈值时再把更早轮次块级压缩成结构化进展，避免每轮改写前缀打穿缓存。最后在编排代码里加上硬性最大步数、总 Token 预算和同参数重复调用拦截；一旦达到上限就撤掉工具列表，强制模型用已有证据输出最终答复和待补信息，确保延迟和成本都有明确上界。"
+    }
+  }
+}

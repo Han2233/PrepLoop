@@ -1,0 +1,221 @@
+{
+  "skillId": "core.ai.rag-pipeline-probe",
+  "title": "RAG 混合召回与重排排障",
+  "objectives": [
+    "区分切分、双路召回、元数据过滤与重排阶段各自的典型故障信号",
+    "用“先定位故障环节、再做针对性治理”的框架回答 RAG 效果排障题",
+    "给出离线召回率与线上端到端指标的分层评估口径"
+  ],
+  "target": {
+    "exercise": "线上 RAG 知识库出现“文档里明明有答案，但模型经常答非所问或拒答”，如何分层排障？",
+    "criteria": [
+      "按切分、召回、过滤、重排、生成逐层给出可观测信号",
+      "解释 BM25 关键词召回与向量召回互补以及 RRF/Rerank 的作用",
+      "避免把所有错答都归因于换模型或改提示词"
+    ]
+  },
+  "steps": [
+    {
+      "id": "step-1",
+      "title": "交互探针：定位 RAG 链路中的真实失真环节",
+      "body": "面试官问“RAG 效果不好怎么优化”时，最忌讳直接堆砌“换 Embedding、加 Rerank、调 Prompt”。真正高分的回答是把链路拆成**文档切分 → 双路召回（向量 + BM25）→ 权限/元数据过滤 → 精排截断 → 生成**，在每一跳检查输入与输出的变化。\n\n请在下方探针中切换不同线上故障场景，逐跳查看各阶段输入输出，找出真正导致答非所问的罪魁祸首。",
+      "narration": "遇到 RAG 答错，先别急着改提示词。像排查分布式链路一样，沿着切分、召回、过滤、重排四跳逐层抓包，就能一眼看出是没召回、被错杀还是被截断。",
+      "sourcePassageIds": [],
+      "diagram": {
+        "kind": "pipeline_probe",
+        "title": "RAG 混合召回与重排排障探针",
+        "stages": [
+          {
+            "id": "chunker",
+            "label": "文档切分",
+            "role": "将原文按结构与语义切为可检索片段并附带标题上下文"
+          },
+          {
+            "id": "hybrid_recall",
+            "label": "双路召回",
+            "role": "并行执行向量检索与 BM25 关键词检索并做 RRF 融合"
+          },
+          {
+            "id": "meta_filter",
+            "label": "元数据过滤",
+            "role": "按租户权限、生效版本与时间范围过滤候选片段"
+          },
+          {
+            "id": "reranker",
+            "label": "交叉精排",
+            "role": "使用 Cross-Encoder 对候选重打分并截断 Top-K"
+          },
+          {
+            "id": "generator",
+            "label": "生成回答",
+            "role": "基于最终上下文片段按引用约束生成答复"
+          }
+        ],
+        "scenarios": [
+          {
+            "id": "error_code_miss",
+            "label": "场景 1：精确报错码查询未命中",
+            "symptom": "用户查询“报错码 ERR_4092 怎么处理”，知识库有对应排障文档，但模型直接拒答。",
+            "culpritStageId": "hybrid_recall",
+            "diagnosis": "仅开 Dense 向量检索对离散报错码不敏感，未启用 BM25 词法路导致精确符号在召回层即丢失。",
+            "hops": [
+              {
+                "stageId": "chunker",
+                "status": "ok",
+                "input": "排障手册 4.2 节（含 ERR_4092 完整段落）",
+                "output": "Chunk#108 完整保留报错码与处理步骤（320 tokens）"
+              },
+              {
+                "stageId": "hybrid_recall",
+                "status": "dropped",
+                "input": "Query: ERR_4092 怎么处理（仅启用向量路）",
+                "output": "Top-20 均为泛化“常见报错处理”，Chunk#108 未进入候选集"
+              },
+              {
+                "stageId": "meta_filter",
+                "status": "ok",
+                "input": "20 条泛化报错片段",
+                "output": "20 条权限校验全部通过"
+              },
+              {
+                "stageId": "reranker",
+                "status": "ok",
+                "input": "20 条泛化报错片段",
+                "output": "Top-5 相关性得分均低于 0.35"
+              },
+              {
+                "stageId": "generator",
+                "status": "ok",
+                "input": "5 条低相关片段",
+                "output": "触发低置信拒答：未找到 ERR_4092 说明"
+              }
+            ]
+          },
+          {
+            "id": "table_split_loss",
+            "label": "场景 2：资费表格回答张冠李戴",
+            "symptom": "用户问“企业版 QPS 上限是多少”，模型把专业版的 50 QPS 当成企业版返回。",
+            "culpritStageId": "chunker",
+            "diagnosis": "按固定 500 字符硬切分把表头与行数据撕裂，导致召回片段失去“专业版/企业版”列归属。",
+            "hops": [
+              {
+                "stageId": "chunker",
+                "status": "mutated",
+                "input": "Markdown 资费对比表（含基础/专业/企业三列）",
+                "output": "Chunk#42 仅剩“QPS 上限 | 50 | 500”，丢失表头与版本名称"
+              },
+              {
+                "stageId": "hybrid_recall",
+                "status": "ok",
+                "input": "Query: 企业版 QPS 上限",
+                "output": "命中 Chunk#42 与目录页 Chunk#03"
+              },
+              {
+                "stageId": "meta_filter",
+                "status": "ok",
+                "input": "候选片段 12 条",
+                "output": "保留 2026 最新版本 12 条"
+              },
+              {
+                "stageId": "reranker",
+                "status": "ok",
+                "input": "12 条候选片段",
+                "output": "Chunk#42 排第 1（得分 0.86）"
+              },
+              {
+                "stageId": "generator",
+                "status": "ok",
+                "input": "缺失表头的 Chunk#42",
+                "output": "模型猜测第一个数字 50 为企业版上限，造成幻觉"
+              }
+            ]
+          },
+          {
+            "id": "post_filter_starvation",
+            "label": "场景 3：权限后置过滤导致候选清空",
+            "symptom": "内部研发搜“发版审批流”，公开库有很多通用文档，但研发专属流程总是查不到。",
+            "culpritStageId": "meta_filter",
+            "diagnosis": "先做向量 Top-10 再做部门权限过滤（Post-filtering），Top-10 全被公开文档占满后被过滤清空，应改为带索引的前置过滤（Pre-filtering）。",
+            "hops": [
+              {
+                "stageId": "chunker",
+                "status": "ok",
+                "input": "研发内部发版 SOP（dept=rd）",
+                "output": "Chunk#89 完整保留审批流步骤与 dept=rd 标签"
+              },
+              {
+                "stageId": "hybrid_recall",
+                "status": "ok",
+                "input": "全库检索 Top-10（未带 dept 过滤）",
+                "output": "返回 10 条高热公开文档，Chunk#89 排在第 18 位未入选"
+              },
+              {
+                "stageId": "meta_filter",
+                "status": "dropped",
+                "input": "10 条公开文档 + 用户限定仅看 dept=rd",
+                "output": "过滤后仅剩 0 条有效片段"
+              },
+              {
+                "stageId": "reranker",
+                "status": "ok",
+                "input": "0 条片段",
+                "output": "空列表直接透传"
+              },
+              {
+                "stageId": "generator",
+                "status": "ok",
+                "input": "空上下文",
+                "output": "回复“暂无权限查看或未收录该流程”"
+              }
+            ]
+          }
+        ],
+        "caption": "点击不同故障场景，观察每一跳的输入输出变化，找出真正发生信息丢失或错杀的环节。"
+      }
+    },
+    {
+      "id": "step-2",
+      "title": "分层指标与治理打法：把“感觉不准”变成可量化改进",
+      "body": "在面试中展示工程化能力，核心是把 RAG 拆成**检索侧**和**生成侧**两套独立指标：\n\n1. **检索侧（离线黄金集）**：看 `Recall@K`（标准答案片段是否进了候选集）与 `MRR / NDCG@K`（正确片段是否排进前 3）。如果 `Recall@20` 低，优先查切分、Query 改写和 BM25+向量混合召回；如果 `Recall@20` 高但 `MRR@5` 低，问题在精排 Rerank 或去重策略。\n2. **生成侧（Faithfulness & Citation）**：确认正确片段已送入上下文后，再评估忠实度（是否编造原文没有的结论）与引用命中率，并设置低置信拒答阈值。\n3. **线上护栏**：所有 RAG 请求必须把召回片段 ID、分数、过滤前后数量写入 Trace，出现 Bad Case 时 1 分钟内即可判定是检索失误还是生成失误。",
+      "narration": "先用 Recall@20 看找没找到，再用 MRR@5 看排没排前，最后用忠实度看模型说没说谎。三段指标一拆开，你的排障思路立刻显得非常资深。",
+      "sourcePassageIds": []
+    }
+  ],
+  "practice": [],
+  "sourcePassageIds": [],
+  "v2": {
+    "version": 2,
+    "format": "interactive",
+    "pitch60s": "排查 RAG 答非所问，我不会一上来就调 Prompt 或换大模型，而是按“检索链路 vs 生成链路”两段隔离。第一步先查线上 Trace：看标准答案所在的 Chunk 有没有进入 Top-20 候选。如果没进来，重点查三件事——切分有没有把表格和标题撕裂、离散报错码或专有名词有没有补 BM25 混合召回、权限过滤是不是错用成了后置过滤导致候选被清空。第二步如果进了 Top-20 却没进 Top-5，就用 Cross-Encoder 重排配合 RRF 融合，并用 MRR@5 验效。第三步确认正确上下文已经喂给模型后，才去优化生成侧的引用约束和低置信拒答。这样每次改动都能在离线黄金集上量化收益，而不是盲调。",
+    "interviewTraps": [
+      {
+        "trapQuestion": "既然向量模型已经能理解语义了，为什么生产环境还要折腾 BM25 混合召回？",
+        "weakAnswer": "因为混合召回效果更好，大家一般都会加一个 BM25 保险一点。",
+        "strongAnswer": "Dense 向量擅长同义改写，但对报错码、型号、专有 ID 和生僻人名这类精确词面匹配很弱；BM25 恰好补齐词面精确命中，两者通过 RRF 融合后既不丢语义也不丢精确符号，且无需手工校准不同量纲的打分。",
+        "why": "面试官想看你是否理解双路召回的互补机理，以及为什么用 RRF 而不是直接把余弦相似度和 BM25 分数相加。"
+      },
+      {
+        "trapQuestion": "加上 Rerank 后整体延迟涨了 400ms，产品说体验太慢，你怎么权衡？",
+        "weakAnswer": "那就把 Rerank 去掉，或者换个更小的 LLM 省时间。",
+        "strongAnswer": "先按候选数做预算控制：Rerank 耗时与候选条数线性相关，将送入精排的候选从 Top-50 压到 Top-15~20 并做长度截断；同时对高置信精确命中（如 FAQ 精确匹配）走快速短路跳过精排，并用轻量级 Reranker + 批处理把精排压在 80~120ms 内。",
+        "why": "考察你在质量与延迟之间做工程拆解的能力，而不是二选一地直接砍掉关键模块。"
+      },
+      {
+        "trapQuestion": "如果文档里权限按部门隔离，为什么不能先向量搜 Top-20 再按部门过滤？",
+        "weakAnswer": "可能会有安全问题，把别人的文档泄露出来。",
+        "strongAnswer": "除了安全审计风险，更常见的是“过滤饥饿”：当目标部门文档只占全库 5% 时，全库 Top-20 里可能全被高频公开文档占满，后置过滤后直接变空。应在向量库侧做带标量索引的前置过滤（Pre-filtering），或先放大初召回倍率并配合租户分区。",
+        "why": "把权限过滤只答成安全问题太浅，点出 Post-filtering 的召回空洞才体现真实线上经验。"
+      }
+    ],
+    "speakBackDrill": {
+      "prompt": "面试官追问：“你们知识库上线后，用户反馈经常找不到最新的内部接口文档，你会按什么顺序排查并给出修复方案？”请用 45~60 秒口述。",
+      "keySignals": [
+        "先查 Trace 区分是召回缺失、权限过滤丢弃还是生成幻觉",
+        "检查文档入库切分与版本号/生效时间元数据是否同步更新",
+        "提及 BM25 + 向量混合召回应对接口名/错误码等精确词",
+        "区分 Recall@K（检索侧）与忠实度（生成侧）的分层验证指标"
+      ],
+      "sampleStrongAnswer": "我会先抽 20 条 Bad Case 拉全链路 Trace，判断标准答案到底在哪一跳丢的。第一先查入库与元数据：确认最新接口文档是否完成切分入库、旧版本是否下线，避免新旧文档冲突或权限后置过滤把内部文档饿死。第二查召回层：接口名和字段名属于强精确词，如果只靠向量检索容易漏召回，我会补上 BM25 与向量双路召回并用 RRF 融合。第三查精排与生成：如果进了 Top-20 没进 Top-5，就调精排截断和文档时间加权；确认送进上下文后仍有错答再改生成约束。最后把这批 Case 沉淀进离线回归集，分别盯 Recall@20 和答案忠实度上线验证。"
+    }
+  }
+}
