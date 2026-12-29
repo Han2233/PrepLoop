@@ -1,4 +1,10 @@
-import type { QuestionCoachInsight } from '../../../lib/review-coach';
+import {
+  alignVerdictWithScore,
+  buildRubricScore,
+  type QuestionCoachInsight,
+  type RubricScore,
+} from '../../../lib/review-coach';
+import { classifyRoleArchetype } from '../../../lib/role-archetype';
 import type { generateStructured } from '../../ai';
 import type { CallContext } from '../../ai/call-record';
 import { generationParams } from '../../ai/config';
@@ -6,7 +12,11 @@ import type { KnowledgeCard } from '../../content/knowledge-card';
 import type { RoleConfig } from '../../content/role-config';
 import type { PublicCard } from '../../domain/public-card';
 import { reviewAction } from '../../domain/review-action';
-import { reviewProductAnswer, type ProductFindingProposal } from '../../agents/reviewer/product';
+import {
+  reviewProductAnswer,
+  type PriorAttemptContext,
+  type ProductFindingProposal,
+} from '../../agents/reviewer/product';
 import type { ComparisonFinding, ReviewProposal } from '../../agents/reviewer/schema';
 import type { ReviewScopeMode } from '../interview-review-scope';
 import { prepareReview, type ReviewContext, type ReviewInput } from './context';
@@ -212,11 +222,17 @@ function groundProductFinding(
   };
 }
 
+export interface ProductReviewPriorAttempt extends PriorAttemptContext {
+  score: RubricScore;
+  gapCount: number;
+}
+
 /**
  * Unified v2 product review pipeline:
- * Runs one uncapped thinking call (`review.product`) producing grounded findings + hiring coach
- * insight from the same reasoning pass (zero split-brain, ~12-20s latency), then runs strict
- * programmatic quote/audio/reference grounding. Completely isolated from frozen `eval/` runners.
+ * Runs one uncapped thinking call (`review.product`) producing grounded findings + 4-dimension
+ * rubric scores + hiring coach insight from the same reasoning pass (zero split-brain), then runs
+ * strict programmatic quote/audio/reference grounding, verdict-score alignment, and retake delta
+ * computation. Completely isolated from frozen `eval/` runners.
  */
 export async function runProductReview(
   input: ReviewInput,
@@ -228,6 +244,7 @@ export async function runProductReview(
   options?: {
     reviewScopeMode?: ReviewScopeMode;
     pinnedCard?: PublicCard;
+    priorAttempt?: ProductReviewPriorAttempt;
   },
 ) {
   signal?.throwIfAborted();
@@ -246,8 +263,20 @@ export async function runProductReview(
     };
   }
 
+  // Pass only qualitative prior gaps & answer excerpt to the LLM (never prior numeric score)
+  // so scoring remains anchored to the objective rubric rather than rubber-stamping "+5 points".
+  const materialsWithPrior = options?.priorAttempt
+    ? {
+        ...context.materials,
+        priorAttempt: {
+          priorAnswerExcerpt: options.priorAttempt.priorAnswerExcerpt,
+          priorGaps: options.priorAttempt.priorGaps,
+        },
+      }
+    : context.materials;
+
   const { output, ...reviewCall } = await reviewProductAnswer(
-    context.materials,
+    materialsWithPrior,
     ctx,
     signal,
     generate,
@@ -304,11 +333,33 @@ export async function runProductReview(
     };
   });
 
+  const archetype = classifyRoleArchetype({ roleId: role.roleId, title: role.name });
+  const blockingGapCount = verified.filter(
+    (v) => v.verdict === 'keep' && v.finding && v.finding.issueType !== null,
+  ).length;
+  const rubricScore = buildRubricScore(archetype, output.dimensionScores, {
+    blockingGapCount,
+    ...(options?.priorAttempt
+      ? {
+          prior: {
+            score: options.priorAttempt.score,
+            gapCount: options.priorAttempt.gapCount,
+            attribution: output.progressAttribution,
+          },
+        }
+      : {}),
+  });
+  const alignedVerdict = alignVerdictWithScore(rubricScore.total, blockingGapCount);
+
   const coachInsight: QuestionCoachInsight = {
     qaItemId: source.qaItemId,
-    barSignal: output.barSignal,
+    barSignal: {
+      ...output.barSignal,
+      verdict: alignedVerdict,
+    },
     deliveryCheck: output.deliveryCheck,
     strongRewrite: output.strongRewrite,
+    rubricScore,
   };
 
   const calls = [

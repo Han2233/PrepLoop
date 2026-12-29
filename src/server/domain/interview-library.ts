@@ -435,6 +435,41 @@ export function publicFamily(roleName: string, jobDescription: string) {
   return families.length === 1 ? families[0]!.family : undefined;
 }
 
+/**
+ * Returns matched internet role families for a title.
+ * Compound dual-track titles (e.g. "Java 后端 / AI 应用开发", "后端与 AI 应用", "AI 应用后端研发")
+ * match all joined internet families; single titles preserve `publicFamily` precision so domain
+ * modifiers (e.g. "广告投放视觉设计师") never cross role boundaries.
+ */
+export function publicFamilies(roleName: string, jobDescription: string): string[] {
+  const role = normalize(roleName);
+  if (internetRole(role) === 'outside') return [];
+  const parts = role
+    .split(/[/+、，,&]|(?:\s+and\s+)|(?:与|和|及|兼)/iu)
+    .map((part) => part.trim())
+    .filter(Boolean);
+  if (parts.length > 1) {
+    const joined = [
+      ...new Set(
+        parts.flatMap((part) => {
+          const fam = interviewFamily(part, '');
+          return fam ? [fam] : [];
+        }),
+      ),
+    ];
+    if (joined.length > 0) return joined;
+  }
+  const hasSoftware = collections
+    .find((c) => c.family === 'software')
+    ?.roleTerms.some((term) => matches(role, term));
+  const hasAi = collections
+    .find((c) => c.family === 'ai')
+    ?.roleTerms.some((term) => matches(role, term));
+  if (hasSoftware && hasAi) return ['software', 'ai'];
+  const fallback = publicFamily(roleName, jobDescription);
+  return fallback ? [fallback] : [];
+}
+
 export function interviewFamily(roleName: string, duty: string) {
   const role = normalize(roleName);
   if (internetRole(role) === 'outside') return undefined;

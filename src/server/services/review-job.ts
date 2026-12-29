@@ -3,8 +3,9 @@ import { nowMs, reviewDispatch, trackItem, type ReviewItemTime } from './review-
 import { prepareReviewItem, reviewUsesInterviewContext } from './review-item';
 import { takeReviewAdvance, cancelReviewAdvance, reviewAdvanceActive } from './review-advance';
 import { materialForTurn } from '../domain/interview-material';
-import { and, eq, inArray, ne, or } from 'drizzle-orm';
+import { and, desc, eq, inArray, ne, or } from 'drizzle-orm';
 import { z } from 'zod';
+import { questionCoachInsightSchema, type RubricScore } from '../../lib/review-coach';
 import { productReviewPromptRefs } from '../agents/reviewer';
 import { v2ProductReviewPromptRef } from '../agents/reviewer/product';
 import type { generateStructured } from '../ai';
@@ -18,14 +19,26 @@ import {
   savedReviewItems,
   saveReviewItem,
 } from '../db/repositories/reviews';
-import { findings, learningTasks, qaItems, reviews, skillObservations } from '../db/schema';
+import {
+  findings,
+  learningTasks,
+  qaItems,
+  reviewItems,
+  reviews,
+  skillObservations,
+  utterances,
+} from '../db/schema';
 import { buildDemonstratedObservation, locateAnswerEvidence } from '../domain/skill-status';
 import { JobFailure, type JobData } from '../jobs/types';
 import type { JobHandler } from '../jobs/worker';
 import { getEnv } from '../env';
 import { readDeepSeekKeySuffix } from '../db/repositories/deepseek-keys';
 import { runReview, type ReviewResult } from '../pipelines/review';
-import { runProductReview, type ProductReviewResult } from '../pipelines/review/product-review';
+import {
+  runProductReview,
+  type ProductReviewPriorAttempt,
+  type ProductReviewResult,
+} from '../pipelines/review/product-review';
 import type { ServiceContext } from './context';
 import { queueActionPlan } from './action-plans';
 import { reviewKey, reviewPayload, matchingPromptRefs } from './reviews';
@@ -233,6 +246,168 @@ async function resolveRetakeTasks(
   }
 }
 
+function extractRubricScore(calls: readonly unknown[]): RubricScore | null {
+  for (const call of calls) {
+    if (!call || typeof call !== 'object' || !('coachInsight' in call)) continue;
+    const parsed = questionCoachInsightSchema.safeParse(call.coachInsight);
+    if (parsed.success && parsed.data.rubricScore) return parsed.data.rubricScore;
+  }
+  return null;
+}
+
+/**
+ * Loads the most relevant prior scored attempt for a v2 product review item
+ * (exact original question for retakes, or latest scored attempt on the same skill in this project).
+ * Strictly isolated by `ctx.ownerId`.
+ */
+async function loadPriorReviewAttempt(
+  { db, ownerId }: ServiceContext,
+  projectId: string,
+  currentReviewId: string,
+  item: Item,
+): Promise<ProductReviewPriorAttempt | undefined> {
+  let target: {
+    reviewId: string;
+    qaItemId: string;
+    revisionId: string;
+    answerUtteranceIds: string[];
+    score: RubricScore;
+  } | null = null;
+
+  if (item.retakeOfReviewId && item.retakeOfQaItemId) {
+    const [orig] = await db
+      .select({
+        reviewId: reviewItems.reviewId,
+        qaItemId: reviewItems.qaItemId,
+        revisionId: reviewItems.revisionId,
+        calls: reviewItems.calls,
+        answerUtteranceIds: qaItems.answerUtteranceIds,
+      })
+      .from(reviewItems)
+      .innerJoin(
+        qaItems,
+        and(
+          eq(qaItems.ownerId, ownerId),
+          eq(qaItems.revisionId, reviewItems.revisionId),
+          eq(qaItems.id, reviewItems.qaItemId),
+        ),
+      )
+      .where(
+        and(
+          eq(reviewItems.ownerId, ownerId),
+          eq(reviewItems.reviewId, item.retakeOfReviewId),
+          eq(reviewItems.qaItemId, item.retakeOfQaItemId),
+        ),
+      )
+      .limit(1);
+    const score = orig ? extractRubricScore(orig.calls) : null;
+    if (orig && score) {
+      target = {
+        reviewId: orig.reviewId,
+        qaItemId: orig.qaItemId,
+        revisionId: orig.revisionId,
+        answerUtteranceIds: orig.answerUtteranceIds,
+        score,
+      };
+    }
+  } else if (item.skillIds.length > 0) {
+    const primarySkill = item.skillIds[0]!;
+    const candidates = await db
+      .select({
+        reviewId: reviewItems.reviewId,
+        qaItemId: reviewItems.qaItemId,
+        revisionId: reviewItems.revisionId,
+        calls: reviewItems.calls,
+        skillIds: qaItems.skillIds,
+        answerUtteranceIds: qaItems.answerUtteranceIds,
+      })
+      .from(reviews)
+      .innerJoin(
+        reviewItems,
+        and(eq(reviewItems.ownerId, ownerId), eq(reviewItems.reviewId, reviews.id)),
+      )
+      .innerJoin(
+        qaItems,
+        and(
+          eq(qaItems.ownerId, ownerId),
+          eq(qaItems.revisionId, reviewItems.revisionId),
+          eq(qaItems.id, reviewItems.qaItemId),
+        ),
+      )
+      .where(
+        and(
+          eq(reviews.ownerId, ownerId),
+          eq(reviews.projectId, projectId),
+          eq(reviews.status, 'completed'),
+          ne(reviews.id, currentReviewId),
+        ),
+      )
+      .orderBy(desc(reviews.completedAt))
+      .limit(20);
+    for (const row of candidates) {
+      if (!row.skillIds.includes(primarySkill)) continue;
+      const score = extractRubricScore(row.calls);
+      if (score) {
+        target = {
+          reviewId: row.reviewId,
+          qaItemId: row.qaItemId,
+          revisionId: row.revisionId,
+          answerUtteranceIds: row.answerUtteranceIds,
+          score,
+        };
+        break;
+      }
+    }
+  }
+
+  if (!target) return undefined;
+
+  const [priorFindings, priorSpeech] = await Promise.all([
+    db
+      .select({ finding: findings.finding, verdict: findings.verdict })
+      .from(findings)
+      .where(
+        and(
+          eq(findings.ownerId, ownerId),
+          eq(findings.reviewId, target.reviewId),
+          eq(findings.qaItemId, target.qaItemId),
+          eq(findings.stage, 'verified'),
+          inArray(findings.verdict, ['keep', 'revise']),
+        ),
+      ),
+    target.answerUtteranceIds.length
+      ? db
+          .select({ text: utterances.text })
+          .from(utterances)
+          .where(
+            and(
+              eq(utterances.ownerId, ownerId),
+              eq(utterances.revisionId, target.revisionId),
+              inArray(utterances.id, target.answerUtteranceIds),
+            ),
+          )
+      : Promise.resolve([]),
+  ]);
+
+  const priorGaps = priorFindings
+    .flatMap((row) =>
+      row.finding && row.finding.issueType !== null ? [row.finding.claim.slice(0, 180)] : [],
+    )
+    .slice(0, 4);
+  const priorAnswerExcerpt = priorSpeech
+    .map((u) => u.text.trim())
+    .filter(Boolean)
+    .join('\n')
+    .slice(0, 500);
+
+  return {
+    score: target.score,
+    gapCount: priorGaps.length,
+    priorGaps,
+    priorAnswerExcerpt,
+  };
+}
+
 export function createReviewHandler(
   generate?: typeof generateStructured,
   dispatch: ReviewDispatch & { discovery?: boolean; pipeline?: 'v1' | 'v2' } = {
@@ -426,6 +601,9 @@ export function createReviewHandler(
         timer.item.advancePartial = !!early && !early.verification;
         timer.item.advanceMs = nowMs() - checking;
       }
+      const priorAttempt = useV2
+        ? await loadPriorReviewAttempt(ctx, projectId, report.id, item)
+        : undefined;
       const reviewPromise: Promise<ReviewResult | ProductReviewResult> = useV2
         ? runProductReview(
             input,
@@ -434,7 +612,7 @@ export function createReviewHandler(
             { ...ctx, related: { type: 'review', id: report.id } },
             signal,
             generate,
-            { reviewScopeMode, pinnedCard },
+            { reviewScopeMode, pinnedCard, priorAttempt },
           )
         : runReview(
             input,

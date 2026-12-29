@@ -1,15 +1,21 @@
 import { describe, expect, it } from 'vitest';
 import {
   aggregateReviewCoachSummary,
+  alignVerdictWithScore,
   barVerdictLabel,
   barVerdictLabels,
+  buildRubricScore,
+  computeScoreDelta,
+  computeWeightedScore,
   ownershipLabel,
   ownershipLabels,
   parseReviewCoachSummary,
   questionCoachInsightSchema,
   reviewCoachSummarySchema,
+  rubricDimensionsForArchetype,
   targetLevelLabel,
   targetLevelLabels,
+  verdictForScore,
   type QuestionCoachInsight,
 } from './review-coach';
 
@@ -121,5 +127,126 @@ describe('review-coach schemas and label helpers', () => {
     ]);
     expect(strongOnly?.overallVerdict).toBe('strong_hire');
     expect(strongOnly?.topRejectionRisks).toEqual(['无明显挂点']);
+  });
+
+  it('computes 4-dimension weighted scores, archetype labels, and aligned verdict bands', () => {
+    expect(rubricDimensionsForArchetype('engineering').map((d) => d.label)).toEqual([
+      '机制深度与准确度',
+      '个人归因与证据',
+      '边界兜底与权衡',
+      '表达结构与清晰度',
+    ]);
+    expect(rubricDimensionsForArchetype('product_ops')[0]?.label).toBe('业务拆解与指标深度');
+
+    expect(
+      computeWeightedScore([
+        { weight: 0.35, score: 80 },
+        { weight: 0.25, score: 70 },
+        { weight: 0.2, score: 60 },
+        { weight: 0.2, score: 90 },
+      ]),
+    ).toBe(76);
+
+    expect(verdictForScore(59)).toBe('no_hire');
+    expect(verdictForScore(60)).toBe('borderline');
+    expect(verdictForScore(75)).toBe('hire');
+    expect(verdictForScore(88)).toBe('strong_hire');
+
+    // Blocking gaps prevent strong_hire even if raw average is >= 88.
+    expect(alignVerdictWithScore(90, 1)).toBe('hire');
+    expect(alignVerdictWithScore(90, 0)).toBe('strong_hire');
+  });
+
+  it('computes retake deltas and calibrates against random score inversions', () => {
+    const first = buildRubricScore(
+      'engineering',
+      {
+        depth: 64,
+        depthNote: '主路径正确但缺边界',
+        evidence: 66,
+        evidenceNote: '个人边界偏模糊',
+        resilience: 56,
+        resilienceNote: '缺失败重试',
+        clarity: 70,
+        clarityNote: '表达通顺',
+      },
+      { blockingGapCount: 3 },
+    );
+    expect(first.total).toBe(64);
+    expect(first.delta).toBeUndefined();
+
+    // Normal improvement without calibration needed
+    const retakeImproved = buildRubricScore(
+      'engineering',
+      {
+        depth: 84,
+        depthNote: '边界清晰',
+        evidence: 82,
+        evidenceNote: '分工明确',
+        resilience: 78,
+        resilienceNote: '有重试告警',
+        clarity: 85,
+        clarityNote: '结构完整',
+      },
+      {
+        blockingGapCount: 1,
+        prior: { score: first, gapCount: 3, attribution: '补齐了跨节点失效与删除重试闭环。' },
+      },
+    );
+    expect(retakeImproved.total).toBe(83);
+    expect(retakeImproved.calibrated).toBeUndefined();
+    expect(retakeImproved.delta).toMatchObject({
+      previousTotal: 64,
+      currentTotal: 83,
+      delta: 19,
+      direction: 'improved',
+      attribution: '补齐了跨节点失效与删除重试闭环。',
+    });
+
+    // Guardrail: candidate closed 2 gaps (3 -> 1) yet raw jitter gave 63 (< 64)
+    const calibratedUp = buildRubricScore(
+      'engineering',
+      {
+        depth: 63,
+        depthNote: '略有提升',
+        evidence: 63,
+        evidenceNote: '略有提升',
+        resilience: 63,
+        resilienceNote: '略有提升',
+        clarity: 63,
+        clarityNote: '略有提升',
+      },
+      { blockingGapCount: 1, prior: { score: first, gapCount: 3 } },
+    );
+    expect(calibratedUp.calibrated).toBe(true);
+    expect(calibratedUp.total).toBeGreaterThan(first.total);
+    expect(calibratedUp.delta?.direction).toBe('improved');
+
+    // Guardrail: candidate introduced more gaps (1 -> 3) yet raw jitter inflated score
+    const calibratedDown = buildRubricScore(
+      'engineering',
+      {
+        depth: 85,
+        depthNote: '高估',
+        evidence: 85,
+        evidenceNote: '高估',
+        resilience: 85,
+        resilienceNote: '高估',
+        clarity: 85,
+        clarityNote: '高估',
+      },
+      { blockingGapCount: 3, prior: { score: retakeImproved, gapCount: 1 } },
+    );
+    expect(calibratedDown.calibrated).toBe(true);
+    expect(calibratedDown.total).toBeLessThan(retakeImproved.total);
+    expect(calibratedDown.delta?.direction).toBe('regressed');
+
+    // Aggregation includes overallScore and overallDelta
+    const aggregated = aggregateReviewCoachSummary([
+      { ...sampleInsight('qa-r', 'hire', '无明显挂点'), rubricScore: retakeImproved },
+    ]);
+    expect(aggregated?.overallScore).toBe(83);
+    expect(aggregated?.overallDelta).toBe(19);
+    expect(computeScoreDelta(first, retakeImproved).dimensionDeltas).toHaveLength(4);
   });
 });

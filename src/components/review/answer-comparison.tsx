@@ -2,11 +2,13 @@ import { PageHeader } from '../common/page-header';
 import { ArrowUpRight, CheckCheck, AlignLeft, ListChecks, Info } from 'lucide-react';
 import Link from 'next/link';
 import { IssueTypeBadge } from '@/components/review/issue-type-badge';
+import { ScoreDeltaPill, verdictMeta } from '@/components/review/strong-hire-diff';
 import { VerdictLabel } from '@/components/review/verdict-label';
 import { Card } from '@/components/ui/card';
 import { ProjectDate } from '@/components/projects/document-meta';
 import { versionLabel } from '@/lib/config-version';
 import { reviewPath, type ReportFinding } from '@/lib/review-detail';
+import { cn } from '@/lib/utils';
 
 import { SkillStatusBadge } from '@/components/skills/skill-status-badge';
 import { Button } from '@/components/ui/button';
@@ -101,6 +103,66 @@ export function AnswerComparison({
         }
       />
       <section className="grid gap-3">
+        {view.scoreDelta && (
+          <Card aria-label="评分变化与进步归因" variant="raised" className="grid gap-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="text-title font-semibold">评分变化</h2>
+                <span className="bg-muted text-foreground text-meta rounded-full px-3 py-0.5 font-semibold tabular-nums">
+                  {view.scoreDelta.previousTotal} 分 → {view.scoreDelta.currentTotal} 分
+                </span>
+                <ScoreDeltaPill delta={view.scoreDelta.delta} />
+              </div>
+              {view.before.coach && view.after.coach && (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span
+                    className={cn(
+                      'text-caption rounded-full px-2.5 py-0.5 font-medium',
+                      verdictMeta[view.before.coach.barSignal.verdict].tone,
+                    )}
+                  >
+                    原：{verdictMeta[view.before.coach.barSignal.verdict].label}
+                  </span>
+                  <span className="text-caption text-muted-foreground">→</span>
+                  <span
+                    className={cn(
+                      'text-caption rounded-full px-2.5 py-0.5 font-semibold',
+                      verdictMeta[view.after.coach.barSignal.verdict].tone,
+                    )}
+                  >
+                    现：{verdictMeta[view.after.coach.barSignal.verdict].label}
+                  </span>
+                </div>
+              )}
+            </div>
+            <p className="text-meta text-foreground wrap-anywhere">{view.scoreDelta.attribution}</p>
+            <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+              {view.scoreDelta.dimensionDeltas.map((item) => (
+                <div
+                  key={item.key}
+                  className="bg-muted/60 border-border-subtle rounded-item grid gap-0.5 border px-3 py-2"
+                >
+                  <span className="text-caption text-muted-foreground">{item.label}</span>
+                  <div className="flex items-baseline gap-1.5 tabular-nums">
+                    <span className="text-meta text-foreground font-semibold">
+                      {item.previous} → {item.current}
+                    </span>
+                    {item.delta !== 0 && (
+                      <span
+                        className={cn(
+                          'text-caption font-semibold',
+                          item.delta > 0 ? 'text-status-demonstrated' : 'text-status-gap',
+                        )}
+                      >
+                        ({item.delta > 0 ? `+${item.delta}` : item.delta})
+                      </span>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </Card>
+        )}
         <h2 className="text-title flex items-center gap-2 font-semibold">
           <ListChecks aria-hidden className="text-primary size-5" />
           按评价要点对照

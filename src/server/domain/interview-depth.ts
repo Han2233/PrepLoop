@@ -1,6 +1,6 @@
 import type { ExerciseFormat } from '../../lib/exercise-format';
 import { publicCards, type PublicCard } from './public-bank';
-import { canAskHandoff, handoffQuestion, publicFamily } from './interview-library';
+import { canAskHandoff, handoffQuestion, publicFamilies, publicFamily } from './interview-library';
 
 export { canAskHandoff };
 
@@ -42,16 +42,17 @@ function keyword(text: string, term: string) {
 // The target role gates the pool. A word in a résumé or another role's tool
 // must never admit an otherwise unrelated card.
 export function matchPublicCards(roleName: string, scope: string, jobDescription = '') {
-  const family = publicFamily(roleName, jobDescription);
+  const matchedFamilies = publicFamilies(roleName, jobDescription);
   const text = scope.normalize('NFKC').toLowerCase();
-  const families = new Set<string>();
-  if (family) families.add(family);
-  const specialistBusiness =
-    family === 'ads' ||
-    family === 'ecommerce' ||
-    family === 'payments' ||
-    family === 'content' ||
-    family === 'growth';
+  const families = new Set<string>(matchedFamilies);
+  const specialistBusiness = matchedFamilies.some(
+    (family) =>
+      family === 'ads' ||
+      family === 'ecommerce' ||
+      family === 'payments' ||
+      family === 'content' ||
+      family === 'growth',
+  );
   if (
     specialistBusiness &&
     /运营|主理人|投放专员|投放优化|广告投放|operator|strategist|campaign manager/iu.test(roleName)
@@ -255,6 +256,7 @@ export function publicExercises(
   prior: readonly { publicCard?: PublicCard; format?: ExerciseFormat; exercise: string }[],
   jobDescription = section.jdQuote ?? '',
   siblings: readonly { title: string; duties: string[] }[] = [],
+  options: { includeTasks?: boolean } = {},
 ) {
   const out: DepthExercise[] = [];
   const exists = (format: ExerciseFormat, card: PublicCard) =>
@@ -289,23 +291,25 @@ export function publicExercises(
     .filter(({ card }) => owns(card))
     .find(({ card }) => !exists('foundation', card));
   if (concept) out.push(foundationExercise(concept.card, concept.duty));
-  const practical = choices
-    .filter(({ card }) => owns(card))
-    .find(({ card }) => card.task && !exists('task', card));
-  if (practical) {
-    const { card, duty } = practical;
-    out.push({
-      duty,
-      format: 'task',
-      publicCard: card,
-      title: card.title + ' · 动手',
-      exercise: card.task!,
-      knowledge: card.knowledge,
-      criteria: [
-        '给出能完成题面要求的具体实现或推演，符合输入输出和题设约束。' + card.criteria[0],
-        '核对关键步骤对题中输入是否成立，接受其他等价方案。没有运行记录时只检查可见思路，不断言已通过测试。',
-      ],
-    });
+  if (options.includeTasks) {
+    const practical = choices
+      .filter(({ card }) => owns(card))
+      .find(({ card }) => card.task && !exists('task', card));
+    if (practical) {
+      const { card, duty } = practical;
+      out.push({
+        duty,
+        format: 'task',
+        publicCard: card,
+        title: card.title + ' · 动手',
+        exercise: card.task!,
+        knowledge: card.knowledge,
+        criteria: [
+          '给出能完成题面要求的具体实现或推演，符合输入输出和题设约束。' + card.criteria[0],
+          '核对关键步骤对题中输入是否成立，接受其他等价方案。没有运行记录时只检查可见思路，不断言已通过测试。',
+        ],
+      });
+    }
   }
   return out;
 }

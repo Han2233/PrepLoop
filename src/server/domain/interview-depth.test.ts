@@ -45,14 +45,30 @@ test('a skill keyword is not a license to cross the role boundary', () => {
     ),
   ).toBe(true);
 });
-test('an eligible card provides different goals for principles and hands-on practice', () => {
+test('an eligible card provides oral foundation by default and optional hands-on practice only when enabled', () => {
   const spec = { title: '联合索引', duties: ['优化联合索引'] };
-  const topics = publicExercises('后端工程师', spec, []);
-  expect(topics.map((t) => t.format)).toEqual(['foundation', 'task']);
-  expect(topics[0]!.criteria).not.toEqual(topics[1]!.criteria);
-  expect(publicExercises('后端工程师', spec, topics)).toEqual([]);
+  const oralOnly = publicExercises('后端工程师', spec, []);
+  expect(oralOnly.map((t) => t.format)).toEqual(['foundation']);
+  expect(publicExercises('后端工程师', spec, oralOnly)).toEqual([]);
+
+  const withTasks = publicExercises('后端工程师', spec, [], '', [], { includeTasks: true });
+  expect(withTasks.map((t) => t.format)).toEqual(['foundation', 'task']);
+  expect(withTasks[0]!.criteria).not.toEqual(withTasks[1]!.criteria);
+  expect(publicExercises('后端工程师', spec, withTasks, '', [], { includeTasks: true })).toEqual(
+    [],
+  );
   expect(inferFormat('写出一个计算留存率的 SQL 查询。')).toBe('task');
   expect(inferFormat('为什么要先确定分母？')).toBe('foundation');
+});
+
+test('compound dual-track internet titles cover public cards from both directions', () => {
+  const role = 'Java 后端开发实习生 / AI 应用开发实习生';
+  expect(matchPublicCards(role, '缓存失效与一致性').some((c) => c.family === 'software')).toBe(
+    true,
+  );
+  expect(matchPublicCards(role, 'RAG 检索增强与上下文窗口').some((c) => c.family === 'ai')).toBe(
+    true,
+  );
 });
 
 test('shift responsibility must be explicit and central', () => {

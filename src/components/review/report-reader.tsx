@@ -29,7 +29,7 @@ import { ContinueLesson, type LessonResume } from '../lessons/continue-lesson';
 import { StartLesson } from '../lessons/start-lesson';
 import { FindingCard } from './finding-card';
 import { QuestionNav } from './question-nav';
-import { StrongHireDiff, verdictMeta } from './strong-hire-diff';
+import { ScoreDeltaPill, StrongHireDiff, verdictMeta } from './strong-hire-diff';
 import type { ReviewCoachSummary } from '@/lib/review-coach';
 import { TranscriptView } from './transcript-view';
 
@@ -248,15 +248,30 @@ export function ReportReader({
               <AlertTriangle aria-hidden className="text-status-gap size-5 shrink-0" />
               Top 拒录风险
             </h2>
-            <span
-              className={cn(
-                'text-caption inline-flex items-center gap-1.5 rounded-full px-3 py-1 font-semibold',
-                verdictMeta[coachSummary.overallVerdict].tone,
+            <div className="flex flex-wrap items-center gap-2">
+              {coachSummary.overallScore !== undefined && (
+                <span
+                  className={cn(
+                    'text-caption inline-flex items-center gap-1 rounded-full px-3 py-1 font-semibold tabular-nums',
+                    verdictMeta[coachSummary.overallVerdict].tone,
+                  )}
+                >
+                  综合评分 {coachSummary.overallScore} / 100
+                </span>
               )}
-            >
-              <Sparkles aria-hidden className="size-3.5 shrink-0" />
-              {verdictMeta[coachSummary.overallVerdict].label}
-            </span>
+              {coachSummary.overallDelta !== undefined && (
+                <ScoreDeltaPill delta={coachSummary.overallDelta} />
+              )}
+              <span
+                className={cn(
+                  'text-caption inline-flex items-center gap-1.5 rounded-full px-3 py-1 font-semibold',
+                  verdictMeta[coachSummary.overallVerdict].tone,
+                )}
+              >
+                <Sparkles aria-hidden className="size-3.5 shrink-0" />
+                {verdictMeta[coachSummary.overallVerdict].label}
+              </span>
+            </div>
           </div>
           {coachSummary.topRejectionRisks.length > 0 ? (
             <ul className="grid gap-1.5 sm:grid-cols-2">
@@ -388,6 +403,7 @@ export function ReportReader({
                 barSignal={questionCoach.barSignal}
                 deliveryCheck={questionCoach.deliveryCheck}
                 strongRewrite={questionCoach.strongRewrite}
+                rubricScore={questionCoach.rubricScore}
                 originalAnswer={originalAnswerText}
               />
             )}

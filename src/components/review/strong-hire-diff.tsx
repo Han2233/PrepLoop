@@ -1,4 +1,12 @@
-import { AlertTriangle, CheckCircle2, Sparkles, UserCheck } from 'lucide-react';
+import {
+  AlertTriangle,
+  CheckCircle2,
+  Minus,
+  Sparkles,
+  TrendingDown,
+  TrendingUp,
+  UserCheck,
+} from 'lucide-react';
 import {
   ownershipLabel,
   targetLevelLabel,
@@ -6,6 +14,7 @@ import {
   type BarVerdict,
   type DeliveryCheck,
   type OwnershipSignal,
+  type RubricScore,
   type StrongRewrite,
 } from '@/lib/review-coach';
 import { cn } from '@/lib/utils';
@@ -36,19 +45,53 @@ const ownershipTone: Readonly<Record<OwnershipSignal, string>> = {
   mostly_we: 'bg-status-gap-soft text-status-gap',
 };
 
+function scoreBarTone(score: number): string {
+  if (score >= 88) return 'bg-status-retested';
+  if (score >= 75) return 'bg-status-demonstrated';
+  if (score >= 60) return 'bg-primary';
+  return 'bg-status-gap';
+}
+
+export function ScoreDeltaPill({ delta }: { delta: number }) {
+  if (delta > 0) {
+    return (
+      <span className="bg-status-demonstrated-soft text-status-demonstrated text-caption inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 font-semibold tabular-nums">
+        <TrendingUp aria-hidden className="size-3.5 shrink-0" />+{delta} 分
+      </span>
+    );
+  }
+  if (delta < 0) {
+    return (
+      <span className="bg-status-gap-soft text-status-gap text-caption inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 font-semibold tabular-nums">
+        <TrendingDown aria-hidden className="size-3.5 shrink-0" />
+        {delta} 分
+      </span>
+    );
+  }
+  return (
+    <span className="bg-muted text-muted-foreground text-caption inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 font-medium tabular-nums">
+      <Minus aria-hidden className="size-3.5 shrink-0" />
+      与上次持平
+    </span>
+  );
+}
+
 export function StrongHireDiff({
   barSignal,
   deliveryCheck,
   strongRewrite,
+  rubricScore,
   originalAnswer,
 }: {
   barSignal: BarSignal;
   deliveryCheck: DeliveryCheck;
   strongRewrite: StrongRewrite;
+  rubricScore?: RubricScore;
   originalAnswer?: string | null;
 }) {
   const verdict = verdictMeta[barSignal.verdict];
   const ownershipClass = ownershipTone[deliveryCheck.ownership];
+  const deltaByKey = new Map(rubricScore?.delta?.dimensionDeltas.map((d) => [d.key, d]));
 
   return (
     <Card
@@ -66,6 +109,17 @@ export function StrongHireDiff({
             <Sparkles aria-hidden className="size-3.5 shrink-0" />
             {verdict.label}
           </span>
+          {rubricScore && (
+            <span
+              className={cn(
+                'text-caption inline-flex items-center gap-1 rounded-full px-3 py-1 font-semibold tabular-nums',
+                verdict.tone,
+              )}
+            >
+              {rubricScore.total} / 100 分
+            </span>
+          )}
+          {rubricScore?.delta && <ScoreDeltaPill delta={rubricScore.delta.delta} />}
           <span className="bg-muted text-muted-foreground text-caption rounded-full px-2.5 py-1 font-medium">
             目标职级 · {targetLevelLabel(barSignal.targetLevel)}
           </span>
@@ -94,6 +148,74 @@ export function StrongHireDiff({
           </span>
         </div>
       </header>
+
+      {rubricScore && (
+        <section aria-label="四维评分拆解" className="grid gap-2.5">
+          {rubricScore.delta && (
+            <div
+              role="note"
+              className={cn(
+                'rounded-item flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5',
+                rubricScore.delta.direction === 'improved'
+                  ? 'bg-status-demonstrated-soft text-status-demonstrated'
+                  : rubricScore.delta.direction === 'regressed'
+                    ? 'bg-status-gap-soft text-status-gap'
+                    : 'bg-muted text-foreground',
+              )}
+            >
+              <p className="text-meta min-w-0 flex-1 font-medium wrap-anywhere">
+                相对上次（{rubricScore.delta.previousTotal} → {rubricScore.delta.currentTotal}{' '}
+                分）：
+                {rubricScore.delta.attribution}
+              </p>
+            </div>
+          )}
+
+          <div className="grid gap-2.5 sm:grid-cols-2">
+            {rubricScore.dimensions.map((dim) => {
+              const dimDelta = deltaByKey.get(dim.key);
+              return (
+                <div
+                  key={dim.key}
+                  className="bg-muted/60 border-border-subtle rounded-item grid gap-1.5 border px-3 py-2.5"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-caption text-foreground font-semibold">
+                      {dim.label}{' '}
+                      <span className="text-muted-foreground font-normal tabular-nums">
+                        ({Math.round(dim.weight * 100)}%)
+                      </span>
+                    </span>
+                    <div className="flex items-center gap-1.5 tabular-nums">
+                      <span className="text-meta text-foreground font-semibold">{dim.score}</span>
+                      {dimDelta && dimDelta.delta !== 0 && (
+                        <span
+                          className={cn(
+                            'text-caption font-medium',
+                            dimDelta.delta > 0 ? 'text-status-demonstrated' : 'text-status-gap',
+                          )}
+                        >
+                          ({dimDelta.delta > 0 ? `+${dimDelta.delta}` : dimDelta.delta})
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                  <div
+                    aria-hidden
+                    className="bg-border-subtle h-1.5 w-full overflow-hidden rounded-full"
+                  >
+                    <div
+                      className={cn('h-full rounded-full', scoreBarTone(dim.score))}
+                      style={{ width: `${dim.score}%` }}
+                    />
+                  </div>
+                  <p className="text-caption text-muted-foreground wrap-anywhere">{dim.note}</p>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      )}
 
       {barSignal.rejectionRisk.trim() && (
         <div
