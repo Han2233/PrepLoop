@@ -7,6 +7,8 @@ const disabledPurposes = [
   'interview.follow_up',
   'interview.closing',
   'tutor.chat',
+  'lesson.compose',
+  'lesson.sanity',
   'lesson.speak_back_check',
   'planner.role_scope',
   'planner.outline',
@@ -22,8 +24,6 @@ const enabledRepresentativePurposes = [
   'lesson.audit',
   'lesson.revise',
   'lesson.widget',
-  'lesson.compose',
-  'lesson.sanity',
   'planner.match',
   'planner.prepare',
   'planner.expand_section',
@@ -37,7 +37,6 @@ describe('generationParams selective thinking', () => {
         purpose === 'account.verify_key' || purpose === 'tutor.chat' ? 'text' : 'json_object';
       const params = generationParams(purpose, format);
       expect(params.thinking).toBe('disabled');
-      expect(params.reasoningEffort).toBeUndefined();
       expect('reasoningEffort' in params).toBe(false);
       expect(params.responseFormat).toBe(format);
       expect(params.maxTokens).toBe(generationConfig[purpose].maxTokens);
@@ -70,7 +69,7 @@ describe('generationParams selective thinking', () => {
         expect('reasoningEffort' in params).toBe(false);
       } else {
         expect(params.thinking).toBe('enabled');
-        expect(params.reasoningEffort).toBeDefined();
+        if (params.thinking === 'enabled') expect(params.reasoningEffort).toBeDefined();
       }
     }
   });
@@ -90,5 +89,19 @@ describe('generationParams selective thinking', () => {
       maxTokens: 2048,
       responseFormat: 'json_object',
     });
+    expect(
+      generationParams('review.generate', 'json_object', 'review.generate.product'),
+    ).toMatchObject({
+      thinking: 'disabled',
+      maxTokens: 6144,
+      responseFormat: 'json_object',
+    });
+    expect(generationParams('review.verify', 'json_object', 'review.verify.product')).toMatchObject(
+      {
+        thinking: 'disabled',
+        maxTokens: 6144,
+        responseFormat: 'json_object',
+      },
+    );
   });
 });

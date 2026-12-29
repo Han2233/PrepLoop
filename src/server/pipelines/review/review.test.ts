@@ -1042,8 +1042,8 @@ it('emits deterministic offline coachInsight in product mode with fast params wh
       deltaNote: expect.any(String),
     },
   });
-  expect(productSpy.mock.calls.every(([req]) => req.params.reasoningEffort === 'low')).toBe(true);
-  expect(productSpy.mock.calls.every(([req]) => req.params.maxTokens <= 4096)).toBe(true);
+  expect(productSpy.mock.calls.every(([req]) => req.params.thinking === 'disabled')).toBe(true);
+  expect(productSpy.mock.calls.every(([req]) => req.params.maxTokens <= 6144)).toBe(true);
 
   const evalFake = new FakeLLM();
   const evalSpy = vi.spyOn(evalFake, 'complete');
@@ -1058,5 +1058,9 @@ it('emits deterministic offline coachInsight in product mode with fast params wh
   expect(evalResult.status).toBe('reviewed');
   if (evalResult.status !== 'reviewed') throw new Error('Expected reviewed status');
   expect('coachInsight' in evalResult ? evalResult.coachInsight : undefined).toBeUndefined();
-  expect(evalSpy.mock.calls.every(([req]) => req.params.reasoningEffort === 'high')).toBe(true);
+  expect(
+    evalSpy.mock.calls.every(
+      ([req]) => req.params.thinking === 'enabled' && req.params.reasoningEffort === 'high',
+    ),
+  ).toBe(true);
 });

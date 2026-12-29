@@ -500,7 +500,7 @@ it('pins an eligible unseen criterion and a change of scenario in a fast session
   await step(state);
   const request = calls.mock.calls[0]![0];
   expect(request.params.thinking).toBe('disabled');
-  expect(request.params.reasoningEffort).toBeUndefined();
+  expect('reasoningEffort' in request.params).toBe(false);
   expect(JSON.parse(request.messages[0]!.content)).toMatchObject({
     criteria: [{ criterionId: practice.criterionId }],
     practice: { newScenario: true },

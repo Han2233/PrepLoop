@@ -78,7 +78,7 @@ it('audits the final visible widget against the lesson without forwarding execut
     expect.objectContaining({ purpose: 'lesson.audit', invocationId: result.invocationId }),
   );
   const request = spy.mock.calls[0]![0];
-  expect(request.params.reasoningEffort).toBe('high');
+  expect(request.params).toMatchObject({ thinking: 'enabled', reasoningEffort: 'high' });
   const payload = request.messages[0]!.content;
   expect(payload).not.toContain('SECRET_WIDGET_SOURCE');
   expect(payload).not.toContain(widget.promptRef);

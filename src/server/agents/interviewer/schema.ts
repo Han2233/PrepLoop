@@ -576,9 +576,22 @@ export function followUpSchema(materials: InterviewMaterials, requireReason = fa
           path: ['decision'],
           message: 'Respect the candidate’s explicit request to skip this question.',
         });
-      if (!isConciseQuestion(draft.question))
+      const maxQuestionMarks =
+        materials.session?.round === 'project_deep_dive' || materials.pressure === 'grilling'
+          ? 2
+          : 1;
+      const conciseFollowUp =
+        Array.from(draft.question).length <= 260 &&
+        (draft.question.match(/[?？]+/gu)?.length ?? 0) <= maxQuestionMarks;
+      if (!conciseFollowUp)
         ctx.addIssue({ code: 'custom', path: ['question'], message: conciseQuestionMessage });
-      if (!materials.history.at(-1)?.answer?.includes(draft.answerQuote))
+      const latestAnswer = materials.history.at(-1)?.answer ?? '';
+      const quoteFound =
+        latestAnswer.includes(draft.answerQuote) ||
+        (materials.session?.round === 'project_deep_dive' &&
+          comparable(draft.answerQuote).length >= 4 &&
+          comparable(latestAnswer).includes(comparable(draft.answerQuote)));
+      if (!quoteFound)
         ctx.addIssue({
           code: 'custom',
           path: ['answerQuote'],
@@ -593,20 +606,26 @@ export function followUpSchema(materials: InterviewMaterials, requireReason = fa
           const latest = materials.history.at(-1);
           const answer = latest?.answer ?? '';
           const reason = draft.probeReason;
+          const matchesText = (haystack: string, needle: string) =>
+            haystack.includes(needle) ||
+            (materials.session?.round === 'project_deep_dive' &&
+              comparable(needle).length >= 4 &&
+              comparable(haystack).includes(comparable(needle)));
           const grounded =
+            (!reason && materials.session.round === 'project_deep_dive') ||
             reason?.kind === 'extension' ||
             (reason?.kind === 'missing_answer'
-              ? (latest?.question ?? '').includes(reason.requestedQuote)
+              ? matchesText(latest?.question ?? '', reason.requestedQuote)
               : reason?.kind === 'unsupported_claim'
-                ? answer.includes(reason.assertedQuote)
+                ? matchesText(answer, reason.assertedQuote)
                 : reason?.kind === 'failure_between_steps' &&
                   (materials.session.round === 'project_deep_dive' ||
                     materials.session.angle === 'scenario' ||
                     materials.session.angle === 'tradeoff' ||
                     materials.session.angle === 'outcome') &&
-                  original.includes(reason.goalQuote) &&
-                  answer.includes(reason.firstStepQuote) &&
-                  answer.includes(reason.secondStepQuote) &&
+                  matchesText(original, reason.goalQuote) &&
+                  matchesText(answer, reason.firstStepQuote) &&
+                  matchesText(answer, reason.secondStepQuote) &&
                   !reason.firstStepQuote.includes(reason.secondStepQuote) &&
                   !reason.secondStepQuote.includes(reason.firstStepQuote));
           if (!grounded)

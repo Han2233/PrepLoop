@@ -62,8 +62,8 @@ export const generationConfig = {
   'lesson.patch': { thinking: 'enabled', reasoningEffort: 'low', maxTokens: 4096 },
   'lesson.revise': { thinking: 'enabled', reasoningEffort: 'low', maxTokens: 24576 },
   'lesson.widget': { thinking: 'enabled', reasoningEffort: 'low', maxTokens: 32768 },
-  'lesson.compose': { thinking: 'enabled', reasoningEffort: 'low', maxTokens: 6144 },
-  'lesson.sanity': { thinking: 'enabled', reasoningEffort: 'low', maxTokens: 2048 },
+  'lesson.compose': { thinking: 'disabled', maxTokens: 8192 },
+  'lesson.sanity': { thinking: 'disabled', maxTokens: 2048 },
   'lesson.speak_back_check': { thinking: 'disabled', maxTokens: 1024 },
   'tutor.ground': { thinking: 'enabled', reasoningEffort: 'high', maxTokens: 8192 },
   'tutor.chat': { thinking: 'disabled', maxTokens: 8192 },
@@ -89,7 +89,6 @@ export type EnabledGenerationParams = {
 
 export type DisabledGenerationParams = {
   thinking: 'disabled';
-  reasoningEffort?: undefined;
   maxTokens: number;
   responseFormat: ResponseFormat;
 };
@@ -104,7 +103,6 @@ export function generationParams(
 export function generationParams(
   purpose: EnabledPurpose,
   format: ResponseFormat,
-  promptId?: string,
 ): EnabledGenerationParams;
 export function generationParams(
   purpose: LlmPurpose,
@@ -145,9 +143,8 @@ export function generationParams(
       (promptId === 'review.verify.product' || promptId === 'review.locate_material'))
   ) {
     return {
-      thinking: 'enabled',
-      reasoningEffort: 'low',
-      maxTokens: Math.min(entry.maxTokens, 4096),
+      thinking: 'disabled',
+      maxTokens: Math.min(entry.maxTokens, 6144),
       responseFormat: format,
     };
   }
