@@ -990,3 +990,66 @@ it('records optional spoken deliverables without turning a single focus into unr
   );
   expect(schema.safeParse(oral).success).toBe(false);
 });
+
+it('allows grilling follow-ups up to 340 chars, fuzzy extension quotes, natural hypotheticals, and original-question missing_answer', () => {
+  const deepDiveContext: InterviewMaterials = {
+    ...materials,
+    pressure: 'grilling',
+    session: { round: 'project_deep_dive', angle: 'ownership' },
+    history: [
+      {
+        mainIndex: 0,
+        followUpIndex: 0,
+        question: '知光平台的三级缓存里，哪些是你本人主导实现的，哪些是团队已有方案？',
+        answer: '我做了三级缓存和单飞锁，测试环境只有单实例，多实例压测我没测过。',
+      },
+      {
+        mainIndex: 0,
+        followUpIndex: 1,
+        question: '你在本地 Caffeine 上设置了 5 分钟 TTL，多实例下怎么控制脏读？',
+        answer: '单机单飞锁当时是 ConcurrentHashMap 实现的，并发翻倍这块确实没测过。',
+      },
+    ],
+  };
+  const check = followUpSchema(deepDiveContext, true);
+  // 1) Natural hypothetical phrasing + fuzzy punctuation match between answerQuote and anchorQuote
+  expect(
+    check.safeParse({
+      decision: 'follow_up',
+      question:
+        '你刚才提到单机单飞锁是用 ConcurrentHashMap 实现的。多实例部署且流量翻十倍时，你会如何改造这套缓存失效和防击穿兜底方案？',
+      answerQuote: '单机单飞锁当时是 ConcurrentHashMap 实现的',
+      probeReason: { kind: 'extension', anchorQuote: '单机单飞锁当时是ConcurrentHashMap实现的' },
+      targetCriterionIds: ['criterion'],
+      rationale: 'Pivot from untested single-instance lock to 10x multi-instance design.',
+    }).success,
+  ).toBe(true);
+  // 2) Grilling follow-up between 261 and 340 characters is accepted
+  const longGrillingQuestion =
+    '你第 2 行本地缓存注明没有跨节点广播失效，第 4 行单飞锁只用了单机内存锁，第 6 行删 Redis 也没有失败重试队列。' +
+    '在多实例部署且热点文章刚被编辑完的第 1 秒，如果读请求落到另一台实例并且删 Redis 恰好超时失败，你这套架构下旧值最长会持续多久，你会如何改造来兜底？' +
+    '同时针对单机单飞锁在多实例场景下的回源并发放大问题，以及删缓存失败后异步重试队列出现消息堆积、重复投递与乱序消费时的幂等边界，请结合你刚才的草稿给出具体的改造步骤、容量评估方式、回滚预案和线上监控止损策略，并说明你为什么这样权衡而不是直接采用强一致方案。';
+  expect(Array.from(longGrillingQuestion).length).toBeGreaterThan(260);
+  expect(Array.from(longGrillingQuestion).length).toBeLessThanOrEqual(340);
+  expect(
+    check.safeParse({
+      decision: 'follow_up',
+      question: longGrillingQuestion,
+      answerQuote: '单机单飞锁当时是 ConcurrentHashMap 实现的',
+      probeReason: { kind: 'extension', anchorQuote: '单机单飞锁当时是 ConcurrentHashMap 实现的' },
+      targetCriterionIds: ['criterion'],
+      rationale: 'Inspect multi-line scratchpad failure mode under grilling mode.',
+    }).success,
+  ).toBe(true);
+  // 3) missing_answer can reference the Turn 0 original question
+  expect(
+    check.safeParse({
+      decision: 'follow_up',
+      question: '刚才第一题里关于你本人主导与团队已有方案的分工边界，你能具体拆一下吗？',
+      answerQuote: '单机单飞锁当时是 ConcurrentHashMap 实现的',
+      probeReason: { kind: 'missing_answer', requestedQuote: '哪些是团队已有方案' },
+      targetCriterionIds: ['criterion'],
+      rationale: 'Candidate still omitted team vs personal boundary from Turn 0.',
+    }).success,
+  ).toBe(true);
+});

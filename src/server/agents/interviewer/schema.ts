@@ -521,7 +521,7 @@ export function explicitlySkipsQuestion(answer: string) {
 const uncertainClause =
   /没(?:有)?(?:做过|测过|试过|参与|接触|负责)|记不清|不方便|不清楚|不知道|不确定|跳过|无法确认/u;
 const hypotheticalQuestion =
-  /如果|假设|设想|假如|要是|通常|一般(?:来说|情况)|从原理|实践中|现在让你|重新设计/u;
+  /如果|假设|设想|假如|要是|通常|一般(?:来说|情况)|从原理|实践中|现在让你|重新设计|你会(?:怎么|如何)|如何改造|怎么改造|如何兜底|怎么兜底|多实例|翻十倍|10\s*倍/u;
 const requestsPastDetail =
   /(?:过去|当时|那次|实际用的).{0,24}(?:什么|多少|哪|怎么|如何)|(?:怎么|如何|什么|多少).{0,12}(?:当时|那次)/u;
 
@@ -585,7 +585,8 @@ export function followUpSchema(materials: InterviewMaterials, requireReason = fa
           !allowsExtensionRound ||
           !hasScope ||
           comparable(anchor).length < 4 ||
-          (!draft.answerQuote.includes(anchor) && !anchor.includes(draft.answerQuote)) ||
+          (!matchesSourceText(draft.answerQuote, anchor) &&
+            !matchesSourceText(anchor, draft.answerQuote)) ||
           !canExtendAnswer(last?.answer ?? '', anchor, draft.question, materials.pressure)
         )
           ctx.addIssue({
@@ -602,8 +603,12 @@ export function followUpSchema(materials: InterviewMaterials, requireReason = fa
           message: 'Respect the candidate’s explicit request to skip this question.',
         });
       const maxQuestionMarks = materials.session ? 2 : 1;
+      const maxQuestionLength =
+        materials.session?.round === 'project_deep_dive' || materials.pressure === 'grilling'
+          ? 340
+          : 260;
       const conciseFollowUp =
-        Array.from(draft.question).length <= 260 &&
+        Array.from(draft.question).length <= maxQuestionLength &&
         (draft.question.match(/[?？]+/gu)?.length ?? 0) <= maxQuestionMarks;
       if (!conciseFollowUp)
         ctx.addIssue({ code: 'custom', path: ['question'], message: conciseQuestionMessage });
@@ -630,7 +635,8 @@ export function followUpSchema(materials: InterviewMaterials, requireReason = fa
             (!reason && materials.session.round === 'project_deep_dive') ||
             reason?.kind === 'extension' ||
             (reason?.kind === 'missing_answer'
-              ? matchesSourceText(latest?.question ?? '', reason.requestedQuote)
+              ? matchesSourceText(latest?.question ?? '', reason.requestedQuote) ||
+                matchesSourceText(original, reason.requestedQuote)
               : reason?.kind === 'unsupported_claim'
                 ? matchesSourceText(answer, reason.assertedQuote)
                 : reason?.kind === 'failure_between_steps' &&
