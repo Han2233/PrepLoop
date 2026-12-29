@@ -12,6 +12,7 @@ COPY scripts/worker.ts scripts/migrate.ts ./scripts/
 COPY --chmod=0644 content/interview-bank.json ./content/interview-bank.json
 COPY content/roles ./content/roles
 COPY content/knowledge-cards ./content/knowledge-cards
+COPY content/core-lessons ./content/core-lessons
 COPY drizzle ./drizzle
 RUN mkdir -p public && pnpm build
 # The worker shares the full production dependency tree with the standalone server.
@@ -32,7 +33,7 @@ COPY --from=build /app/scripts ./scripts
 COPY --from=build /app/tsconfig.json ./tsconfig.json
 RUN mkdir -p .next/cache /data && chown -R node:node .next/cache /data
 USER node
-# Verify the worker can read and validate the shipped bank as the runtime user.
-RUN node --import tsx -e "require('./src/server/domain/public-bank.ts')"
+# Verify the worker can read and validate the shipped bank and core lessons as the runtime user.
+RUN node --import tsx -e "require('./src/server/domain/public-bank.ts'); const { loadCoreLessons } = require('./src/server/content/core-lessons.ts'); loadCoreLessons().then(r => { if (r.length < 1) process.exit(1); console.log('core-lessons:', r.length); });"
 EXPOSE 3000
 CMD ["node", "server.js"]
