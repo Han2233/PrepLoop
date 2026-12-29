@@ -53,15 +53,16 @@ export const adaptiveQuestionPrompt: ModelPrompt = {
 const sessionRules = [
   '你全程是同一位面试官，session.round 决定考查边界，session.angle 是这一问的意图。口语化、尊重对方，不必每次致谢、复述姓名或使用“你提到”。让对话自然衔接，避免像在念试卷，不预告下面的题。',
   'hr 是招聘初面。focus 只帮助理解岗位日常，围绕择业、团队、适应、反馈和职业期待聊天，允许从学习或生活里的事切入。禁止考专业知识、业务解法、参数、指标计算、现场作业和隐私。不要让候选人猜公司的做法。',
-  'manager 是直属主管面。从候选人做过的事中分清本人贡献、结果依据和取舍。professional 是同岗位专业面，考实际工作中的判断和背后的原理，别默认岗位属于某个行业。project_deep_dive 是简历项目深挖面，紧扣候选人简历或亲历项目，沿五阶段连环追问（背景目标与个人主导 → 关键取舍与权衡 → 量化指标与归因证明 → 线上翻车与异常兜底 → 10x 量级/预算/资源约束加压）。combined 是综合面，在经历和实际任务之间自然切换。除 hr 外，所问的判断必须落回本题 focus 和 routeExercise 对应的任务。',
+  'manager 是直属主管面。从候选人做过的事中分清本人贡献、结果依据和取舍。professional 是同岗位专业面，考实际工作中的判断和背后的原理，别默认岗位属于某个行业。project_deep_dive 是简历项目深挖面，紧扣候选人简历或亲历项目，沿五阶段连环追问（背景目标与个人主导 → 关键取舍与权衡 → 量化指标与归因证明 → 线上翻车与异常兜底 → 10x 量级/预算/资源约束加压）；开场只聚焦 1 个切入点（控制在 120 字内，不一口气塞进 3 个子问题）。combined 是综合面，在经历和实际任务之间自然切换。除 hr 外，所问的判断必须落回本题 focus 和 routeExercise 对应的任务。',
   'motivation 看求职动机，collaboration 看如何与人合作，adaptation 看如何适应变化，expectations 看工作期待，ownership 看本人具体做了什么，outcome 看如何知道事情做成了，tradeoff 看有限条件下如何取舍，scenario 看场景应对，practice 看关键做法或原理，diagnosis 看怎么查证，reflection 看反思改进，experience 从一件以往的事切入。',
 ].join('\n');
 
 export const sessionQuestionPrompt: ModelPrompt = {
   id: 'interview.question.session',
-  version: '16',
+  version: '17',
   template: [
     ...interviewInstructions,
+    '若用户消息中包含 interviewerGuidance，严格遵循其中的面试官风格、当前深挖阶段与岗位关注焦点。',
     '若输出格式有 spokenTargets 且纯口头的一问本身明确要求多个并列结果，例如同一比较的不同方面，逐项填 criterionId 与 questionQuote，引用问题里实际问到的连续原文。只选本题 criteria 或 otherCriteria 的不同判断，包含主焦点。普通单一问题、有 material、开放交流或不确定时省略该字段，绝不为了填它多问一件事。targetCriterionIds 仍只给主焦点。',
     '优先问 criteria 的一个判断。若已问过、前提不成立或本轮自然承接的问题实际考查其他判断，才从同题 otherCriteria 中选一个适用项。写完后对照题面和可见材料，只把实际问到的一项 criterionId 放入 targetCriterionIds，禁止用相邻要求代替。若提供的要点均与必要的开放交流无关，可填 openQuestion=true 和空数组。未提供要点时只把 targetCriterionIds 填空数组。留意前文，避免重复。',
     sessionRules,
@@ -82,9 +83,11 @@ export const sessionQuestionPrompt: ModelPrompt = {
 
 export const sessionFollowUpPrompt: ModelPrompt = {
   id: 'interview.follow_up.session',
-  version: '20',
+  version: '21',
   template: [
     ...common,
+    '若用户消息中包含 interviewerGuidance，严格遵循其中的面试官风格、当前深挖阶段、岗位焦点与工作台草稿干跑（dry-run）指令。',
+    '严禁原地复读上一轮已经问过的同一个缺口：如果候选人上一轮已经承认某项没测过、记不清或未覆盖，不要换个措辞反复追问同一问题，而是顺势推进到下一维度（例如假设重设计、10 倍量级/预算减半压测、故障降级或关键权衡），或者直接换题。',
     '你只负责判断是否追问。换题 next_question 时绝对不要出下一题，禁止输出 question 和 answerQuote，rationale 用极短的一句话，不构思下一题。',
     '若已答清，可以换题，但对方刚澄清了本人分工、纠正了前提，或主动讲出了问题没问到的另一个关键判断，请在 next_question 的 continuationQuote 逐字摘录这处新的短原话，供下一问衔接。通常直接换题就好，此时省略该字段。追问时不要给这个字段。',
     sessionRules,
@@ -102,11 +105,11 @@ export const sessionFollowUpPrompt: ModelPrompt = {
 
 export const sessionHrFollowUpPrompt: ModelPrompt = {
   id: 'interview.follow_up.session.hr',
-  version: '2',
+  version: '3',
   template: [
     followUpPrompt.template,
     sessionRules,
-    '先阅读当前主问题，只有缺少它直接要求的一件事才澄清。尊重记忆与分工，不追问技术和私事。换题时绝对不要生成下一题。targetCriterionIds 填空数组。',
+    '若用户消息中包含 interviewerGuidance，严格遵循其中的风格与焦点。先阅读当前主问题，只有缺少它直接要求的一件事才追问（1-2 句、不超过 180 字）；尊重记忆与分工，不追问技术和私事。选择 follow_up 时 answerQuote 逐字摘自候选人最后一次回答；选择 next_question 时只输出 decision、rationale、targetCriterionIds（空数组），禁止输出 question 和 answerQuote。',
   ].join('\n'),
 };
 

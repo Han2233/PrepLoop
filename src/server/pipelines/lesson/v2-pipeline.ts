@@ -1,6 +1,7 @@
 import { z } from 'zod';
+import { checkV2DiagramCoherence } from '../../../lib/interactive-lesson';
+import { lessonSchema, type LessonTeachingBasis } from '../../../lib/lesson';
 import { classifyRoleArchetype, type RoleArchetype } from '../../../lib/role-archetype';
-import type { LessonTeachingBasis } from '../../../lib/lesson';
 import type { MaterialHint } from '../../../lib/personal-materials';
 import type { generateStructured } from '../../ai';
 import type { CallContext } from '../../ai/call-record';
@@ -21,7 +22,7 @@ import {
 } from '../../agents/tutor/compose-v2';
 import type { prepareLesson } from './index';
 
-export const defaultSanityTimeoutMs = 15_000;
+export const defaultSanityTimeoutMs = 35_000;
 
 export const v2LessonStepSchema = z.object({
   id: z.string().trim().min(1),
@@ -205,12 +206,27 @@ export async function runV2LessonPipeline(
   let sanityOutcome: SanityOutcome = 'skipped';
   let sanityCall: RunV2LessonResult['sanityCall'];
 
+  const diagramIssues = composed.output.steps.flatMap((step) => {
+    if (!('diagram' in step) || !step.diagram) return [];
+    const parsed = v2DiagramSchema.safeParse(step.diagram);
+    if (!parsed.success) return [];
+    if (
+      parsed.data.kind === 'budget_sim' ||
+      parsed.data.kind === 'interleaving' ||
+      parsed.data.kind === 'pipeline_probe'
+    ) {
+      return checkV2DiagramCoherence(parsed.data);
+    }
+    return [];
+  });
+
   if (format === 'interactive') {
     await checkpoint?.('auditing', {
       pipeline: 'v2',
       format,
       roleArchetype,
       composeInvocationId: composed.invocationId,
+      ...(diagramIssues.length > 0 && { diagramIssues }),
     });
 
     const sanityTimeout = AbortSignal.timeout(sanityTimeoutMs);
@@ -223,6 +239,7 @@ export async function runV2LessonPipeline(
         ctx,
         sanitySignal,
         generate,
+        diagramIssues,
       );
       const verdict: SanityCheckOutput = checked.output;
       if (verdict.verdict === 'patched' && verdict.patches) {
@@ -248,6 +265,9 @@ export async function runV2LessonPipeline(
 
   signal?.throwIfAborted();
   const content = assembleV2Content(input, finalDraft, format);
+  // Assert compatibility with the read-back lessonSchema before persistence so stored
+  // v2 lessons can never throw ZodError in `readLesson()`.
+  lessonSchema.parse(content);
 
   await checkpoint?.('publishing', {
     pipeline: 'v2',

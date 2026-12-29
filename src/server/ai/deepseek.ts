@@ -55,7 +55,7 @@ function body(request: ModelRequest) {
     ...(request.params.thinking === 'enabled' && request.params.reasoningEffort !== undefined
       ? { reasoning_effort: request.params.reasoningEffort }
       : {}),
-    max_tokens: request.params.maxTokens,
+    ...('maxTokens' in request.params ? { max_tokens: request.params.maxTokens } : {}),
     response_format: { type: request.params.responseFormat },
   };
 }

@@ -28,6 +28,7 @@ import { widgetReviewPrompt } from '../agents/tutor/widget-review';
 import { lessonOpeningPrompt } from '../agents/tutor/prompts';
 import { lessonWidgetPrompt } from '../agents/tutor/widget';
 import { lessonEvidence, lessonEvidenceVersion } from '../agents/tutor/lesson-evidence';
+import { composeV2Prompt, sanityV2Prompt } from '../agents/tutor/compose-v2';
 import { listeningPrompt, challengePrompt } from '../agents/tutor/claims';
 import { findPublicLessonSources } from '../retrieval/search-knowledge-cards';
 import {
@@ -460,6 +461,10 @@ export async function resolveLesson(
                       widgetReviewPrompt.version,
                       lessonWidgetPrompt.version,
                       generationParams('lesson.widget', 'json_object'),
+                      composeV2Prompt.interactive.version,
+                      composeV2Prompt.drill_card.version,
+                      sanityV2Prompt.version,
+                      getEnv().LESSON_FORMAT,
                     ]
                   : []),
               ]),

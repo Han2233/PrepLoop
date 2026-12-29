@@ -149,8 +149,9 @@ export function LessonReader({
         player.ask();
       },
       widgetSummary: () => widgetSummary.current,
+      reportWidget,
     }),
-    [player],
+    [player, reportWidget],
   );
   const current = chapters[at]!;
   const step = steps[at];

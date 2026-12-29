@@ -127,6 +127,12 @@ const decision = z.discriminatedUnion('decision', [
 ]);
 export type InterviewDecision = z.infer<typeof decision>;
 
+function matchesSourceText(haystack: string, needle: string) {
+  if (haystack.includes(needle)) return true;
+  const normNeedle = comparable(needle);
+  return normNeedle.length >= 4 && comparable(haystack).includes(normNeedle);
+}
+
 function validCriteria(materials: InterviewMaterials, ids: string[]) {
   return (
     new Set(ids).size === ids.length &&
@@ -354,7 +360,24 @@ export function mainQuestionSchema(materials: InterviewMaterials, recovery = fal
         params: { rule: 'numbers' },
         message: 'Include the figures needed.',
       });
-    if (materials.session && !isSingleSpokenQuestion(draft.question))
+    if (
+      materials.session &&
+      materials.session.round !== 'project_deep_dive' &&
+      materials.pressure !== 'grilling' &&
+      !isSingleSpokenQuestion(draft.question)
+    )
+      ctx.addIssue({
+        code: 'custom',
+        path: ['question'],
+        params: { rule: 'multi_task' },
+        message: singleDecisionMessage,
+      });
+    if (
+      materials.session &&
+      (materials.session.round === 'project_deep_dive' || materials.pressure === 'grilling') &&
+      (Array.from(draft.question).length > 260 ||
+        (draft.question.match(/[?？]+/gu)?.length ?? 0) > 2)
+    )
       ctx.addIssue({
         code: 'custom',
         path: ['question'],
@@ -475,8 +498,10 @@ export function mainQuestionSchema(materials: InterviewMaterials, recovery = fal
       const { source, quote } = draft.basis;
       const found =
         source === 'resume'
-          ? materials.documents.resume.includes(quote)
-          : materials.history.some((turn) => turn.answer?.includes(quote));
+          ? matchesSourceText(materials.documents.resume, quote)
+          : materials.history.some((turn) =>
+              turn.answer ? matchesSourceText(turn.answer, quote) : false,
+            );
       if (!found)
         ctx.addIssue({
           code: 'custom',
@@ -506,7 +531,7 @@ function canExtendAnswer(
   question: string,
   pressure: InterviewPressure = 'standard',
 ) {
-  if (!answer.includes(anchor)) return false;
+  if (!matchesSourceText(answer, anchor)) return false;
   if (!uncertainClause.test(answer)) return true;
   // In standard/grilling pressure modes, allow pivoting from "没测过/记不清" to a
   // hypothetical design probe instead of aborting depth, while never pressing for past facts.
@@ -518,7 +543,7 @@ function canExtendAnswer(
   return (
     hypotheticalQuestion.test(question) &&
     !requestsPastDetail.test(question) &&
-    clauses.some((clause) => clause.includes(anchor) && !uncertainClause.test(clause))
+    clauses.some((clause) => matchesSourceText(clause, anchor) && !uncertainClause.test(clause))
   );
 }
 
@@ -576,21 +601,16 @@ export function followUpSchema(materials: InterviewMaterials, requireReason = fa
           path: ['decision'],
           message: 'Respect the candidate’s explicit request to skip this question.',
         });
-      const maxQuestionMarks =
-        materials.session?.round === 'project_deep_dive' || materials.pressure === 'grilling'
-          ? 2
-          : 1;
+      const maxQuestionMarks = materials.session ? 2 : 1;
       const conciseFollowUp =
         Array.from(draft.question).length <= 260 &&
         (draft.question.match(/[?？]+/gu)?.length ?? 0) <= maxQuestionMarks;
       if (!conciseFollowUp)
         ctx.addIssue({ code: 'custom', path: ['question'], message: conciseQuestionMessage });
       const latestAnswer = materials.history.at(-1)?.answer ?? '';
-      const quoteFound =
-        latestAnswer.includes(draft.answerQuote) ||
-        (materials.session?.round === 'project_deep_dive' &&
-          comparable(draft.answerQuote).length >= 4 &&
-          comparable(latestAnswer).includes(comparable(draft.answerQuote)));
+      const quoteFound = materials.session
+        ? matchesSourceText(latestAnswer, draft.answerQuote)
+        : latestAnswer.includes(draft.answerQuote);
       if (!quoteFound)
         ctx.addIssue({
           code: 'custom',
@@ -606,26 +626,21 @@ export function followUpSchema(materials: InterviewMaterials, requireReason = fa
           const latest = materials.history.at(-1);
           const answer = latest?.answer ?? '';
           const reason = draft.probeReason;
-          const matchesText = (haystack: string, needle: string) =>
-            haystack.includes(needle) ||
-            (materials.session?.round === 'project_deep_dive' &&
-              comparable(needle).length >= 4 &&
-              comparable(haystack).includes(comparable(needle)));
           const grounded =
             (!reason && materials.session.round === 'project_deep_dive') ||
             reason?.kind === 'extension' ||
             (reason?.kind === 'missing_answer'
-              ? matchesText(latest?.question ?? '', reason.requestedQuote)
+              ? matchesSourceText(latest?.question ?? '', reason.requestedQuote)
               : reason?.kind === 'unsupported_claim'
-                ? matchesText(answer, reason.assertedQuote)
+                ? matchesSourceText(answer, reason.assertedQuote)
                 : reason?.kind === 'failure_between_steps' &&
                   (materials.session.round === 'project_deep_dive' ||
                     materials.session.angle === 'scenario' ||
                     materials.session.angle === 'tradeoff' ||
                     materials.session.angle === 'outcome') &&
-                  matchesText(original, reason.goalQuote) &&
-                  matchesText(answer, reason.firstStepQuote) &&
-                  matchesText(answer, reason.secondStepQuote) &&
+                  matchesSourceText(original, reason.goalQuote) &&
+                  matchesSourceText(answer, reason.firstStepQuote) &&
+                  matchesSourceText(answer, reason.secondStepQuote) &&
                   !reason.firstStepQuote.includes(reason.secondStepQuote) &&
                   !reason.secondStepQuote.includes(reason.firstStepQuote));
           if (!grounded)

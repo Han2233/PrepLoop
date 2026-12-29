@@ -415,7 +415,8 @@ it('allows natural two-beat follow-ups while blocking multi-question prompts and
   const ok = (question: string) => checked.safeParse({ ...follow, question }).success;
   expect(ok('你会先查哪一项，又根据什么来定方向？')).toBe(true);
   expect(ok('如果流量涨到 10 倍，你会先改哪一层，并说明怎么验证？')).toBe(true);
-  expect(ok('你会先查哪一项？又根据什么来定方向？')).toBe(false);
+  expect(ok('你会先查哪一项？又根据什么来定方向？')).toBe(true);
+  expect(ok('你会先查哪一项？又根据什么定方向？最后怎么验证结果？')).toBe(false);
   expect(ok('具体的门槛你会定在多少？')).toBe(false);
   expect(ok('你会先核对哪一项？')).toBe(true);
 });
@@ -463,6 +464,29 @@ it('keeps the closing quote, simulated reply, and coaching while dropping an uns
     fake.generateStructured,
   );
   expect(result.output).toEqual({ ...payload, suggestion: null });
+
+  const reversed = createModelAdapter(
+    new FakeLLM({
+      'interview.closing': [
+        {
+          content: JSON.stringify({
+            ...payload,
+            suggestion: '你在过去项目里最典型的一次稳定性优化是怎么定位瓶颈的？',
+          }),
+        },
+      ],
+    }),
+    'fake',
+  );
+  const checkedReversed = await resolveClosingQuestion(
+    '团队接下来半年的优先级怎么排？',
+    ['新员工接受督导培训。'],
+    0,
+    { evalRunId: 'unit', recordCall: vi.fn() },
+    new AbortController().signal,
+    reversed.generateStructured,
+  );
+  expect(checkedReversed.output.suggestion).toBeNull();
 });
 
 it('preserves the original standard or dimension in a follow-up', () => {
@@ -810,12 +834,14 @@ it('injects pressure persona, grilling stage, archetype focus, and scratchpad dr
     undefined,
     createModelAdapter(fake, 'fake').generateStructured,
   );
-  const system = spy.mock.calls[0]![0].system;
-  expect(system).toContain('压力深挖');
-  expect(system).toContain('线上翻车与异常兜底');
-  expect(system).toContain('产品与运营');
-  expect(system).toContain('[工作台草稿]');
-  expect(system).toContain('dry-run');
+  const call = spy.mock.calls[0]![0];
+  const userContent = call.messages[0]!.content;
+  expect(call.system).toContain('interviewerGuidance');
+  expect(userContent).toContain('压力深挖');
+  expect(userContent).toContain('线上翻车与异常兜底');
+  expect(userContent).toContain('产品与运营');
+  expect(userContent).toContain('[工作台草稿]');
+  expect(userContent).toContain('dry-run');
 });
 it('keeps shift logistics out of ordinary technical questions and probes', () => {
   const context: InterviewMaterials = {

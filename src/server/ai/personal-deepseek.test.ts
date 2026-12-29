@@ -152,7 +152,7 @@ accountsTest(
     });
     expect(
       records.find((r) => r.ownerId === bob.ownerId && r.purpose === 'tutor.chat')?.params,
-    ).toEqual({ thinking: 'disabled', maxTokens: 8192, responseFormat: 'text' });
+    ).toEqual({ thinking: 'enabled', reasoningEffort: 'low', responseFormat: 'text' });
     const stored = JSON.stringify([await db.select().from(deepseekKeys), records]);
     for (const secret of [aliceKey, bobKey, standaloneKey]) expect(stored).not.toContain(secret);
     const [cipher] = await db

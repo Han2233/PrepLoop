@@ -29,7 +29,7 @@ export async function checkMaterial(
   signal: AbortSignal | undefined,
   generate: typeof generateStructured = generateStructured,
 ) {
-  const deadline = AbortSignal.timeout(6500);
+  const deadline = AbortSignal.timeout(12_000);
   const auditSignal = signal ? AbortSignal.any([signal, deadline]) : deadline;
   const example = { usable: true, supported: '', unconfirmed: '' };
   try {
@@ -101,24 +101,19 @@ export async function askMainQuestion(
     ? materials.criteria.slice(0, 1).map((c) => c.criterionId)
     : [];
   const guidance = buildInterviewerGuidance(materials);
-  const guidedPrompt = guidance
-    ? {
-        ...scopedPrompt,
-        template: scopedPrompt.template + '\n' + guidance,
-      }
-    : scopedPrompt;
+  const requestPayload = guidance ? { ...context, interviewerGuidance: guidance } : context;
   const result = await generate({
     purpose: 'interview.question',
     prompt: materials.personalAngles?.length
       ? {
-          ...guidedPrompt,
-          id: guidedPrompt.id + '.personal',
-          version: guidedPrompt.version + '-1',
+          ...scopedPrompt,
+          id: scopedPrompt.id + '.personal',
+          version: scopedPrompt.version + '-1',
           template:
-            guidedPrompt.template +
+            scopedPrompt.template +
             '\npersonalAngles 是私人面经中与本轮相符的可选考点问法。自行核实问题前提，只用它启发提问。不能作为经历证据、答案或题库模板。题意重复时另选与 focus 相符的角度。',
         }
-      : guidedPrompt,
+      : scopedPrompt,
     schema: mainQuestionSchema(materials),
     example: {
       ...(task
@@ -224,7 +219,7 @@ export async function askMainQuestion(
         targetCriterionIds,
       };
     },
-    messages: [{ role: 'user', content: JSON.stringify(context) }],
+    messages: [{ role: 'user', content: JSON.stringify(requestPayload) }],
     ctx,
     signal,
   });
@@ -283,15 +278,14 @@ export async function decideFollowUp(
         : sessionFollowUpPrompt
       : followUpPrompt;
   const guidance = buildInterviewerGuidance(materials);
-  const effectiveFollowUpPrompt = guidance
-    ? {
-        ...baseFollowUpPrompt,
-        template: baseFollowUpPrompt.template + '\n' + guidance,
-      }
-    : baseFollowUpPrompt;
+  const followPayload = {
+    ...materials,
+    ...(materialCheck ? { materialCheck } : {}),
+    ...(guidance ? { interviewerGuidance: guidance } : {}),
+  };
   return generate({
     purpose: 'interview.follow_up',
-    prompt: effectiveFollowUpPrompt,
+    prompt: baseFollowUpPrompt,
     schema: followUpSchema(materials, assess),
     example: next,
     offlineOutput: (): InterviewDecision => {
@@ -317,7 +311,7 @@ export async function decideFollowUp(
     messages: [
       {
         role: 'user',
-        content: JSON.stringify(materialCheck ? { ...materials, materialCheck } : materials),
+        content: JSON.stringify(followPayload),
       },
     ],
     ctx,

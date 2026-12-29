@@ -103,13 +103,13 @@ it('streams only answer deltas and reads billing data from the final choice-free
     const request = new Request(url, init);
     const payload = await request.json();
     expect(payload).toMatchObject({
-      thinking: { type: 'disabled' },
-      max_tokens: 8192,
+      thinking: { type: 'enabled' },
+      reasoning_effort: 'low',
       stream: true,
       stream_options: { include_usage: true },
       response_format: { type: 'text' },
     });
-    expect(payload).not.toHaveProperty('reasoning_effort');
+    expect(payload).not.toHaveProperty('max_tokens');
     expect(payload).not.toHaveProperty('temperature');
     const body =
       frames.map((frame) => 'data: ' + JSON.stringify(frame) + '\n\n').join('') +
@@ -130,13 +130,13 @@ it('streams only answer deltas and reads billing data from the final choice-free
     cacheMissInputTokens: 15,
     outputTokens: 30,
     reasoningTokens: 20,
-    params: { thinking: 'disabled', maxTokens: 8192, responseFormat: 'text' },
+    params: { thinking: 'enabled', reasoningEffort: 'low', responseFormat: 'text' },
   });
-  expect('reasoningEffort' in rows[0]!.params).toBe(false);
+  expect('maxTokens' in rows[0]!.params).toBe(false);
   expect(JSON.stringify(rows)).not.toContain('private-stream-reasoning');
 });
 
-it('omits reasoning_effort and sends thinking.type=disabled for fast structured interactive calls', async () => {
+it('omits max_tokens on the wire for uncapped thinking calls and disables thinking for verify_key', async () => {
   const requests: unknown[] = [];
   const fetcher: typeof fetch = async (url, init) => {
     const request = new Request(url, init);
@@ -156,21 +156,21 @@ it('omits reasoning_effort and sends thinking.type=disabled for fast structured 
   expect(result.output).toEqual({ ok: true });
   expect(requests).toHaveLength(1);
   expect(requests[0]).toMatchObject({
-    thinking: { type: 'disabled' },
-    max_tokens: 4096,
+    thinking: { type: 'enabled' },
+    reasoning_effort: 'low',
     model: 'deepseek-flash',
     stream: false,
     response_format: { type: 'json_object' },
   });
-  expect(requests[0]).not.toHaveProperty('reasoning_effort');
+  expect(requests[0]).not.toHaveProperty('max_tokens');
   expect(requests[0]).not.toHaveProperty('temperature');
   expect(rows).toHaveLength(1);
   expect(rows[0]?.params).toEqual({
-    thinking: 'disabled',
-    maxTokens: 4096,
+    thinking: 'enabled',
+    reasoningEffort: 'low',
     responseFormat: 'json_object',
   });
-  expect('reasoningEffort' in rows[0]!.params).toBe(false);
+  expect('maxTokens' in rows[0]!.params).toBe(false);
 });
 
 it('keeps missing usage and fingerprints unknown', async () => {

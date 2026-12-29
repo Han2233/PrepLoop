@@ -1,6 +1,6 @@
 'use client';
 
-import { useId, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { AlertTriangle, CheckCircle2, RotateCcw } from 'lucide-react';
 import {
   budgetSimDefaults,
@@ -9,13 +9,30 @@ import {
 } from '@/lib/interactive-lesson';
 import { cn } from '@/lib/utils';
 import { Button } from '../../ui/button';
+import { useStage } from '../stage-context';
 
 export function BudgetSimulator({ diagram }: { diagram: BudgetSimDiagram }) {
   const defaults = budgetSimDefaults(diagram);
   const [values, setValues] = useState<Record<string, number>>(defaults);
   const baseId = useId();
+  const stage = useStage();
   const metrics = evaluateBudgetSim(diagram, values);
   const isDefault = diagram.controls.every((c) => values[c.id] === c.defaultValue);
+
+  const liveSummary = [
+    `模拟器「${diagram.title}」当前参数：`,
+    diagram.controls
+      .map((c) => `${c.label}=${values[c.id] ?? c.defaultValue}${c.unit ?? ''}`)
+      .join('，'),
+    '；指标：',
+    metrics
+      .map((m) => `${m.label}=${m.value}${m.unit ?? ''}${m.status === 'warn' ? '（预警）' : ''}`)
+      .join('，'),
+  ].join('');
+  useEffect(() => {
+    stage?.reportWidget?.(liveSummary);
+    return () => stage?.reportWidget?.(null);
+  }, [stage, liveSummary]);
 
   function updateControl(id: string, raw: number, min: number, max: number) {
     if (!Number.isFinite(raw)) return;

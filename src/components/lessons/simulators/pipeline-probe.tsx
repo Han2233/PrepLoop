@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   AlertTriangle,
   ArrowRight,
@@ -13,6 +13,7 @@ import {
 import { evaluatePipelineProbeGuess, type PipelineProbeDiagram } from '@/lib/interactive-lesson';
 import { cn } from '@/lib/utils';
 import { Button } from '../../ui/button';
+import { useStage } from '../stage-context';
 
 const hopStatusCopy = {
   ok: { label: '正常通过', tone: 'bg-status-demonstrated-soft text-status-demonstrated' },
@@ -27,12 +28,23 @@ export function PipelineProbe({ diagram }: { diagram: PipelineProbeDiagram }) {
     diagram.stages[0]?.id ?? null,
   );
   const [guessedStageId, setGuessedStageId] = useState<string | null>(null);
+  const stage = useStage();
 
   const scenario = diagram.scenarios.find((s) => s.id === scenarioId) ?? diagram.scenarios[0]!;
   const hopMap = new Map(scenario.hops.map((h) => [h.stageId, h]));
   const activeStage = diagram.stages.find((s) => s.id === inspectedStageId) ?? diagram.stages[0]!;
   const activeHop = hopMap.get(activeStage.id);
   const evaluation = guessedStageId ? evaluatePipelineProbeGuess(scenario, guessedStageId) : null;
+  const liveSummary = [
+    `排障探针「${diagram.title}」场景：${scenario.label}（现象：${scenario.symptom}）`,
+    `当前查看环节：${activeStage.label}`,
+    ...(activeHop ? [`输入：${activeHop.input} → 输出：${activeHop.output}`] : []),
+    ...(evaluation ? [`用户已定位：${evaluation.correct ? '准确' : '偏差'}`] : []),
+  ].join('；');
+  useEffect(() => {
+    stage?.reportWidget?.(liveSummary);
+    return () => stage?.reportWidget?.(null);
+  }, [stage, liveSummary]);
 
   function switchScenario(nextId: string) {
     setScenarioId(nextId);

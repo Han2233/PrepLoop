@@ -69,3 +69,4 @@
 | [0047](0047-lesson-evidence-and-verification.md) | 短课依据、可复算示例、口播与反例核验 | 分支试验，保持整审，待质量与性能验收 |
 | [0048](0048-lesson-practice-and-audit.md) | 原题自测、独立出题、整审补交和可恢复审核 | 分支试验，未替换默认审核 |
 | [0049](0049-v2-general-studio.md) | PrepLoop v2.0 通用互联网面试工作室架构转向 | 提议 |
+| [0050](0050-v2-real-model-engines.md) | 面向真实 DeepSeek 思考模型重构 v2 三大核心引擎 | 提议 |

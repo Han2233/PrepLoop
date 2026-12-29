@@ -1042,8 +1042,8 @@ it('emits deterministic offline coachInsight in product mode with fast params wh
       deltaNote: expect.any(String),
     },
   });
-  expect(productSpy.mock.calls.every(([req]) => req.params.thinking === 'disabled')).toBe(true);
-  expect(productSpy.mock.calls.every(([req]) => req.params.maxTokens <= 6144)).toBe(true);
+  expect(productSpy.mock.calls.every(([req]) => req.params.thinking === 'enabled')).toBe(true);
+  expect(productSpy.mock.calls.every(([req]) => !('maxTokens' in req.params))).toBe(true);
 
   const evalFake = new FakeLLM();
   const evalSpy = vi.spyOn(evalFake, 'complete');

@@ -4,6 +4,7 @@ import {
   budgetSimDefaults,
   capacityMaximum,
   capacityTrace,
+  checkV2DiagramCoherence,
   evaluateBudgetSim,
   evaluateInterleaving,
   evaluatePipelineProbeGuess,
@@ -274,4 +275,39 @@ it('validates pipeline_probe scenarios and evaluates learner culprit guesses', (
       scenarios: [{ ...probe.scenarios[0]!, culpritStageId: 'unknown' }],
     }).success,
   ).toBe(false);
+});
+
+it('flags incoherent simulator definitions via checkV2DiagramCoherence', () => {
+  expect(checkV2DiagramCoherence(budget)).toEqual([]);
+  expect(checkV2DiagramCoherence(probe)).toEqual([]);
+
+  const deadSlider: BudgetSimDiagram = {
+    ...budget,
+    metrics: [
+      {
+        id: 'flat',
+        label: '常量',
+        formula: {
+          op: 'clamp',
+          base: 50,
+          terms: [{ controlId: 'spend', weight: 0 }],
+          min: 0,
+          max: 100,
+        },
+        threshold: { warnAbove: 10 },
+      },
+    ],
+  };
+  expect(checkV2DiagramCoherence(deadSlider).length).toBeGreaterThanOrEqual(2);
+
+  const okCulprit: PipelineProbeDiagram = {
+    ...probe,
+    scenarios: [
+      {
+        ...probe.scenarios[0]!,
+        hops: probe.scenarios[0]!.hops.map((h) => ({ ...h, status: 'ok' })),
+      },
+    ],
+  };
+  expect(checkV2DiagramCoherence(okCulprit)).toHaveLength(1);
 });

@@ -346,12 +346,12 @@ it('allows an isolated material budget experiment without changing either formal
     vi.resetModules();
     const { generationParams } = await import('../../ai/config');
     expect(
-      generationParams('review.verify', 'json_object', 'review.material_boundary').maxTokens,
-    ).toBe(8192);
-    expect(generationParams('review.verify', 'json_object', 'review.requirements').maxTokens).toBe(
-      8192,
-    );
-    expect(generationParams('review.generate', 'json_object').maxTokens).toBe(24576);
+      generationParams('review.verify', 'json_object', 'review.material_boundary'),
+    ).toMatchObject({ maxTokens: 8192 });
+    expect(generationParams('review.verify', 'json_object', 'review.requirements')).toMatchObject({
+      maxTokens: 8192,
+    });
+    expect(generationParams('review.generate', 'json_object')).toMatchObject({ maxTokens: 24576 });
     expect(generationParams('review.direct_baseline', 'json_object')).toEqual(
       generationParams('review.generate', 'json_object'),
     );
@@ -359,9 +359,8 @@ it('allows an isolated material budget experiment without changing either formal
     vi.resetModules();
     const bounded = await import('../../ai/config');
     expect(
-      bounded.generationParams('review.verify', 'json_object', 'review.material_boundary')
-        .maxTokens,
-    ).toBe(4096);
+      bounded.generationParams('review.verify', 'json_object', 'review.material_boundary'),
+    ).toMatchObject({ maxTokens: 4096 });
   } finally {
     vi.unstubAllEnvs();
     vi.resetModules();

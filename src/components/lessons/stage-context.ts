@@ -9,6 +9,7 @@ import { createContext, useContext } from 'react';
 export const StageContext = createContext<{
   ask: () => void;
   widgetSummary: () => string | null;
+  reportWidget?: (summary: string | null) => void;
 } | null>(null);
 
 export function useStage() {

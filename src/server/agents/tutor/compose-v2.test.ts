@@ -48,10 +48,10 @@ describe('composeV2Lesson', () => {
 
       expect(complete).toHaveBeenCalledTimes(1);
       expect(complete.mock.calls[0]![0].purpose).toBe('lesson.compose');
-      expect(complete.mock.calls[0]![0].params).toMatchObject({
+      expect(complete.mock.calls[0]![0].params).toEqual({
         thinking: 'enabled',
         reasoningEffort: 'low',
-        maxTokens: 6144,
+        responseFormat: 'json_object',
       });
 
       const draft = result.output as ComposedV2Draft;
@@ -201,7 +201,7 @@ describe('sanityCheckV2Lesson & applySanityPatches', () => {
 });
 
 describe('gradeSpeakBack', () => {
-  it('grades learner speak-back with thinking disabled', async () => {
+  it('grades learner speak-back with uncapped low-effort thinking', async () => {
     const llm = new FakeLLM();
     const complete = vi.spyOn(llm, 'complete');
     const adapter = createModelAdapter(llm, 'fake');
@@ -222,9 +222,10 @@ describe('gradeSpeakBack', () => {
 
     expect(complete).toHaveBeenCalledTimes(1);
     expect(complete.mock.calls[0]![0].purpose).toBe('lesson.speak_back_check');
-    expect(complete.mock.calls[0]![0].params).toMatchObject({
-      thinking: 'disabled',
-      maxTokens: 1024,
+    expect(complete.mock.calls[0]![0].params).toEqual({
+      thinking: 'enabled',
+      reasoningEffort: 'low',
+      responseFormat: 'json_object',
     });
     expect(result.output.hitSignals).toContain('明确主指标与护栏指标');
     expect(result.output.missedSignals).toContain('说明异常时的止损回滚条件');

@@ -18,7 +18,7 @@ import {
   createReviewAdvanceHandler,
   reviewAdvanceType,
 } from '../src/server/services/review-advance';
-import { createReviewHandler } from '../src/server/services/review-job';
+import { createV2ReviewHandler } from '../src/server/services/review-job';
 import { workerLanes } from '../src/server/services/job-lanes';
 import { actionPlanJobType, createActionPlanHandler } from '../src/server/services/action-plans';
 import { reviewJobType } from '../src/server/services/reviews';
@@ -55,7 +55,7 @@ const handlers = registerJobHandlers([
   [interviewJobType, createInterviewHandler()],
   [previewJobType, createPreviewHandler()],
   [prepJobType, createPrepHandler()],
-  [reviewJobType, createReviewHandler()],
+  [reviewJobType, createV2ReviewHandler()],
   [actionPlanJobType, createActionPlanHandler()],
 ]);
 

@@ -1,14 +1,16 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { AlertTriangle, CheckCircle2, RotateCcw } from 'lucide-react';
 import { evaluateInterleaving, type InterleavingDiagram } from '@/lib/interactive-lesson';
 import { cn } from '@/lib/utils';
 import { Button } from '../../ui/button';
+import { useStage } from '../stage-context';
 
 export function InterleavingSimulator({ diagram }: { diagram: InterleavingDiagram }) {
   const [scheduleId, setScheduleId] = useState(diagram.schedules[0]!.id);
   const [stepCursor, setStepCursor] = useState(diagram.schedules[0]!.steps.length);
+  const stage = useStage();
 
   const trace = evaluateInterleaving(diagram, scheduleId);
   const clampedCursor = Math.min(stepCursor, trace.steps.length);
@@ -18,6 +20,16 @@ export function InterleavingSimulator({ diagram }: { diagram: InterleavingDiagra
   const lastChanged =
     clampedCursor > 0 ? new Set(trace.steps[clampedCursor - 1]!.changedKeys) : new Set<string>();
   const stateKeys = Object.keys(currentState);
+  const activeAnomaly = visibleSteps.findLast((s) => s.anomaly)?.anomaly;
+  const liveSummary = [
+    `时序模拟器「${diagram.title}」顺序：${trace.schedule.label}（第 ${clampedCursor}/${trace.steps.length} 步）`,
+    `当前状态：${stateKeys.map((k) => `${k}=${currentState[k]}`).join('，')}`,
+    ...(activeAnomaly ? [`触发异常：${activeAnomaly}`] : []),
+  ].join('；');
+  useEffect(() => {
+    stage?.reportWidget?.(liveSummary);
+    return () => stage?.reportWidget?.(null);
+  }, [stage, liveSummary]);
 
   function selectSchedule(nextId: string) {
     setScheduleId(nextId);

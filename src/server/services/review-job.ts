@@ -6,6 +6,7 @@ import { materialForTurn } from '../domain/interview-material';
 import { and, eq, inArray, ne, or } from 'drizzle-orm';
 import { z } from 'zod';
 import { productReviewPromptRefs } from '../agents/reviewer';
+import { v2ProductReviewPromptRef } from '../agents/reviewer/product';
 import type { generateStructured } from '../ai';
 import { ModelCallError } from '../ai/types';
 import { loadKnowledgeCards } from '../content/load-knowledge-cards';
@@ -24,6 +25,7 @@ import type { JobHandler } from '../jobs/worker';
 import { getEnv } from '../env';
 import { readDeepSeekKeySuffix } from '../db/repositories/deepseek-keys';
 import { runReview, type ReviewResult } from '../pipelines/review';
+import { runProductReview, type ProductReviewResult } from '../pipelines/review/product-review';
 import type { ServiceContext } from './context';
 import { queueActionPlan } from './action-plans';
 import { reviewKey, reviewPayload, matchingPromptRefs } from './reviews';
@@ -233,8 +235,11 @@ async function resolveRetakeTasks(
 
 export function createReviewHandler(
   generate?: typeof generateStructured,
-  dispatch: ReviewDispatch & { discovery?: boolean } = { schedule: 'length' },
+  dispatch: ReviewDispatch & { discovery?: boolean; pipeline?: 'v1' | 'v2' } = {
+    schedule: 'length',
+  },
 ): JobHandler {
+  const useV2 = dispatch.pipeline === 'v2';
   return async ({ ctx, job, signal, checkpoint, queueMs }) => {
     const started = nowMs();
     const obsolete = async (
@@ -311,10 +316,12 @@ export function createReviewHandler(
           questionsVersion,
           resumeId,
           jdId,
-          promptRefs: {
-            ...productReviewPromptRefs,
-            ...matchingPromptRefs(archive.interview.state),
-          },
+          promptRefs: useV2
+            ? { generate: v2ProductReviewPromptRef, verify: v2ProductReviewPromptRef }
+            : {
+                ...productReviewPromptRefs,
+                ...matchingPromptRefs(archive.interview.state),
+              },
           idempotencyKey: current,
         },
       );
@@ -340,6 +347,7 @@ export function createReviewHandler(
       provider: personalKey ? 'deepseek' : env.AI_PROVIDER,
     };
     const useAdvance =
+      !useV2 &&
       archive.kind === 'mock' &&
       archive.revisionNo === 1 &&
       !!archive.interview.state.session &&
@@ -375,7 +383,10 @@ export function createReviewHandler(
     // Multiple questions run in parallel. Serialize only their short lease-checked writes:
     // replacing job.state with an older snapshot would silently lose another question's draft.
     let writes = Promise.resolve();
-    const persist = (id: string, update: { stage: JobData[string] } | { result: ReviewResult }) => {
+    const persist = (
+      id: string,
+      update: { stage: JobData[string] } | { result: ReviewResult | ProductReviewResult },
+    ) => {
       const write = writes.then(async () => {
         signal.throwIfAborted();
         const next = { ...stages };
@@ -415,33 +426,47 @@ export function createReviewHandler(
         timer.item.advancePartial = !!early && !early.verification;
         timer.item.advanceMs = nowMs() - checking;
       }
-      return runReview(
-        input,
-        responseRole,
-        references,
-        { ...ctx, related: { type: 'review', id: report.id } },
-        signal,
-        generate,
-        {
-          checkMaterialEvidence: true,
-          discovery: dispatch.discovery,
-          reviewScopeMode,
-          pinnedCard,
-          progress: {
-            ownerId: ctx.ownerId,
-            reviewId: report.id,
-            ...mode,
-            previous,
-            stage: timer.stage,
-            save: (value) => timer.write(() => persist(item.id, { stage: z.json().parse(value) })),
-          },
-        },
-      )
-        .then((result) =>
-          contextual && result.status === 'reviewed'
-            ? { ...result, verified: result.verified.map((f) => ({ ...f, nextAction: null })) }
-            : result,
-        )
+      const reviewPromise: Promise<ReviewResult | ProductReviewResult> = useV2
+        ? runProductReview(
+            input,
+            responseRole,
+            references,
+            { ...ctx, related: { type: 'review', id: report.id } },
+            signal,
+            generate,
+            { reviewScopeMode, pinnedCard },
+          )
+        : runReview(
+            input,
+            responseRole,
+            references,
+            { ...ctx, related: { type: 'review', id: report.id } },
+            signal,
+            generate,
+            {
+              checkMaterialEvidence: true,
+              discovery: dispatch.discovery,
+              reviewScopeMode,
+              pinnedCard,
+              progress: {
+                ownerId: ctx.ownerId,
+                reviewId: report.id,
+                ...mode,
+                previous,
+                stage: timer.stage,
+                save: (value) =>
+                  timer.write(() => persist(item.id, { stage: z.json().parse(value) })),
+              },
+            },
+          );
+      return reviewPromise
+        .then((result): ReviewResult | ProductReviewResult => {
+          if (!contextual || result.status !== 'reviewed') return result;
+          return {
+            ...result,
+            verified: result.verified.map((f) => ({ ...f, nextAction: null })),
+          } as ReviewResult | ProductReviewResult;
+        })
         .catch((error: unknown) => {
           if (error instanceof ModelCallError) {
             const retryable =
@@ -484,4 +509,15 @@ export function createReviewHandler(
     timing.elapsedMs = nowMs() - started;
     return { ...done, state: { ...done.state, reviewTiming: timing } };
   };
+}
+
+/**
+ * PrepLoop v2.0 unified product review handler: runs `runProductReview` (single uncapped
+ * thinking pass producing coherent findings + hiring coach insights, isolated from `eval/`).
+ */
+export function createV2ReviewHandler(
+  generate?: typeof generateStructured,
+  dispatch: ReviewDispatch = { schedule: 'length' },
+): JobHandler {
+  return createReviewHandler(generate, { ...dispatch, pipeline: 'v2' });
 }

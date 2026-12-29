@@ -480,3 +480,73 @@ export function evaluatePipelineProbeGuess(
     diagnosis: scenario.diagnosis,
   };
 }
+
+export type V2SimulatorDiagram = InterleavingDiagram | BudgetSimDiagram | PipelineProbeDiagram;
+
+/**
+ * Deterministic coherence check run right after LLM composition (zero cost):
+ * flags dead sliders, non-finite math, no-op traces, or culprit hops mistakenly marked "ok".
+ */
+export function checkV2DiagramCoherence(diagram: V2SimulatorDiagram): string[] {
+  const issues: string[] = [];
+
+  if (diagram.kind === 'budget_sim') {
+    const defaults = budgetSimDefaults(diagram);
+    const defaultMetrics = evaluateBudgetSim(diagram, defaults);
+    for (const metric of defaultMetrics) {
+      if (!Number.isFinite(metric.value)) {
+        issues.push(`预算沙盘指标「${metric.label}」在默认参数下计算结果非有限数。`);
+      }
+    }
+    const allMin = Object.fromEntries(diagram.controls.map((c) => [c.id, c.min]));
+    const allMax = Object.fromEntries(diagram.controls.map((c) => [c.id, c.max]));
+    const minMetrics = evaluateBudgetSim(diagram, allMin);
+    const maxMetrics = evaluateBudgetSim(diagram, allMax);
+    let anyChanges = false;
+    for (let i = 0; i < defaultMetrics.length; i++) {
+      if (
+        minMetrics[i]!.value !== defaultMetrics[i]!.value ||
+        maxMetrics[i]!.value !== defaultMetrics[i]!.value
+      ) {
+        anyChanges = true;
+        break;
+      }
+    }
+    if (!anyChanges) {
+      issues.push('预算沙盘拖动全部滑块后所有指标均无变化，请检查公式权重与截断上下限。');
+    }
+    const allWarnAtDefault =
+      defaultMetrics.length > 0 && defaultMetrics.every((m) => m.status === 'warn');
+    if (allWarnAtDefault) {
+      issues.push('预算沙盘在默认基准参数下所有指标全部处于预警状态，请调整默认值或预警阈值。');
+    }
+  } else if (diagram.kind === 'interleaving') {
+    const hasAnyChange = diagram.schedules.some((schedule) =>
+      evaluateInterleaving(diagram, schedule.id).steps.some((step) => step.changedKeys.length > 0),
+    );
+    if (!hasAnyChange) {
+      issues.push('交错推演的所有步骤均未改变状态字段，请确保 stateChanges 反映真实状态变迁。');
+    }
+    const hasAnomaly = diagram.schedules.some((schedule) =>
+      schedule.steps.some((step) => Boolean(step.anomaly)),
+    );
+    if (!hasAnomaly) {
+      issues.push('交错推演缺少任何 anomaly 异常标注，请至少在一条风险顺序中标明触发的问题。');
+    }
+  } else if (diagram.kind === 'pipeline_probe') {
+    for (const scenario of diagram.scenarios) {
+      const culpritHop = scenario.hops.find((hop) => hop.stageId === scenario.culpritStageId);
+      if (!culpritHop) {
+        issues.push(
+          `排障场景「${scenario.label}」的 culpritStageId「${scenario.culpritStageId}」未出现在 hops 中。`,
+        );
+      } else if (culpritHop.status === 'ok') {
+        issues.push(
+          `排障场景「${scenario.label}」的故障环节「${scenario.culpritStageId}」状态被标为 ok，应为 dropped/mutated/timeout。`,
+        );
+      }
+    }
+  }
+
+  return issues;
+}

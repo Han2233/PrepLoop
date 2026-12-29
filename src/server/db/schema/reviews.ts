@@ -12,6 +12,7 @@ import {
   type PgTableExtraConfigValue,
 } from 'drizzle-orm/pg-core';
 import type { ReviewResult } from '../../pipelines/review';
+import type { ProductReviewResult } from '../../pipelines/review/product-review';
 import type { ReviewerMaterials, ReviewProposal } from '../../agents/reviewer/schema';
 import type { ActionType, RouteSkillArea } from '../../domain/review-actions';
 import { idColumn } from './columns';
@@ -81,7 +82,7 @@ export const reviewItems = pgTable(
     status: text().$type<ReviewResult['status']>().notNull(),
     criteria: jsonb().$type<ReviewerMaterials['criteria']>().notNull(),
     retrievalSnapshot: jsonb().$type<ReviewResult['retrieval']>().notNull(),
-    calls: jsonb().$type<ReviewResult['calls']>().notNull(),
+    calls: jsonb().$type<ReviewResult['calls'] | ProductReviewResult['calls']>().notNull(),
   },
   (t) => [
     unique('review_items_owner_review_qa').on(t.ownerId, t.reviewId, t.qaItemId),

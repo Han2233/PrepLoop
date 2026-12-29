@@ -20,7 +20,7 @@ import { reviewDetail } from './review-detail';
 import { latestReportId, listInterviews } from '../db/repositories/interviews';
 import { randomUUID } from 'node:crypto';
 import { eq } from 'drizzle-orm';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { productReviewPromptRefs } from '../agents/reviewer';
 import { createModelAdapter } from '../ai/model';
 import { FakeLLM } from '../ai/fake';
@@ -53,7 +53,7 @@ import {
 import { enqueueJob } from './jobs';
 import { createProject } from './projects';
 import { saveProjectDocument } from './project-documents';
-import { createReviewHandler } from './review-job';
+import { createReviewHandler, createV2ReviewHandler } from './review-job';
 import {
   actionPlanJobType,
   createActionPlanHandler,
@@ -1448,5 +1448,29 @@ databaseTest(
     await db.update(reviewItems).set({ calls: [] }).where(eq(reviewItems.reviewId, reportId));
     const legacyDetail = await reviewDetail(ctx, source.projectId, reportId);
     expect(legacyDetail?.coachSummary).toBeNull();
+  },
+);
+
+databaseTest(
+  'runs createV2ReviewHandler in 1 unified call per question and persists findings + coachSummary',
+  async ({ db }) => {
+    const { ctx, other, source, first } = await archive(db);
+    const llm = new FakeLLM();
+    const complete = vi.spyOn(llm, 'complete');
+    const offline = createModelAdapter(llm, 'fake').generateStructured;
+    await runNextJob(
+      db,
+      'v2-review-worker',
+      registerJobHandlers([[reviewJobType, createV2ReviewHandler(offline)]]),
+    );
+    expect(complete.mock.calls.every(([req]) => req.purpose === 'review.product')).toBe(true);
+    const reportId = (await latestReportId(ctx, source.projectId, source.interviewId))!;
+    const detail = await reviewDetail(ctx, source.projectId, reportId);
+    expect(detail?.questions.find((q) => q.id === first.id)?.findings.length).toBeGreaterThan(0);
+    expect(detail?.coachSummary?.byQuestion[first.id]).toMatchObject({
+      qaItemId: first.id,
+      barSignal: { verdict: 'borderline', targetLevel: 'mid' },
+    });
+    expect(await reviewDetail(other, source.projectId, reportId)).toBeNull();
   },
 );

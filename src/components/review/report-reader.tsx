@@ -374,7 +374,13 @@ export function ReportReader({
             ))}
             {!visible.length && (
               <Card variant="inset" className="text-meta text-muted-foreground">
-                {question.answered ? '表现扎实 · 暂无明显硬伤。' : '这道题未作答，复盘跳过了评价。'}
+                {!question.answered
+                  ? '这道题未作答，复盘跳过了评价。'
+                  : questionCoach &&
+                      (questionCoach.barSignal.verdict === 'no_hire' ||
+                        questionCoach.barSignal.verdict === 'borderline')
+                    ? '本题核心风险与满分改写见下方教练诊断。'
+                    : '表现扎实 · 暂无明显硬伤。'}
               </Card>
             )}
             {questionCoach && (

@@ -352,27 +352,27 @@ describe('stream lifecycle', () => {
   });
 });
 
-it('disables thinking for fast streamed classroom replies while preserving output room', async () => {
+it('enables uncapped thinking for streamed classroom replies', async () => {
   const { generationParams } = await import('./config');
   const params = generationParams('tutor.chat', 'text');
   expect(params).toEqual({
-    thinking: 'disabled',
-    maxTokens: 8192,
+    thinking: 'enabled',
+    reasoningEffort: 'low',
     responseFormat: 'text',
   });
-  expect('reasoningEffort' in params).toBe(false);
+  expect('maxTokens' in params).toBe(false);
 });
 
-it('records disabled thinking metadata without reasoningEffort on fast interactive calls', async () => {
+it('records uncapped thinking metadata on interactive calls', async () => {
   const { rows, model, input } = setup();
   await model.generateStructured({ ...input, purpose: 'interview.follow_up' });
   expect(rows).toHaveLength(1);
   expect(rows[0]).toMatchObject({
     status: 'succeeded',
     purpose: 'interview.follow_up',
-    params: { thinking: 'disabled', maxTokens: 2048, responseFormat: 'json_object' },
+    params: { thinking: 'enabled', reasoningEffort: 'low', responseFormat: 'json_object' },
   });
-  expect('reasoningEffort' in rows[0]!.params).toBe(false);
+  expect('maxTokens' in rows[0]!.params).toBe(false);
 });
 
 it('applies the same configured output budget to both review stages and the direct baseline', async () => {
@@ -384,7 +384,7 @@ it('applies the same configured output budget to both review stages and the dire
     expect(generation).toMatchObject({ reasoningEffort: 'high', maxTokens: 8192 });
     expect(generationParams('review.verify', 'json_object')).toEqual(generation);
     expect(generationParams('review.direct_baseline', 'json_object')).toEqual(generation);
-    expect(generationParams('interview.question', 'json_object').maxTokens).toBe(4096);
+    expect('maxTokens' in generationParams('interview.question', 'json_object')).toBe(false);
   } finally {
     vi.unstubAllEnvs();
     vi.resetModules();

@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { and, desc, eq, inArray, isNotNull, isNull } from 'drizzle-orm';
 import type { ReviewResult } from '../../pipelines/review';
+import type { ProductReviewResult } from '../../pipelines/review/product-review';
 import type { ServiceContext } from '../../services/context';
 import {
   findings,
@@ -163,7 +164,7 @@ export function savedReviewItems({ db, ownerId }: ServiceContext, reviewId: stri
 export async function saveReviewItem(
   { db, ownerId }: ServiceContext,
   reviewId: string,
-  result: ReviewResult,
+  result: ReviewResult | ProductReviewResult,
 ) {
   const { qaItemId, revisionId } = result.source;
   const common = { ownerId, reviewId, qaItemId };
