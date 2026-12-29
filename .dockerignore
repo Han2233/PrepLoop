@@ -17,6 +17,8 @@ content/**
 !content/roles/**
 !content/knowledge-cards/
 !content/knowledge-cards/**
+!content/core-lessons/
+!content/core-lessons/**
 !drizzle/
 !drizzle/**
 !public/
